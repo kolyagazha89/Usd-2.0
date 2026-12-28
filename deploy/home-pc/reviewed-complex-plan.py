@@ -470,4 +470,3 @@ if __name__=='__main__':
         print('Reviewed schema plan refused: '+str(exc),file=sys.stderr);sys.exit(1)
     except (OSError,ValueError,TypeError,KeyError,AttributeError,UnicodeError,subprocess.SubprocessError):
         print('Reviewed schema plan refused: local trust or exact source verification failed',file=sys.stderr);sys.exit(1)
-

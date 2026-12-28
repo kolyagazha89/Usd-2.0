@@ -4,6 +4,7 @@ import {Prisma} from '../generated/prisma/client';
 import {mayPublish} from '../participants/publication-consent';
 import {PrismaService} from '../prisma/prisma.service';
 import type {EditGarageCommentDto,GarageCommentDto,GarageReportDto,ResolveGarageReportDto} from './garage-discussion.dto';
+import {canWriteArticleComment,requireArticleCommentProfile} from './comment-public-profile';
 import {GarageJournalService} from './garage-journal.service';
 
 type Actor=AuthenticatedRequest['user'];
@@ -92,14 +93,15 @@ export class GarageDiscussionService{
   const position=pageAt(page);
   return this.db.$transaction(async tx=>{
    const {consentVersion}=await this.journal.requirePublicStory(tx,carId,entryId);
-   const [comments,likes,reaction]=await Promise.all([
+   const [comments,likes,reaction,canComment]=await Promise.all([
     tx.garageArticleComment.findMany({where:{entryId,...visibleComment},select:selectComment(actor),
      orderBy:[{createdAt:'desc'},{id:'desc'}],skip:position*pageSize,take:pageSize+1}),
     tx.garageArticleReaction.count({where:{entryId,user:publicCommentUser}}),
     actor?tx.garageArticleReaction.findUnique({where:{entryId_userId:{entryId,userId:actor.sub}},select:{entryId:true}}):null,
+    actor?canWriteArticleComment(tx,actor.sub,consentVersion):false,
    ]);
    const items=comments.slice(0,pageSize).map(comment=>presentComment(comment,consentVersion,actor));
-   return {enabled:true,items,likes,...(actor?{liked:Boolean(reaction)}:{}),hasMore:comments.length>pageSize&&position<99};
+   return {enabled:true,items,likes,...(actor?{liked:Boolean(reaction),canComment}:{}),hasMore:comments.length>pageSize&&position<99};
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
 
@@ -150,8 +152,12 @@ export class GarageDiscussionService{
 
  async createComment(actor:Actor,carId:string,entryId:string,input:GarageCommentDto){
   return this.db.$transaction(async tx=>{
-   await this.journal.requirePublicStory(tx,carId,entryId);
+   // Match the studio write lock order; an approved legal document may not
+   // change between author eligibility and the comment INSERT.
+   await tx.$queryRaw`SELECT id FROM "SiteSettings" WHERE id='default' FOR SHARE`;
+   const {consentVersion}=await this.journal.requirePublicStory(tx,carId,entryId);
    await this.lockActor(tx,actor);
+   await requireArticleCommentProfile(tx,actor.sub,consentVersion);
    const data={entryId,userId:actor.sub,requestKey:input.requestKey};
    const where={entryId_userId_requestKey:data};
    const replyToId=input.replyToId==null?null:key(input.replyToId);

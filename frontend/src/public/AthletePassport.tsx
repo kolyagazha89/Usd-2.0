@@ -9,7 +9,7 @@ import PublicAthleteComparison from './PublicAthleteComparison';
 import {SeasonPerformance,ConfigurationTimeline} from './SportInsights';
 import AthleteCareer from './AthleteCareer';
 import {usePublicFavorites} from './use-public-favorites';
-import {ArrowUpRight,CarFront,Flag,Search,Trophy,Medal,Share2,TrendingUp,Users,MapPin} from 'lucide-react';
+import {ArrowUpRight,CarFront,Flag,Search,Trophy,Medal,Share2,TrendingUp,Users,MapPin,Store} from 'lucide-react';
 import {Link,Photo,EmptyState,Eyebrow,PublicReadError} from './PremiumUI';
 import {personName,carName,stageDate} from './premium-model';
 import {publicEntityPhotoSource} from './photo-source';
@@ -18,6 +18,7 @@ import {publicResultUnit,publicResultValue} from '../public-result-utils';
 import {athleteSummary,athleteSeries,filterAthletes,athleteDirectoryLabel} from './athlete-model';
 import AthleteGarage from './AthleteGarage';
 import {publicGarage} from './passport-model';
+import {studioCardPath} from '../studios/studio-model';
 import {SportAwardList, useSportAwards} from './SportAwards';
 import {SportBadge, type SportAwardKind} from './SportBadge';
 import {useProfileBadges} from './use-sport-highlights';
@@ -131,6 +132,14 @@ export function Progress({entries}:{entries:any[]}){
   Разница с последним замером {publicResultValue(latest.value-Number(reference.value))} {unit(latest)}.</p>}
  <svg viewBox="0 0 420 166" className="ath-chart" role="img" aria-label={'Динамика класса '+latest.className}>{[30,86,142].map(y=><line key={y} x1="20" x2="400" y1={y} y2={y} stroke="currentColor" opacity=".14"/>)}<polyline points={coords.map(p=>p.x+','+p.y).join(' ')} fill="none" stroke="#ef465e" strokeWidth="3" strokeLinejoin="round"/>{coords.map((p,i)=><circle key={points[i].id} cx={p.x} cy={p.y} r="4" fill="#ef465e"/>)}</svg><details><summary>Все точки графика ({points.length})</summary><ul className="ath-point-list">{points.map(p=><li key={p.id}><span>{stageDate(p.date)} · {p.stage}</span><b>{publicResultValue(p.value)} {unit(p)}</b></li>)}</ul></details><small>Сравниваются замеры с совпадающими классом, единицей измерения и редакцией правил.</small></>:<p>Нет результатов для выбранных фильтров.</p>}</section>;
 }
+type OwnedStudio={id:string;name:string};
+function StudioOwnerBadge({studios}:{studios?:OwnedStudio[]}){
+ if(!studios?.length)return null;
+ return <section className="ath-studio-owner" aria-label="Владелец студии">
+  <span className="ath-studio-owner-label"><Store size={15} aria-hidden/>Владелец студии</span>
+  <ul>{studios.map(studio=><li key={studio.id}><Link to={studioCardPath(studio.id)}>{studio.name}<ArrowUpRight size={14} aria-hidden/></Link></li>)}</ul>
+ </section>;
+}
 export function AthletePassport({entity,history,requestedCar='',accountId,followingEnabled}:{entity:any;history:ReactNode;requestedCar?:string;accountId?:string;followingEnabled?:boolean}){
  const sportAwards=useSportAwards(entity.sportAwardsVisible?'/sport-achievements/athlete/'+encodeURIComponent(entity.id):'');
  const initialCar=publicGarage<any>(entity.cars??[]).some(c=>c.id===requestedCar)?requestedCar:'';
@@ -142,7 +151,7 @@ export function AthletePassport({entity,history,requestedCar='',accountId,follow
  const awards=[{name:'Дебют',description:'Первый этап с результатом',earned:summary.stages>0,Icon:Flag},{name:'Победитель',description:'Первое место в классе',earned:summary.wins>0,Icon:Trophy},{name:'На подиуме',description:'Место в тройке',earned:summary.podiums>0,Icon:Medal},{name:'Ветеран USD',description:'25 этапов с результатами',earned:summary.stages>=25,Icon:Users},{name:'Клуб 150+',description:'150 дБ в SPL',earned:summary.points.some(p=>p.direction.trim().toUpperCase()==='SPL'&&p.unit==='DB'&&p.value>=150&&!/bass[ -]?race/i.test(p.className)),Icon:TrendingUp}];
  return <div className="ath-shell">
  <Link className="u-back" to="/participants">Все участники</Link>
- <section className="ath-profile"><div className="ath-profile-cover"><Photo kind="car" src={car?carPhoto(car):undefined} alt={car?carName(car):'USD'} className="ath-cover-img" fallback={<CarFront size={92} strokeWidth={.8}/>}/><span className="ath-cover-label">USD / Спортивный паспорт</span></div><div className="ath-profile-info"><Photo kind="participant" src={personPhoto(entity)} alt={personName(entity)} className="ath-profile-avatar"/><div className="ath-identity"><Eyebrow>УЧАСТНИК USD</Eyebrow><h1>{personName(entity)}</h1>{entity.city&&<span><MapPin size={15}/>{entity.city}</span>}{entity.team&&<Link className="u-text-link" to={'/teams/'+encodeURIComponent(entity.team)}>{entity.team}</Link>}</div><div className="ath-profile-actions"><button className="ath-share" type="button" title="Избранное сохраняется на этом устройстве" aria-pressed={favorites.ids.includes(entity.id)} onClick={()=>favorites.toggle(entity.id)}>{favorites.ids.includes(entity.id)?'В избранном':'В избранное'}</button>{favorites.writeFailed&&<span className="public-favorite-error" role="status">Не удалось сохранить на этом устройстве.</span>}<button className="ath-share" type="button" onClick={()=>void share()}><Share2 size={18}/> <span>Поделиться</span></button><Link className="ath-share" to={'/hall-of-fame?view=compare&athletes='+encodeURIComponent(entity.id)}>Сравнить результаты</Link> {followingEnabled&&<section className="ath-follow-action" aria-label="Обновления спортсмена"><FollowTarget
+ <section className="ath-profile"><div className="ath-profile-cover"><Photo kind="car" src={car?carPhoto(car):undefined} alt={car?carName(car):'USD'} className="ath-cover-img" fallback={<CarFront size={92} strokeWidth={.8}/>}/><span className="ath-cover-label">USD / Спортивный паспорт</span></div><div className="ath-profile-info"><Photo kind="participant" src={personPhoto(entity)} alt={personName(entity)} className="ath-profile-avatar"/><div className="ath-identity"><Eyebrow>УЧАСТНИК USD</Eyebrow><h1>{personName(entity)}</h1>{entity.city&&<span><MapPin size={15}/>{entity.city}</span>}{entity.team&&<Link className="u-text-link" to={'/teams/'+encodeURIComponent(entity.team)}>{entity.team}</Link>}<StudioOwnerBadge studios={entity.ownedStudios}/></div><div className="ath-profile-actions"><button className="ath-share" type="button" title="Избранное сохраняется на этом устройстве" aria-pressed={favorites.ids.includes(entity.id)} onClick={()=>favorites.toggle(entity.id)}>{favorites.ids.includes(entity.id)?'В избранном':'В избранное'}</button>{favorites.writeFailed&&<span className="public-favorite-error" role="status">Не удалось сохранить на этом устройстве.</span>}<button className="ath-share" type="button" onClick={()=>void share()}><Share2 size={18}/> <span>Поделиться</span></button><Link className="ath-share" to={'/hall-of-fame?view=compare&athletes='+encodeURIComponent(entity.id)}>Сравнить результаты</Link> {followingEnabled&&<section className="ath-follow-action" aria-label="Обновления спортсмена"><FollowTarget
   key={JSON.stringify([entity.id,accountId])} accountId={accountId} label="Подписка на спортсмена"
   endpoint={'/garage-journal/community/athletes/'+encodeURIComponent(entity.id)+'/follow'} returnTo={'/participants/'+encodeURIComponent(entity.id)}/></section>}
 </div></div>{notice&&<p className="ath-notice" role="status">{notice}</p>}

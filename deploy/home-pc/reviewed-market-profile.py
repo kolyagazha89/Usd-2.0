@@ -97,6 +97,27 @@ def capture_before(db,old,new):
     require(not set(triggers)&ADDED_TRIGGERS,'Unexpected candidate trigger already present')
     return {'baseline':baseline,'history':history,'constraints':[constraints[k] for k in sorted(constraints)],'triggers':[triggers[k] for k in sorted(triggers)]}
 
+# Logical source-to-archive proof: PostgreSQL restore allocates different OIDs.
+# Compare actual table/column semantics, row multisets and previous records, not
+# physical OID values across two clusters. Within one DB verify_after retains
+# the stronger physical identity checks.
+LOGICAL_COLUMNS_SQL="""SELECT json_agg(json_build_object('table',c.relname,'kind',c.relkind,
+ 'name',a.attname,'type',format_type(a.atttypid,a.atttypmod),
+ 'notnull',a.attnotnull,'generated',a.attgenerated,'identity',a.attidentity,
+ 'collation',CASE WHEN a.attcollation=0 THEN '' ELSE cn.nspname||'.'||co.collname END)
+ ORDER BY c.relname COLLATE "C",a.attnum) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+ JOIN pg_attribute a ON a.attrelid=c.oid LEFT JOIN pg_collation co ON co.oid=a.attcollation
+ LEFT JOIN pg_namespace cn ON cn.oid=co.collnamespace
+ WHERE n.nspname='public' AND c.relkind IN ('r','p') AND a.attnum>0 AND NOT a.attisdropped"""
+
+def logical_receipt(db,baseline):
+    columns=db.json(LOGICAL_COLUMNS_SQL)
+    require(isinstance(columns,list) and len(columns)==sum(len(t['columns']) for t in baseline['baseline']['tables'].values()),
+            'Incomplete logical column projection')
+    return canonical_hash({'columns':columns,'history':baseline['history'],
+        'hashes':baseline['baseline']['hashes'],'constraints':baseline['constraints'],'triggers':baseline['triggers']})
+
+
 def verify_after(db,baseline,old,new):
     validate_manifests(old,new)
     exact_history(db,new)

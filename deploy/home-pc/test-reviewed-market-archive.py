@@ -11,7 +11,7 @@ from unittest.mock import patch
 a=runpy.run_path(str(Path(__file__).with_name('reviewed-market-archive.py')))
 class Scope(unittest.TestCase):
     def setUp(self):
-        self.plan={'new':{'commit':'a'*40},'scope':{'plan_only':True}}
+        self.plan={'old':{'commit':'b'*40},'new':{'commit':'a'*40},'scope':{'plan_only':True}}
         self.profile='1'*64;self.lab='2'*64;self.data=b'PGDMP synthetic only'
         self.archive=hashlib.sha256(self.data).hexdigest();self.tar=b'synthetic media tar bytes';self.media=hashlib.sha256(self.tar).hexdigest()
         self.manifest=(self.archive+'  postgres.dump\n'+self.media+'  rustfs.tar\n').encode()
@@ -79,7 +79,7 @@ class Scope(unittest.TestCase):
         def capture(*args):events.append(('capture',));return {'original':'private-fingerprint'}
         def verify(*args):events.append(('verify',));return {'result':'fixture'}
         profile={'manifests_from_plan':lambda _:({},{}),
-                 'CHECK':{'DisposableDatabase':lambda _,command:DB()},'capture_before':capture,'verify_after':verify}
+                 'CHECK':{'DisposableDatabase':lambda _,command:DB()},'capture_before':capture,'verify_after':verify,'logical_receipt':lambda *args:'f'*64}
         def api(image,*args):events.append(('api',image))
         def front(image,*args):events.append(('front',image))
         with patch.dict(rehearsal.__globals__,{'cmd':command,'wait_ready':lambda *a:None,'smoke_api':api,'smoke_frontend':front}):
@@ -98,6 +98,22 @@ class Scope(unittest.TestCase):
             with self.assertRaisesRegex(a['Block'],'old app probe failed'):
                 rehearsal(io.BytesIO(self.data),io.BytesIO(self.manifest),self.permit,self.plan,profile)
         self.assertFalse(any('/app/node_modules/.bin/prisma' in e for e in events));self.assertTrue(any(e[:2]==('volume','rm') for e in events))
+    def test_v2_source_mismatch_fails_before_migration(self):
+        rehearsal=a['rehearse'];events=[]
+        class DB:
+            def json(self,sql):return '180007'
+        def command(*args,**kw):
+            events.append(args)
+            if args[0] in ('ps','network','volume') and ('ls' in args or args[0]=='ps'):return b''
+        profile={'manifests_from_plan':lambda _:({},{}),'CHECK':{'DisposableDatabase':lambda _,command:DB()},
+                 'capture_before':lambda *a:{},'logical_receipt':lambda *a:'f'*64}
+        p=dict(self.permit,version=2,source_sha='e'*64)
+        a['validate_scope'](p,self.plan,self.profile,self.lab,50)
+        with patch.dict(rehearsal.__globals__,{'cmd':command,'wait_ready':lambda *a:None}):
+            with self.assertRaisesRegex(a['Block'],'SOURCE_TO_RESTORED_LOGICAL_PROOF_MISMATCH'):
+                rehearsal(io.BytesIO(self.data),io.BytesIO(self.manifest),p,self.plan,profile)
+        self.assertFalse(any('/app/node_modules/.bin/prisma' in e for e in events))
+        self.assertTrue(any(e[:2]==('volume','rm') for e in events))
     def test_root_boundary_refuses_local_execution(self):
         with self.assertRaisesRegex(a['Block'],'ROOT_REVIEWED_INSTALL_REQUIRED'):a['main'](['probe'])
 

@@ -16,8 +16,8 @@ function statusOf(error:unknown){return (error as {status?:number}|null)?.status
 function unavailable(error:unknown){return [401,403,404].includes(statusOf(error)??0)}
 const replyLabel=(count:number)=>count%100>=11&&count%100<=14?'ответов':count%10===1?'ответ':count%10>=2&&count%10<=4?'ответа':'ответов';
 
-function CommentLine({comment,base,member,social,replyBusy,onReply,onReport,onChange}:{
- comment:GarageComment;base:string;member:boolean;social:boolean;replyBusy:boolean;onReply:()=>void;onReport:()=>void;onChange:(removed:boolean)=>void;
+function CommentLine({comment,base,member,social,canComment,replyBusy,onReply,onReport,onChange}:{
+ comment:GarageComment;base:string;member:boolean;social:boolean;canComment:boolean;replyBusy:boolean;onReply:()=>void;onReport:()=>void;onChange:(removed:boolean)=>void;
 }){
  const initial={likes:comment.likes??0,liked:comment.liked??false};
  const [reaction,setReaction]=useState<CommentReaction|null>(null);
@@ -66,7 +66,7 @@ function CommentLine({comment,base,member,social,replyBusy,onReply,onReport,onCh
     onClick={()=>void run(async()=>{
      setReaction(liked?await apiDelete<CommentReaction>(path+'/reaction'):await apiPut<CommentReaction>(path+'/reaction',{}));
     })}><Heart size={17} aria-hidden fill={liked?'currentColor':'none'}/><span aria-live="polite">{likes}</span></button>
-   <button type="button" className="garage-discussion-action" disabled={busy||replyBusy} onClick={onReply}>Ответить</button></>}
+   {canComment&&<button type="button" className="garage-discussion-action" disabled={busy||replyBusy} onClick={onReply}>Ответить</button>}</>}
    <div className="garage-comment-manage">{comment.mine?<>
     <button ref={editButton} type="button" className="garage-discussion-action" aria-label="Изменить комментарий" disabled={busy} onClick={()=>setEdit(comment.body)}>Изменить</button>
     <button type="button" className="garage-discussion-action" aria-label="Удалить комментарий" disabled={busy} onClick={()=>setConfirm(true)}>Удалить</button>
@@ -82,8 +82,8 @@ function CommentLine({comment,base,member,social,replyBusy,onReply,onReport,onCh
  </div>;
 }
 
-export default function GarageCommentThread({root,base,member,onReport,onRefresh}:{
- root:GarageComment;base:string;member:boolean;onReport:(commentId:string)=>void;onRefresh:()=>void;
+export default function GarageCommentThread({root,base,member,canComment,onReport,onRefresh}:{
+ root:GarageComment;base:string;member:boolean;canComment:boolean;onReport:(commentId:string)=>void;onRefresh:()=>void;
 }){
  const [expanded,setExpanded]=useState(false);
  const [query,setQuery]=useState({pages:1,revision:0});
@@ -143,7 +143,7 @@ export default function GarageCommentThread({root,base,member,onReport,onRefresh
  const loading=expanded&&!error&&(remote?.revision!==revision||remote?.pages!==pages);
  const lost=unavailable(error);
  function openReply(id:string){
-  if(submitting.current)return;
+  if(!canComment||submitting.current)return;
   lastAnswerButton.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
   setExpanded(true);setTarget(id);setFeedback(null);
   if(target===id)replyField.current?.focus();
@@ -169,7 +169,7 @@ export default function GarageCommentThread({root,base,member,onReport,onRefresh
  async function send(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
   const body=draft?.body.trim();
-  if(!target||!loadedTarget||lost||!body||submitting.current)return;
+  if(!canComment||!target||!loadedTarget||lost||!body||submitting.current)return;
   const replyToId=target;
   const requestKey=draft?.attempt?.body===body?draft.attempt.key:crypto.randomUUID();
   submitting.current=true;setBusy(true);setFeedback(null);
@@ -187,7 +187,7 @@ export default function GarageCommentThread({root,base,member,onReport,onRefresh
    if(unavailable(reason)){refreshReplies();onRefresh()}
   }finally{submitting.current=false;setBusy(false)}
  }
- const composer=target&&<form className="garage-discussion-edit garage-reply-form" aria-label="Новый ответ" onSubmit={send} aria-busy={busy}>
+ const composer=canComment&&target&&<form className="garage-discussion-edit garage-reply-form" aria-label="Новый ответ" onSubmit={send} aria-busy={busy}>
   <label>{loadedTarget&&!lost?'В ответ: '+loadedTarget.author:'Комментарий больше недоступен'}
    <textarea ref={replyField} value={draft?.body??''} onChange={event=>changeDraft(event.target.value)}
     placeholder="Написать ответ…" rows={2} maxLength={1200} required readOnly={busy}/></label>
@@ -198,7 +198,7 @@ export default function GarageCommentThread({root,base,member,onReport,onRefresh
    {feedback?.failed&&<p role="alert" className="garage-discussion-feedback">{feedback.text}</p>}
  </form>;
  return <li className="garage-comment-thread">
-  <CommentLine key={root.id} base={base} comment={root} member={member} social={social} replyBusy={busy} onReply={()=>openReply(root.id)}
+  <CommentLine key={root.id} base={base} comment={root} member={member} social={social} canComment={canComment} replyBusy={busy} onReply={()=>openReply(root.id)}
    onReport={()=>onReport(root.id)} onChange={()=>{onRefresh();if(expanded)refreshReplies()}}/>
   {Boolean(count||expanded)&&<button ref={repliesToggle} type="button" className="garage-discussion-action garage-reply-toggle"
    aria-expanded={expanded} aria-controls={regionId} disabled={busy} onClick={toggle}>
@@ -210,7 +210,7 @@ export default function GarageCommentThread({root,base,member,onReport,onRefresh
     {!lost&&<button type="button" className="garage-discussion-action" onClick={()=>{setError(null);refreshReplies()}}>Повторить</button>}</p>}
    {target===root.id&&!lost&&composer}
    {replyItems.length>0&&<ol className="garage-reply-list" aria-label="Ответы">{replyItems.map(reply=><li key={reply.id}>
-    <CommentLine base={base} comment={reply} member={member} social={social} replyBusy={busy} onReply={()=>openReply(reply.id)} onReport={()=>onReport(reply.id)}
+    <CommentLine base={base} comment={reply} member={member} social={social} canComment={canComment} replyBusy={busy} onReply={()=>openReply(reply.id)} onReport={()=>onReport(reply.id)}
      onChange={removed=>{if(removed)setJustPublished(local=>local.filter(item=>item.id!==reply.id));refreshReplies();onRefresh()}}/>
     {target===reply.id&&!lost&&composer}
    </li>)}</ol>}

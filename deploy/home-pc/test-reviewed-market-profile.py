@@ -119,6 +119,19 @@ class ExactMarketPG18(unittest.TestCase):
                     def lines(self,sql):
                         return iter('|'.join(r)+'\n' for r in pg.query(self.database,sql))
                 migrate(old);pg.query(dbname,SEED)
+                # Simulate different physical OIDs across a restore without
+                # needing pg_dump on the cloud executor. Real source/archive
+                # import remains the host-only acceptance test.
+                pg.query(dbname,"CREATE TABLE fixture_logical_probe(value text); INSERT INTO fixture_logical_probe VALUES('probe')")
+                pg.query('postgres','CREATE DATABASE usd_market_logical_probe TEMPLATE '+dbname)
+                compared=DB('usd_market_logical_probe')
+                pg.query(compared.database,"DROP TABLE fixture_logical_probe; CREATE TABLE fixture_logical_probe(value text); INSERT INTO fixture_logical_probe VALUES('probe')")
+                source=DB();first=profile.capture_before(source,before,after);second=profile.capture_before(compared,before,after)
+                self.assertNotEqual(first['baseline']['tables']['fixture_logical_probe']['oid'],second['baseline']['tables']['fixture_logical_probe']['oid'])
+                self.assertEqual(profile.logical_receipt(source,first),profile.logical_receipt(compared,second))
+                pg.query(compared.database,"UPDATE fixture_logical_probe SET value='different'")
+                self.assertNotEqual(profile.logical_receipt(source,first),profile.logical_receipt(compared,profile.capture_before(compared,before,after)))
+                pg.query('postgres','DROP DATABASE usd_market_logical_probe');pg.query(dbname,'DROP TABLE fixture_logical_probe')
                 db=DB();baseline=json.loads(json.dumps(profile.capture_before(db,before,after)))
                 w,p=fixture.w,fixture.p
                 profile_sha=hashlib.sha256((here/'reviewed-market-profile.py').read_bytes()).hexdigest()

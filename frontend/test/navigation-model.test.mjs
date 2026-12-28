@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_PUBLIC_NAVIGATION,editablePublicNavigationItems,footerPublicNavigationGroups,mobileDockNavigationItems,visiblePublicNavigationItems} from '../src/public/navigation-model.ts';
+import {DEFAULT_PUBLIC_NAVIGATION,editablePublicNavigationItems,footerPublicNavigationGroups,mobileDockNavigationItems,publicHeaderNavigationItems,publicNavigationActive,publicNavigationGroups,visiblePublicNavigationItems} from '../src/public/navigation-model.ts';
 
 test('legacy navigation defaults to all USD public sections',()=>{
  assert.equal(visiblePublicNavigationItems({items:[]}).length,DEFAULT_PUBLIC_NAVIGATION.filter(item=>item.enabled).length);
@@ -36,13 +36,13 @@ test('footer uses CMS labels, order and visibility instead of hard-coded extra r
   {id:'rules',path:'/rules',label:'Правила',enabled:false,sortOrder:4},
   {id:'contacts',path:'/contacts',label:'Связаться',enabled:true,sortOrder:5},
  ];
- assert.deepEqual(footerPublicNavigationGroups({items:rows}),{
+ assert.deepEqual(footerPublicNavigationGroups({items:rows},{features:{usdPro:false}}),{
   competitions:[['/results','Таблица результатов'],['/stages','Календарь']],
   community:[['/news','Журнал USD']],
   information:[['/contacts','Связаться']],
  });
  const hidden=DEFAULT_PUBLIC_NAVIGATION.map(item=>({...item,enabled:false}));
- assert.deepEqual(footerPublicNavigationGroups({items:hidden}),{competitions:[],community:[],information:[]});
+ assert.deepEqual(footerPublicNavigationGroups({items:hidden},{features:{usdPro:false}}),{competitions:[],community:[],information:[]});
  const legacy=footerPublicNavigationGroups({items:[]});
  assert.equal(legacy.community.some(([path])=>path==='/partners'),false);
  assert.equal(legacy.competitions.some(([path])=>path==='/stages'),true);
@@ -92,7 +92,7 @@ test('Hall of Fame follows records in defaults and existing published menus',()=
  assert.deepEqual(visiblePublicNavigationItems({items:[...published.items,{path:'/hall-of-fame',enabled:false,sortOrder:5}]}),[expected[0],expected[2]]);
 });
 
-const available={features:{marketPilot:true,audioTools:true,publicEquipment:true}};
+const available={features:{marketPilot:true,audioTools:true,publicEquipment:true,usdPro:false}};
 const links=[['/equipment','Оборудование'],['/tools','Калькуляторы'],['/market','USD Market']];
 test('legacy menus keep gated footer defaults without automatically adding header or dock links',()=>{
  for(const old of [undefined,{items:[]},{items:[{path:'/stages',enabled:true}]}]){
@@ -116,7 +116,7 @@ test('explicit route settings outrank fallback, flags and pause outrank explicit
  assert.deepEqual(mobileDockNavigationItems(custom,{...available,market:{storefrontPaused:true}}),expected.slice(1));
  assert.deepEqual(footerPublicNavigationGroups(custom,{...available,market:{storefrontPaused:true}}).community,expected.slice(1));
  assert.deepEqual(visiblePublicNavigationItems(custom),expected.slice(2));
- assert.deepEqual(footerPublicNavigationGroups(custom,{features:{marketPilot:'true'}}).community,expected.slice(2));
+ assert.deepEqual(footerPublicNavigationGroups(custom,{features:{marketPilot:'true',usdPro:false}}).community,expected.slice(2));
 });
 test('editing another title preserves implicit footer links, an explicit disabled row suppresses fallback',async()=>{
  const {publishedMenuRows}=await import('../src/public/navigation-model.ts');
@@ -128,4 +128,20 @@ test('editing another title preserves implicit footer links, an explicit disable
  const hidden=publishedMenuRows(draft.map(row=>row.path==='/market'?{...row,implicit:false,enabled:false}:row));
  assert.equal(hidden.some(row=>'implicit' in row),false);
  assert.deepEqual(footerPublicNavigationGroups({items:hidden},available).community,[['/news','События'],...links.slice(0,2)]);
+});
+
+test('independent studios obey the publication gate while retaining legacy aliases and dock CMS order',()=>{
+ const rows={items:[{path:'/partners',label:'Наши партнёры',enabled:true,sortOrder:1},{path:'/news',label:'Новости',enabled:true,sortOrder:2},{path:'/results',enabled:true,sortOrder:3}]};
+ const items=publicHeaderNavigationItems(rows,{features:{usdPro:true}});
+ const groups=publicNavigationGroups(items);
+ assert.deepEqual(groups.map(g=>g.id),['competitions','community','information']);
+ assert.deepEqual(groups[1].items,[['/usd-pro','Студии'],['/news','Новости']]);
+ assert.deepEqual(groups[2].items,[['/partners','Наши партнёры']]);
+ assert.equal(publicHeaderNavigationItems(rows,{features:{usdPro:false}}).some(([p])=>p==='/usd-pro'),false);
+ assert.equal(footerPublicNavigationGroups(rows,{features:{usdPro:true}}).community[0][0],'/usd-pro');
+ assert.equal(mobileDockNavigationItems(rows,{features:{usdPro:true}}).some(([p])=>p==='/usd-pro'),false);
+ assert.equal(publicNavigationActive('/partners?view=studios&studio=test','/usd-pro'),true);
+ assert.equal(publicNavigationActive('/partners?view=studios','/partners'),false);
+ assert.equal(publicNavigationActive('/usd-pro/studio/works/project','/usd-pro'),true);
+ assert.equal(publicNavigationActive('/partners','/partners'),true);
 });

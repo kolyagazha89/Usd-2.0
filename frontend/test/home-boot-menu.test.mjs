@@ -14,13 +14,13 @@ test('home stays navigable while individual data reads settle',async()=>{
 test('mobile dropdown remains compact and scrim stays above content below header',async()=>{
  const [nav,css]=await Promise.all([
   source('../src/navigation/PublicNavigation.tsx'),
-  source('../src/dark-velocity-sitewide.css'),
+  source('../src/navigation/grouped-public-navigation.css'),
  ]);
  assert.match(nav,/nav\.current\?\.closest\('\.usd-live'\)\?\?document\.body/);
- assert.match(css,/width:min\(340px,calc\(100vw - 32px\)\)!important/);
- assert.match(css,/max-height:min\(70dvh,650px\)!important/);
- assert.match(css,/overflow-y:auto!important/);
- assert.match(css,/justify-content:flex-start!important/);
+ assert.match(css,/width:calc\(100% - 16px\)!important/);
+ assert.match(css,/max-height:calc\(100dvh - var\(--usd-public-header-size,70px\)\)!important/);
+ assert.match(css,/overflow:auto!important/);
+ assert.match(css,/grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
  assert.match(nav,/element.inert = true/);
- assert.match(css,/@media\(prefers-reduced-motion:reduce\)/);
+ assert.match(css,/visibility:hidden!important/);
 });

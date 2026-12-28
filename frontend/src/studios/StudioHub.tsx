@@ -3,7 +3,7 @@ import {ArrowRight,ArrowUpRight,MapPin,Plus,Search,Settings2} from 'lucide-react
 import {Link} from '../public/PremiumUI';
 import type {PublicPartner} from '../public/partner-model';
 import {studioBrowsePath,studioCabinetPath,studioPath,studioServicePreview} from './studio-model';
-import {StudioIdentityMedia,StudioLogo} from './StudioIdentityMedia';
+import {StudioLogo} from './StudioIdentityMedia';
 import './studio-hub.css';
 import {StudioCityPicker} from './StudioCityPicker';
 import type {StudioCatalogPage} from './studio-catalog-model';
@@ -17,7 +17,7 @@ function revealResults(node:HTMLParagraphElement|null){
  node.focus({preventScroll:true});
  node.scrollIntoView({block:'nearest'});
 }
-function StudioResult({row,browsePath,query,first}:{row:PublicPartner;browsePath:string;query:string;first:boolean}){
+function StudioResult({row,browsePath,query}:{row:PublicPartner;browsePath:string;query:string}){
  const profile=row.studioProfile!,name=row.name?.trim()||'Студия автозвука';
  const {shown,more}=studioServicePreview(profile.services,query);
  const intro=row.description?.trim();
@@ -25,17 +25,16 @@ function StudioResult({row,browsePath,query,first}:{row:PublicPartner;browsePath
  return <li><article className="studio-hub-feature">
   <Link to={browsePath+'&studio='+encodeURIComponent(row.id!)} className="studio-feature-link" aria-label={'Открыть карточку: '+name}>
   <div className="studio-feature-title">
-   <StudioLogo row={row}/>
+   <StudioLogo row={row} fallback/>
    <div className="studio-feature-identity"><h2>{name}</h2>
     {profile.city&&<p className="studio-hub-city"><MapPin size={13} aria-hidden/>{profile.city}</p>}
    </div>
-   <span className="studio-feature-go" aria-hidden="true"><ArrowRight size={19} strokeWidth={1.7}/></span>
   </div>
-  <StudioIdentityMedia row={row} eager={first}/>
   {shown.length>0?<ul className="studio-feature-services" aria-label="Услуги">
    {shown.map(({service,matched})=><li key={service}>{matched?<strong>{service}</strong>:service}</li>)}
    {more>0&&<li aria-label={'Ещё услуг: '+more}>+{more}</li>}
-  </ul>:hasIntro&&<p className="studio-feature-intro">{intro}</p>}
+  </ul>:<p className="studio-feature-intro">{hasIntro?intro:'Услуги не указаны'}</p>}
+  <div className="studio-feature-footer">Открыть студию <span aria-hidden="true" className="studio-feature-go"><ArrowRight size={18} strokeWidth={1.7}/></span></div>
  </Link></article></li>;
 }
 export default function StudioHub({studios,found,city,query,path,browsePath,hasCabinet,go,pendingResultsFocus,catalogue,retryCatalogue}:Props){
@@ -82,7 +81,7 @@ export default function StudioHub({studios,found,city,query,path,browsePath,hasC
    <p ref={results} role="status" tabIndex={-1} className="studio-hub-count">Найдено: {total}</p>
   </div>
   {found.length>0?<ul className="studio-hub-list" aria-label="Результаты поиска студий">
-   {found.map((row,index)=><StudioResult first={index===0} key={row.id} row={row} browsePath={browsePath} query={query}/>)}
+   {found.map(row=><StudioResult key={row.id} row={row} browsePath={browsePath} query={query}/>)}
   </ul>:<div className="studio-hub-empty">
    <h2>{catalogue&&total>0?'Эта страница недоступна':hasAny?'Студий по запросу нет':'Проверенные карточки ещё не опубликованы'}</h2>
    <p>{catalogue&&total>0?'Каталог обновился. Перейдите к доступной странице.':hasAny?'Попробуйте выбрать другой город или искать по одной услуге.':'Карточки появятся после проверки контактов и публикации редакцией.'}</p>

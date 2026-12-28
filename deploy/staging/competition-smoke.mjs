@@ -260,19 +260,31 @@ assert.equal((await request('GET',discussion+'/discussion/me',200,member)).liked
 await request('DELETE',discussion+'/reaction',200,judge);
 assert.equal((await request('GET',discussion+'/discussion',200)).likes,0);
 const commentInput={requestKey:'390bd11b-81ba-45df-8a9e-c9224837cef1',body:'Synthetic discussion text'};
-const comment=await request('POST',discussion+'/comments',201,judge,commentInput);
-assert.equal((await request('POST',discussion+'/comments',201,judge,commentInput)).id,comment.id);
+assert.equal((await request('GET',discussion+'/discussion/me',200,judge)).canComment,false);
+await request('POST',discussion+'/comments',403,judge,commentInput);
+await request('POST',discussion+'/comments',401,null,commentInput);
+const commenterSession=await request('POST','/auth/login',201,null,{
+ email:'candidate-commenter@example.invalid',password:process.env.USD_CANDIDATE_JUDGE_PASSWORD,
+});
+assert.equal(commenterSession.user.id,'candidate-commenter-user');
+const commenter=commenterSession.accessToken;
+assert.ok(commenter);
+assert.equal((await request('GET','/participants/candidate-public-commenter',200)).id,'candidate-public-commenter');
+assert.equal((await request('GET',discussion+'/discussion/me',200,commenter)).canComment,true);
+assert.equal((await request('GET',discussion+'/discussion/me',200,member)).canComment,true);
+const comment=await request('POST',discussion+'/comments',201,commenter,commentInput);
+assert.equal((await request('POST',discussion+'/comments',201,commenter,commentInput)).id,comment.id);
 const commentPath=discussion+'/comments/'+comment.id;
 await request('PATCH',commentPath,404,member,{action:'EDIT',version:comment.version,body:'Must not change'});
-await request('PATCH',commentPath,200,judge,{action:'EDIT',version:comment.version,body:'Updated discussion text'});
+await request('PATCH',commentPath,200,commenter,{action:'EDIT',version:comment.version,body:'Updated discussion text'});
 const publicDiscussion=await request('GET',discussion+'/discussion',200);
 const publicCommentKeys=['author','body','createdAt','id','likes','replyCount','updatedAt'];
 assert.equal(publicDiscussion.items.length,1);
 assert.deepEqual(Object.keys(publicDiscussion.items[0]).sort(),publicCommentKeys);
-assert.equal(publicDiscussion.items[0].author,'Участник USD');
+assert.equal(publicDiscussion.items[0].author,'Commenter');
 assert.equal(publicDiscussion.items[0].likes,0);
 assert.equal(publicDiscussion.items[0].replyCount,0);
-assert.equal((await request('GET',discussion+'/discussion/me',200,judge)).items[0].mine,true);
+assert.equal((await request('GET',discussion+'/discussion/me',200,commenter)).items[0].mine,true);
 
 const repliesPath=commentPath+'/replies';
 assert.deepEqual((await request('GET',repliesPath,200)).items,[]);
@@ -280,7 +292,8 @@ await request('GET',repliesPath+'/me',401);
 const replyInput={requestKey:'6d7f0b68-9247-486b-9a1f-5a72bbaff096',body:'Synthetic first reply',replyToId:comment.id};
 const reply=await request('POST',discussion+'/comments',201,member,replyInput);
 assert.equal((await request('POST',discussion+'/comments',201,member,replyInput)).id,reply.id);
-const followUp=await request('POST',discussion+'/comments',201,judge,{
+await request('POST',discussion+'/comments',403,judge,{requestKey:'50ccfd93-86fb-4482-bc55-3f2667ba7e5d',body:'Denied unlinked reply',replyToId:reply.id});
+const followUp=await request('POST',discussion+'/comments',201,commenter,{
  requestKey:'50ccfd93-86fb-4482-bc55-3f2667ba7e5d',body:'Synthetic reply to reply',replyToId:reply.id,
 });
 const commentReaction=discussion+'/comments/'+reply.id+'/reaction';
@@ -292,7 +305,7 @@ assert.equal(afterReply.likes,0,'reply reactions must not change article likes')
 assert.deepEqual(afterReply.items.map(item=>[item.id,item.replyCount,item.likes]),[[comment.id,2,0]]);
 const publicReplies=(await request('GET',repliesPath,200)).items;
 assert.deepEqual(publicReplies.map(item=>[item.id,item.likes]),[[reply.id,1],[followUp.id,0]]);
-assert.equal(publicReplies[0].replyToAuthor,'Участник USD','addressing a commenter does not bypass identity consent');
+assert.equal(publicReplies[0].replyToAuthor,'Commenter','the consenting public participant name is displayed');
 for(const item of publicReplies)assert.deepEqual(Object.keys(item).sort(),[...publicCommentKeys,'replyToAuthor'].sort());
 const judgeReplies=(await request('GET',repliesPath+'/me',200,judge)).items;
 const ownerReplies=(await request('GET',repliesPath+'/me',200,member)).items;

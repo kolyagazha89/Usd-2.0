@@ -789,7 +789,7 @@ try{
       const discussionPath=journalPath+'/articles/'+articleId;
       const sampleComment={id:'comment-fixture',author:'Участник USD',body:'Как закрепили корпус?',createdAt:stage.date,updatedAt:stage.date};
       if(method==='GET'&&(routePath===discussionPath+'/discussion'||routePath===discussionPath+'/discussion/me')){
-       return response([...(ownComment?[ownComment]:[]),sampleComment],{likes:liked?1:0,...(role?{liked}:{})});
+       return response([...(ownComment?[ownComment]:[]),sampleComment],{likes:liked?1:0,...(role?{liked,canComment:role==='PARTICIPANT'}:{})});
       }
       if(role==='PARTICIPANT'&&routePath===discussionPath+'/reaction'&&['PUT','DELETE'].includes(method)){
        liked=method==='PUT';return route.fulfill({json:{liked,likes:liked?1:0}});
@@ -3746,7 +3746,7 @@ try{
       }
       row.participantHistory='passed';
      }
-     if(role===null&&route==='/'&&width<=1100){
+     if(role===null&&route==='/'){
       const toggle=page.locator('.public-nav-toggle');await toggle.click();
       assert.equal(await toggle.getAttribute('aria-expanded'),'true');
       const publicBackdrop=page.locator('.usd-live > .public-nav-scrim');
@@ -3754,7 +3754,7 @@ try{
       const backdropAlpha=await publicBackdrop.evaluate(el=>parseFloat(getComputedStyle(el).backgroundColor.split(',').at(-1)));
       assert.ok(backdropAlpha>=.7,'public menu must dim the full viewport');
       const menuBackground=await page.locator('.public-nav-links[data-open="true"]').evaluate(el=>getComputedStyle(el).backgroundColor);
-      assert.equal(menuBackground,'rgb(18, 19, 22)','public mobile menu background must be opaque graphite');
+      assert.equal(menuBackground,width<=740?'rgb(18, 26, 36)':'rgb(20, 29, 40)','public grouped menu background must be opaque');
       assert.equal(await page.evaluate(()=>document.body.style.overflow),'hidden','public menu locks page scroll');
       await page.keyboard.press('Escape');assert.equal(await toggle.getAttribute('aria-expanded'),'false');
       assert.equal(await publicBackdrop.count(),0,'Escape removes public scrim');

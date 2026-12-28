@@ -33,7 +33,7 @@ IMAGE=re.compile(r'sha256:[0-9a-f]{64}')
 ENV={'PATH':'/usr/bin:/bin','HOME':'/root','LANG':'C','LC_ALL':'C','OPENSSL_CONF':'/dev/null'}
 SMOKE={'/':200,'/studios/public':200,'/studios/public/cities':200,
        '/studio-social/feed':200,'/studio-social/feed/me':401,'/market/status':200,'/market/orders/me':401,'/admin/system-health':401}
-SMOKE_JS="""(async()=>{const routes=JSON.parse(process.argv[1]);for(const [path,status] of Object.entries(routes)){const r=await fetch('http://127.0.0.1:3000'+path,{signal:AbortSignal.timeout(5000),redirect:'manual'});await r.body?.cancel();if(r.status!==status)process.exit(1)}})().catch(()=>process.exit(1))"""
+SMOKE_JS="""(async()=>{const routes=JSON.parse(process.argv[1]);const expected=process.argv[2];for(const [path,status] of Object.entries(routes)){const r=await fetch('http://127.0.0.1:3000'+path,{signal:AbortSignal.timeout(5000),redirect:'manual'});if(r.status!==status)process.exit(1);if(path==='/market/status'){const x=await r.json();if(x.enabled!==false||x.sandbox!==false||x.storefrontOpen!==false||x.commercial===true||x.stockOperations===true||x.offline===true)process.exit(1)}else await r.body?.cancel()}const r=await fetch('http://127.0.0.1:3000/release',{signal:AbortSignal.timeout(5000),redirect:'manual'});if(r.status!==200||(await r.json()).revision!==expected)process.exit(1)})().catch(()=>process.exit(1))"""
 
 class Block(RuntimeError): pass
 def require(x,reason):
@@ -46,7 +46,8 @@ def digest(value):return hashlib.sha256(canonical(value)).hexdigest()
 
 def validate_scope(permit,plan,profile_sha,lab,now):
     keys={'version','purpose','plan_sha','profile_sha','lab','nonce','issued','expires','archive_sha','media_sha','media_manifest_sha','pair','images'}
-    require(type(permit) is dict and set(permit)==keys and permit['version']==1 and permit['purpose']==PURPOSE,'ARCHIVE_PERMIT_FIELDS')
+    require(type(permit) is dict and type(permit.get('version')) is int and permit['version'] in (1,2) and set(permit)==(keys|({'source_sha'} if permit['version']==2 else set())) and permit['purpose']==PURPOSE,'ARCHIVE_PERMIT_FIELDS')
+    if permit['version']==2:require(type(permit['source_sha']) is str and HEX.fullmatch(permit['source_sha']),'ARCHIVE_SOURCE_PROOF_INVALID')
     require(permit['plan_sha']==digest(plan) and permit['profile_sha']==profile_sha and permit['lab']==lab,'ARCHIVE_SCOPE_MISMATCH')
     require(type(permit['issued']) is int and type(permit['expires']) is int and
             0<permit['issued']<=now<permit['expires'] and permit['expires']-permit['issued']<=86400,'ARCHIVE_PERMIT_EXPIRED')
@@ -181,13 +182,19 @@ def check_images(permit,plan,planner):
     images=permit['images']
     for service,key in (('api','new_api'),('frontend','new_frontend')):
         record=image_record(images[key])
-        require(planner['image_identity']([record],service,plan['oci'],plan['new']['commit'])==images[key],'CANDIDATE_OCI_IDENTITY_MISMATCH')
+        # Private daemon receives Docker save/load of the verified content IDs.
+        # Save/load may omit registry RepoDigests; permit v2 binds host proof
+        # to exact image ID, and the host independently verifies signature.
+        refs=record.get('RepoDigests') or []
+        if permit['version']==1 or refs:
+            require(planner['image_identity']([record],service,plan['oci'],plan['new']['commit'])==images[key],'CANDIDATE_OCI_IDENTITY_MISMATCH')
+        else:require(record['Config']['Labels']['org.opencontainers.image.revision']==plan['new']['commit'],'CANDIDATE_REVISION_MISMATCH')
     for service in ('api','frontend'):
         old=image_record(images['old_'+service])
         require(old['Config']['Labels']['org.opencontainers.image.revision']==plan['old']['commit'] and
-                any(r.startswith('ghcr.io/kolyagazha89/usd-2.0-'+service+'@sha256:') for r in old['RepoDigests']),'OLD_IMAGE_IDENTITY_MISMATCH')
+                (any(r.startswith('ghcr.io/kolyagazha89/usd-2.0-'+service+'@sha256:') for r in (old.get('RepoDigests') or [])) or (permit['version']==2 and not old.get('RepoDigests'))),'OLD_IMAGE_IDENTITY_MISMATCH')
     postgres=image_record(images['postgres'])
-    require(any(r.startswith(('postgres@sha256:','docker.io/library/postgres@sha256:')) for r in postgres['RepoDigests']),'PG_IMAGE_NOT_OFFICIAL_PIN')
+    require(any(r.startswith(('postgres@sha256:','docker.io/library/postgres@sha256:')) for r in (postgres.get('RepoDigests') or [])) or (permit['version']==2 and not postgres.get('RepoDigests')),'PG_IMAGE_NOT_OFFICIAL_PIN')
     # Exact OCI signatures are verified by the production preflight, not
     # by local image metadata or the archive-only operator permit.
 
@@ -205,7 +212,7 @@ def wait_ready(container,probe,seconds=120):
         except (subprocess.CalledProcessError,subprocess.TimeoutExpired):time.sleep(2)
     raise Block('LAB_SERVICE_NOT_READY')
 
-def smoke_api(image,network,dburl,name):
+def smoke_api(image,network,dburl,name,revision):
     # No production env file, no public ports/host mounts, no credentials,
     # no external integrations. Discard logs/body (may contain private data).
     env={'NODE_ENV':'production','PORT':'3000','DATABASE_URL':dburl,
@@ -218,7 +225,7 @@ def smoke_api(image,network,dburl,name):
          'S3_ACCESS_KEY_ID':secrets.token_hex(16),'S3_SECRET_ACCESS_KEY':secrets.token_hex(32),
          'MAIL_PROVIDER':'smtp','MAIL_ACCOUNT_ONLY':'true','SMTP_EGRESS_ALLOWED':'false',
          'MAIL_CRITICAL_STAGE_NOTICES_ENABLED':'false','PUSH_ENABLED':'false',
-         **{k:'false' for k in ('USD_MARKET_PILOT_ENABLED','USD_MARKET_STOCK_OPERATIONS_ENABLED',
+         **{k:'false' for k in ('USD_MARKET_PILOT_ENABLED','USD_MARKET_STOCK_OPERATIONS_ENABLED','USD_MARKET_PARTIAL_ISSUE_PLANNING_ENABLED','USD_MARKET_SYNTHETIC_OFFLINE_ENABLED','USD_MARKET_SYNTHETIC_PICKUP_PROOF_ENABLED','USD_MARKET_SYNTHETIC_TRANSFER_DOCUMENTS_ENABLED','USD_MARKET_SHOPPER_SESSIONS',
               'USD_MARKET_SANDBOX_CHECKOUT_ENABLED','USD_MARKET_YOOKASSA_TEST_ENABLED',
               'USD_MARKET_COMMERCIAL_ENABLED','USD_MARKET_COMMERCIAL_CDEK_TRACKING_ENABLED',
               'USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED','USD_MARKET_COMMERCIAL_RECOVERY_ENABLED',
@@ -231,18 +238,20 @@ def smoke_api(image,network,dburl,name):
     try:
         cmd('run','-d','--pull','never','--name',name,'--network',network,'--memory=896m','--memory-swap=896m',
             '--cap-drop=ALL','--security-opt=no-new-privileges','--log-driver=none',*flags,image,'node','dist/main.js')
-        wait_ready(name,['node','-e',SMOKE_JS,json.dumps(SMOKE)])
+        wait_ready(name,['node','-e',SMOKE_JS,json.dumps(SMOKE),revision])
     finally:
         # Cleanup failure blocks proof; existence checked with exact name.
         if cmd('ps','-a','--filter','name=^/'+name+'$','--format','{{.Names}}',capture=True).strip():
             cmd('rm','-f','-v',name)
 
-def smoke_frontend(image,name):
+def smoke_frontend(image,name,revision):
     # Static asset readiness only; no app/network exposure.
     try:
         cmd('run','-d','--pull','never','--name',name,'--network','none','--memory=128m','--memory-swap=128m',
             '--security-opt=no-new-privileges','--log-driver=none',image)
         wait_ready(name,['wget','-q','-O','/dev/null','http://127.0.0.1/index.html'])
+        payload=cmd('exec',name,'wget','-q','-O','-','http://127.0.0.1/usd-release.json',capture=True)
+        require(json.loads(payload).get('revision')==revision,'FRONTEND_REVISION_MISMATCH')
     finally:
         if cmd('ps','-a','--filter','name=^/'+name+'$','--format','{{.Names}}',capture=True).strip():
             cmd('rm','-f','-v',name)
@@ -278,7 +287,11 @@ def rehearse(archive,media,permit,plan,profile,tar=None):
         archive.seek(0)
         cmd('exec','-i',db,'pg_restore','--exit-on-error','--no-owner','--no-acl','-U','usd','-d','usd',stdin=archive,timeout=1800)
         baseline=profile['capture_before'](checked_db(),before,after)
-        smoke_api(permit['images']['old_api'],network,dburl,api)
+        source_verified=False
+        if permit['version']==2:
+            require(profile['logical_receipt'](checked_db(),baseline)==permit['source_sha'],'SOURCE_TO_RESTORED_LOGICAL_PROOF_MISMATCH')
+            source_verified=True
+        smoke_api(permit['images']['old_api'],network,dburl,api,plan['old']['commit'])
         require(profile['capture_before'](checked_db(),before,after)==baseline,'OLD_API_CHANGED_BASELINE')
         created.append(('container',migration))
         cmd('run','--rm','--pull','never','--name',migration,'--network',network,'--memory=512m','--memory-swap=512m',
@@ -287,13 +300,13 @@ def rehearse(archive,media,permit,plan,profile,tar=None):
             'migrate','deploy','--config','/app/prisma7.config.ts',timeout=1800)
         result=profile['verify_after'](checked_db(),baseline,before,after)
         for key in ('new_api','old_api'):
-            smoke_api(permit['images'][key],network,dburl,api)
+            smoke_api(permit['images'][key],network,dburl,api,plan['new' if key.startswith('new') else 'old']['commit'])
             require(profile['verify_after'](checked_db(),baseline,before,after)==result,'API_CHANGED_MIGRATED_BASELINE')
-        for key in ('new_frontend','old_frontend'):smoke_frontend(permit['images'][key],frontend)
+        for key in ('new_frontend','old_frontend'):smoke_frontend(permit['images'][key],frontend,plan['new' if key.startswith('new') else 'old']['commit'])
         media_bytes=check_pair(archive,media,permit,tar)
         outcome={'outcome':'ARCHIVE_REHEARSAL_ONLY_NO_ADMISSION','plan_sha':digest(plan),
                  'archive_sha':permit['archive_sha'],'media_sha':permit['media_sha'],'media_manifest_sha':permit['media_manifest_sha'],
-                 'semantic':result,'unauthenticated_routes':SMOKE,'static_frontend_readiness':True,'live_apply_allowed':False,
+                 'source_verified':source_verified,'source_sha':permit.get('source_sha'),'semantic':result,'unauthenticated_routes':SMOKE,'static_frontend_readiness':True,'live_apply_allowed':False,
                  'media_bytes_verified':media_bytes,'media_restore_verified':False,'image_signature_verified':False,'authenticated_acl_verified':False}
     finally:
         # Named resources have random names; remove only objects from this
@@ -311,13 +324,17 @@ def rehearse(archive,media,permit,plan,profile,tar=None):
 
 def main(argv):
     require(os.geteuid()==0 and sys.flags.isolated==1 and Path(__file__)==INSTALL/'reviewed-market-archive.py','ROOT_REVIEWED_INSTALL_REQUIRED')
-    require(argv==['probe'] or (len(argv)==2 and argv[0] in ('preflight','rehearse') and re.fullmatch(r'[a-f0-9]{32}',argv[1])),'USAGE: probe | preflight|rehearse NONCE')
+    require(argv==['probe'] or (len(argv)==6 and argv[0] in ('image-check','image-load') and len(set(argv[1:]))==5 and all(IMAGE.fullmatch(x) for x in argv[1:])) or (len(argv)==2 and argv[0] in ('preflight','rehearse') and re.fullmatch(r'[a-f0-9]{32}',argv[1])),'USAGE: probe | image-check|image-load FIVE_IDS | preflight|rehearse NONCE')
     require(not any(k.startswith(('DOCKER_','COMPOSE_','LD_','PYTHON','OPENSSL_')) for k in os.environ),'UNTRUSTED_CONTEXT')
     root_file(Path(__file__),1024*1024)
     root_file(Path('/usr/bin/docker'),256*1024*1024)
-    if argv==['probe']:
+    if argv[0] in ('probe','image-check','image-load'):
         os.environ.clear();os.environ.update(ENV)
         lab,root=observe_lab()
+        if argv[0]!='probe':
+            if argv[0]=='image-load':cmd('image','load',stdin=sys.stdin.buffer,timeout=600)
+            for i in argv[1:]:image_record(i)
+            require(observe_lab()[0]==lab,'LAB_IDENTITY_CHANGED')
         print(canonical({'outcome':'LAB_READINESS_NO_ADMISSION','lab':lab,
                          'docker_free_bytes':shutil.disk_usage(root).free,
                          'live_apply_allowed':False}).decode())

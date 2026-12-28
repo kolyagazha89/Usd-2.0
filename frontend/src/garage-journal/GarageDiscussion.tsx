@@ -6,7 +6,7 @@ import {journalCarPath,journalLink,journalMessage,type JournalPage,useJournalPag
 import GarageCommentThread,{type GarageComment,type CommentReaction} from './GarageCommentThread';
 import './garage-discussion.css';
 
-type Thread=JournalPage<GarageComment>&{likes:number;liked?:boolean};
+type Thread=JournalPage<GarageComment>&{likes:number;liked?:boolean;canComment?:boolean};
 type Report={commentId?:string;reason:'SPAM'|'ABUSE'|'OTHER';note:string};
 
 function readableThread(value:Thread):boolean{
@@ -31,6 +31,7 @@ export function ArticleDiscussion({base,returnPath,accountId,studio=false}:{base
  // older/caching proxy supplies an incompatible 200 response.
  const invalid=response!=null&&!readableThread(response);
  const data=invalid?null:response;
+ const canComment=Boolean(accountId&&data?.canComment===true);
  const returnTo='/login?next='+encodeURIComponent(returnPath);
  const liked=reaction?.liked??data?.liked??false;
  const likes=reaction?.likes??data?.likes??0;
@@ -39,13 +40,13 @@ export function ArticleDiscussion({base,returnPath,accountId,studio=false}:{base
   if(submitting.current)return;
   submitting.current=true;setBusy(true);setFeedback('');setFailure('');
   try{setFeedback(await action())}
-  catch(e){setFailure(journalMessage(e,'Не удалось выполнить действие. Повторите попытку.'))}
+  catch(e){setFailure(journalMessage(e,'Не удалось выполнить действие. Повторите попытку.'));if((e as {status?:number}|null)?.status===403)refresh()}
   finally{submitting.current=false;setBusy(false)}
  }
  function send(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
   const text=body.trim();
-  if(!text)return;
+  if(!canComment||!text)return;
   void run(async()=>{
    if(request.current?.body!==text)request.current={body:text,key:crypto.randomUUID()};
    await apiPost(base+'/comments',{body:text,requestKey:request.current.key});
@@ -92,14 +93,22 @@ export function ArticleDiscussion({base,returnPath,accountId,studio=false}:{base
    <div className="garage-journal-actions"><button type="submit" className="u-btn u-primary" disabled={busy}>Отправить жалобу</button>
     <button type="button" className="u-btn u-quiet" onClick={()=>setReport(null)} disabled={busy}>Отмена</button></div>
   </form>}
-  {accountId&&data&&<form className="garage-discussion-form" onSubmit={send} aria-label="Новый комментарий">
+  {accountId&&data&&data.canComment===false&&<div className="garage-discussion-feedback" role="status">
+   <p className="garage-discussion-profile-hint">Чтобы писать комментарии и ответы, откройте публичный профиль участника USD.</p>
+   <div className="garage-discussion-profile-links">
+    <Link to="/participant?tab=profile&section=personal">Настройки профиля</Link>
+    <Link to="/participant?tab=profile&section=consents">Согласия на публикацию</Link>
+   </div>
+  </div>}
+  {accountId&&data&&data.canComment===undefined&&<p className="garage-discussion-feedback" role="status">Проверка доступа к комментариям недоступна. <button type="button" className="u-btn u-quiet" onClick={refresh}>Повторить</button></p>}
+  {canComment&&<form className="garage-discussion-form" onSubmit={send} aria-label="Новый комментарий">
    <label>Комментарий<textarea value={body} rows={3} maxLength={1200} required readOnly={busy}
     placeholder={studio?'Что думаете об этой работе?':'Что думаете об этой сборке?'} onChange={event=>setBody(event.target.value)} /></label>
    <button type="submit" className={studio&&!body.trim()?"u-btn u-quiet":"u-btn u-primary"} disabled={busy||!body.trim()}><MessageCircle size={16} aria-hidden/> Отправить комментарий</button>
   </form>}
-  {data?.items.length===0&&<p>Комментариев пока нет. Можно начать обсуждение.</p>}
+  {data?.items.length===0&&<p>Комментариев пока нет.{canComment?' Можно начать обсуждение.':''}</p>}
   <ol className="garage-discussion-list" aria-label="Комментарии">{data?.items.map(comment=><GarageCommentThread key={comment.id}
-   root={comment} base={base} member={Boolean(accountId)} onReport={reportComment} onRefresh={refresh}/>)}</ol>
+   root={comment} base={base} member={Boolean(accountId)} canComment={canComment} onReport={reportComment} onRefresh={refresh}/>)}</ol>
   {(page>0||data?.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы обсуждения">
    <button type="button" className="u-btn u-quiet" disabled={busy||!page} onClick={()=>setPage(page-1)}>Назад</button>
    <button type="button" className="u-btn u-quiet" disabled={busy||!data?.hasMore} onClick={()=>setPage(page+1)}>Дальше</button>
