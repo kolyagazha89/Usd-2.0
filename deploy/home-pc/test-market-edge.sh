@@ -39,6 +39,8 @@ status() { curl -sS -m 5 -o /dev/null -w '%{http_code}' -H "$host" "$url$1"; }
 [[ $(readback '/market/orders/order-1') == 'market.usd-russia.ru|/market-shell.html' ]]
 [[ $(readback '/login?next=%2Fmarket%2Forders') == 'market.usd-russia.ru|/market-shell.html' ]]
 [[ $(readback /usd-release.json) == 'market.usd-russia.ru|/usd-release.json' ]]
+[[ $(readback /usd-maintenance-status) == 'market.usd-russia.ru|/usd-maintenance-status' ]]
+[[ $(readback /usd-maintenance-ready) == 'market.usd-russia.ru|/usd-maintenance-ready' ]]
 [[ $(readback /assets/market.js) == 'market.usd-russia.ru|/assets/market.js' ]]
 [[ $(readback /usd/usd-original.png) == 'market.usd-russia.ru|/usd/usd-original.png' ]]
 [[ $(curl -sS -m 5 -D - -o /dev/null -H "$host" "$url/" | tr -d '\r' | grep -i '^Location: ') == 'Location: /market' ]]

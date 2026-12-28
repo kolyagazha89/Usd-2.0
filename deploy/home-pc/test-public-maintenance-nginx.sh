@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Real Nginx config from the built frontend. All containers and files disposable.
+set -euo pipefail
+image=${1:?candidate frontend image required}
+root=$(cd -- "$(dirname -- "$0")" && pwd)
+sandbox=$(mktemp -d)
+fixture="usd-maintenance-$RANDOM-$$"
+cleanup() {
+  docker rm -f "$fixture-web" "$fixture-api" >/dev/null 2>&1 || true
+  docker network rm "$fixture" >/dev/null 2>&1 || true
+  rm -r -- "$sandbox"
+}
+trap cleanup EXIT
+mkdir "$sandbox/marker" "$sandbox/api"
+chmod 755 "$sandbox" "$sandbox/marker" "$sandbox/api"
+cat > "$sandbox/api/default.conf" <<'NGINX'
+server {
+ listen 3000;
+ location = /prisma/ready {
+   if (-f /tmp/readiness/down) { return 503; }
+   return 204;
+ }
+}
+NGINX
+chmod 644 "$sandbox/api/default.conf"
+docker network create "$fixture" >/dev/null
+docker run -d --name "$fixture-api" --network "$fixture" --network-alias api \
+ --mount "type=bind,src=$sandbox/api/default.conf,dst=/etc/nginx/conf.d/default.conf,readonly" \
+ --mount "type=bind,src=$sandbox/api,dst=/tmp/readiness,readonly" nginx:1.27-alpine >/dev/null
+docker run -d --name "$fixture-web" --network "$fixture" --publish 127.0.0.1::80 \
+ --mount "type=bind,src=$sandbox/marker,dst=/run/usd-public-maintenance,readonly" "$image" >/dev/null
+url="http://$(docker port "$fixture-web" 80/tcp)"
+request() { local route=$1 host=${2:-usd-russia.ru}; curl -sS -m 8 -H "Host: $host" -D "$sandbox/headers" -o "$sandbox/body" -w '%{http_code}' "$url$route"; }
+for i in {1..20}; do if [[ $(request /usd-maintenance-status || true) == 204 ]]; then break; fi; sleep 1; done
+[[ $(request /) == 200 ]]
+[[ $(request /usd-maintenance-status) == 204 ]]
+grep -qi '^X-USD-Maintenance: idle' "$sandbox/headers"
+grep -qi '^Cache-Control: no-store' "$sandbox/headers"
+[[ $(request /usd-maintenance-ready) == 204 ]]
+touch "$sandbox/api/down"
+[[ $(request /usd-maintenance-ready) == 503 ]]
+! grep -qi '^X-USD-Maintenance: planned' "$sandbox/headers"
+[[ $(request /) == 200 ]] # generic failure is not planned
+rm "$sandbox/api/down"
+touch "$sandbox/marker/active"
+for route in / /news /usd-pro /market /admin/inspections /participant/profile /login; do
+ [[ $(request "$route") == 503 ]]
+ grep -qi '^Retry-After: 10' "$sandbox/headers"
+ grep -qi '^Cache-Control: no-store' "$sandbox/headers"
+ grep -qi '^X-Frame-Options: DENY' "$sandbox/headers"
+ grep -Fq 'Идёт обновление' "$sandbox/body"
+done
+[[ $(request /market-shell.html market.usd-russia.ru) == 503 ]]
+[[ $(request /usd-maintenance-status) == 503 ]]
+grep -qi '^X-USD-Maintenance: planned' "$sandbox/headers"
+grep -qi '^Retry-After: 10' "$sandbox/headers"
+grep -Fq '{"state":"updating"}' "$sandbox/body"
+[[ $(request /usd-maintenance-ready) == 503 ]]
+[[ $(request /offline-event) == 200 ]]
+[[ $(request /usd-offline-sw.js) == 200 ]]
+[[ $(request /usd-push-sw.js) == 200 ]]
+[[ $(request /usd/maintenance.js) == 200 ]]
+[[ $(request /not-a-real-route) == 404 ]]
+[[ $(request /usd/maintenance.html) == 404 ]]
+rm "$sandbox/marker/active"
+[[ $(request /usd-maintenance-status) == 204 ]]
+[[ $(request /usd-maintenance-ready) == 204 ]]
+[[ $(request /news) == 200 ]]
+! grep -qi '^Retry-After: 10' "$sandbox/headers"
+echo 'Actual Nginx planned HTTP 503/no-store/recovery, generic failures and offline/unknown route isolation PASS'
