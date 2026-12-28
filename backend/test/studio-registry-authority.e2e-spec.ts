@@ -72,6 +72,21 @@ suite('per-studio canonical authority on populated disposable PostgreSQL 18',()=
   const http=request(app.getHttpServer());
   const own=async(actor:string)=>(await http.get(cabinet).set('Authorization',tokens[actor]).expect(200)).body.items[0];
   const original=await own(owner),originalSecond=await own(second),partners=await legacy();
+  const ownerPath=(id:string)=>'/studio-applications/admin/owner/'+encodeURIComponent(id);
+  await http.get(ownerPath(studioId)).expect(401);
+  await http.get(ownerPath(studioId)).set('Authorization',tokens[other]).expect(403);
+  const adminOwner=async(id:string)=>(await http.get(ownerPath(id)).set('Authorization',tokens[admin]).expect(200).expect('Cache-Control','private, no-store')).body;
+  const person=await db.user.findUniqueOrThrow({where:{id:owner},select:{participantId:true}});
+  expect(await adminOwner(studioId)).toEqual({studioId,owner:{participantId:person.participantId,name:'Тестовый Участник',hasPhoto:false,accountActive:true,publicProfile:true}});
+  expect(await adminOwner('manual-both')).toEqual({studioId:'manual-both',owner:null});
+  await http.get(ownerPath('nonexistent-studio')).set('Authorization',tokens[admin]).expect(404);
+  await db.participant.update({where:{id:person.participantId!},data:{isPublic:false}});
+  try{expect(await adminOwner(studioId)).toMatchObject({studioId,owner:{participantId:person.participantId,publicProfile:false}})}
+  finally{await db.participant.update({where:{id:person.participantId!},data:{isPublic:true}});}
+  await db.user.update({where:{id:owner},data:{participantId:null}});
+  try{expect(await adminOwner(studioId)).toMatchObject({studioId,owner:{participantId:null,hasPhoto:false,publicProfile:false}})}
+  finally{await db.user.update({where:{id:owner},data:{participantId:person.participantId}});}
+
   await expect(db.studioRegistry.update({where:{studioId:idForTest()},data:{active:true,activatedAt:new Date()}})).rejects.toThrow();
   // Before activating, another old writer updates the source. Initial staged
   // snapshot must never win over the new canonical value.
@@ -84,6 +99,7 @@ suite('per-studio canonical authority on populated disposable PostgreSQL 18',()=
   expect((await db.studioRegistry.findUniqueOrThrow({where:{studioId}})).active).toBe(false);
   const latest=await own(owner);expect(latest.description).toBe('Новая legacy версия перед активацией');
   const exact=await activate(studioId),exactSecond=await activate(secondId);
+  expect(await adminOwner(studioId)).toMatchObject({studioId,owner:{participantId:person.participantId,publicProfile:true}});
   expect(exact.payload).toEqual(changed.find((row:any)=>row.id===studioId));expect(exact.legacySnapshot).toEqual(exact.payload);
   expect(await own(owner)).toEqual(latest);expect(await own(second)).toEqual(originalSecond);
   expect(original.profile.works[0].id).toBe(work);expect(latest.archivedWorks).toEqual([{id:archive,title:'Архив не меняется'}]);
@@ -195,6 +211,8 @@ suite('per-studio canonical authority on populated disposable PostgreSQL 18',()=
   const submit=async(actor:string,name=application.name)=>(await http.post(base+'/me').set('Authorization',tokens[actor]).send({...application,name}).expect(201)).body;
   const decide=(id:string)=>http.patch(base+'/admin/'+id).set('Authorization',tokens[admin]).send({action:'ACCEPT',reason:'Изолированная QA-проверка'});
   const pending=await submit(mixedOwner),id='studio-'+pending.id;
+  await http.get(registry.replace('/registry','/owner/')+id).set('Authorization',tokens[admin]).expect(404);
+
   // Before the separately approved rollout, the legacy admission path is still bounded.
   await decide(pending.id).expect(409);
   expect((await db.studioApplication.findUniqueOrThrow({where:{id:pending.id}})).state).toBe('PENDING');
@@ -202,6 +220,9 @@ suite('per-studio canonical authority on populated disposable PostgreSQL 18',()=
   try{
    await http.patch(base+'/admin/'+pending.id).set('Authorization',tokens[other]).send({action:'ACCEPT',reason:'Чужая роль'}).expect(403);
    expect((await decide(pending.id).expect(200)).body).toMatchObject({state:'ACCEPTED',partnerId:id});
+   const standaloneOwner=await db.user.findUniqueOrThrow({where:{id:mixedOwner},select:{participantId:true}});
+   expect((await http.get(registry.replace('/registry','/owner/')+id).set('Authorization',tokens[admin]).expect(200)).body).toMatchObject({studioId:id,owner:{participantId:standaloneOwner.participantId,publicProfile:true}});
+
    const own=(await http.get(cabinet).set('Authorization',tokens[mixedOwner]).expect(200)).body.items;
    expect(own.map((item:any)=>item.id).sort()).toEqual([id,initialLegacy[0].id].sort());
    expect(own.find((item:any)=>item.id===initialLegacy[0].id)).toEqual(initialLegacy[0]);

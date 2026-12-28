@@ -20,3 +20,10 @@
  .studio-person-row {gap:10px;padding-block:10px}
  .studio-person-row .studio-person-avatar {width:44px;height:44px;flex-basis:44px}
 }
+
+/* Same identity treatment as the application queue, with a clearer editor
+ * boundary and no editable-looking control or public-profile dependency. */
+.studio-admin-owner{border:1px solid var(--border,rgba(148,163,184,.18));border-radius:12px;padding:12px 14px;margin:12px 0 16px}
+.studio-registry-admin .studio-admin-owner{margin:0 0 4px}
+.studio-admin-owner .studio-person-copy button{justify-self:start;margin-top:3px}
+@media(max-width:430px){.studio-admin-owner{padding:10px 12px}}

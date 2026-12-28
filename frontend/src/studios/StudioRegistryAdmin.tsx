@@ -2,6 +2,7 @@ import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {apiPatch,apiReadStudioCatalog} from '../api';
 import {studioCardPath} from './studio-model';
 import {parseStudioRegistryItem,parseStudioRegistryPage,studioRegistryPath,type StudioRegistryItem,type StudioRegistryPage} from './studio-social-model';
+import {StudioAdminOwner} from './StudioPeople';
 import './studio-social.css';
 
 export function StudioRegistryAdmin({refresh,selected,onClose}:{refresh:number;selected:StudioRegistryItem|null;onClose:()=>void}){
@@ -51,6 +52,7 @@ function RegistryEditor({item,onChange}:{item:StudioRegistryItem;onChange:(item:
  }
  async function recover(){if(lock.current)return;lock.current=true;setBusy(true);try{const next=await refresh();if(mounted.current){accept(next);setError('')}}catch{if(mounted.current)setError('Не удалось проверить актуальную карточку.')}finally{lock.current=false;if(mounted.current)setBusy(false)}}
  return <li><div className="studio-registry-item-title"><div><h3>{current.name}</h3><p>{current.city}</p></div><span className={'badge '+(current.isPublished&&current.isActive&&!current.ownerHidden?'good':'')}>{current.ownerHidden?'Скрыта владельцем':!current.isActive?'Неактивна':current.isPublished?'Разрешена к публикации':'Снята с публикации'}</span></div>
+  <StudioAdminOwner key={current.id} studioId={current.id}/>
   {current.description&&<p className="studio-registry-description">{current.description}</p>}
   {current.ownerHidden&&<p className="form-hint">Редакционное разрешение не отменяет скрытие владельцем.</p>}
   <form onSubmit={event=>void submit(event)}><fieldset className="studio-registry-flags" disabled={busy||unknown}><label><input type="checkbox" checked={published} onChange={event=>setPublished(event.target.checked)}/>Разрешить публикацию</label><label><input type="checkbox" checked={active} onChange={event=>setActive(event.target.checked)}/>Активна</label><button type="submit" className="primary-button compact" disabled={published===current.isPublished&&active===current.isActive}>{busy?'Сохраняем…':'Сохранить видимость'}</button></fieldset></form>
