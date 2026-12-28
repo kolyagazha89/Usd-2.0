@@ -49,6 +49,8 @@ jobs:
           python3 deploy/home-pc/test-second-disk-db-backup.py -v
           python3 deploy/home-pc/test-second-disk-media-backup.py -v
           python3 deploy/home-pc/test-safe-schema-migration.py -v
+          python3 -I -B deploy/home-pc/test-rehearse-schema-data-check.py -v
+          python3 deploy/home-pc/test-schema-mutation-intent.py -v
           python3 -B scripts/test-studio-reviewed-restore.py -v
           python3 -B deploy/home-pc/test-studio-reviewed-preflight.py -v
           python3 deploy/home-pc/test-unchanged-schema-review.py -v
@@ -291,6 +293,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 deploy/home-pc/test-safe-schema-migration.py -v
+          python3 -I -B deploy/home-pc/test-rehearse-schema-data-check.py -v
+          python3 deploy/home-pc/test-schema-mutation-intent.py -v
           python3 -m py_compile deploy/home-pc/safe-schema-migration.py
           bash -n deploy/home-pc/auto-deploy.sh
           bash -n deploy/home-pc/install-cosign.sh
