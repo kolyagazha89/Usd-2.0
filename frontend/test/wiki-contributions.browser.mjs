@@ -1,0 +1,111 @@
+// Real editor, author cabinet, moderation and reader on synthetic loopback API.
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {createServer} from 'node:http';
+import {readFile,mkdir} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {build} from 'esbuild';
+import {getBrowserLaunchOptions} from '../../scripts/browser-qa-config.mjs';
+const require=createRequire(resolve(process.env.USD_BROWSER_TOOLING??'node_modules','package.json'));
+const engines=require('playwright');
+const id='bca94023-dbe4-433f-82cb-40a02cb367a1',photo='fa999888-2222-4222-8222-000000000001',participant='fixture-person';
+const title='Практическое руководство по настройке',source='https://example.test/guide',author='Тестовый Автор';
+const image=await readFile(new URL('../../scripts/qa-fixtures/studio-portrait.png',import.meta.url));
+const code=await build({stdin:{resolveDir:resolve('src/wiki'),loader:'tsx',contents:`
+ import React,{useEffect,useState} from 'react';import {createRoot} from 'react-dom/client';
+ import {WikiHub} from './PublicWiki';import {WikiModeration} from './WikiModeration';import {WikiContributionReader} from './WikiContributionReader';
+ import {PremiumNavigation} from '../public/PremiumUI';import {AdminNavigationContext} from '../admin/AdminEntityLink';
+ function App(){const [path,P]=useState(location.pathname+location.search);const go=p=>{history.pushState({},'',p);P(p)};useEffect(()=>{const back=()=>P(location.pathname+location.search);window.addEventListener('popstate',back);return()=>window.removeEventListener('popstate',back)},[]);
+ return <PremiumNavigation.Provider value={go}><AdminNavigationContext.Provider value={{go,path}}><main className="main"><nav className="fixture-nav"><button onClick={()=>go('/news?feed=wiki')}>База знаний</button><button onClick={()=>go('/admin/news?section=wiki')}>Рабочее место редакции</button></nav>
+ {path.startsWith('/admin')?<WikiModeration/>:path.startsWith('/news/wiki-')?<WikiContributionReader id={path.slice('/news/wiki-'.length)} legacyArticles={[]}/>:<WikiHub articles={[]} path={path} topic={new URLSearchParams(path.split('?')[1]||'').get('topic')||''} accountId="fixture-account" go={go}/>}</main></AdminNavigationContext.Provider></PremiumNavigation.Provider>}
+ createRoot(document.getElementById('root')).render(<App/>);
+ `},bundle:true,format:'esm',jsx:'automatic',write:false,outdir:'fixture',plugins:[{name:'synthetic-wiki-api',setup(b){
+ b.onResolve({filter:/^\.\.\/api$/},()=>({path:'wiki-api',namespace:'wiki-fixture'}));
+ b.onLoad({filter:/.*/,namespace:'wiki-fixture'},()=>({loader:'js',contents:`
+ const read=async(path,init)=>{const response=await fetch(path,{...init,cache:'no-store'});const data=await response.json();if(!response.ok)throw Object.assign(Error(data.message||'Ошибка'),{status:response.status});return data};
+ export const apiReadWiki=path=>read(path);
+ export const apiPost=(path,body)=>read(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ export const apiPatch=(path,body)=>read(path,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ export const uploadWikiContributionPhoto=async(id,file)=>{const body=new FormData();body.append('file',file);return read('/wiki/me/'+id+'/photos',{method:'POST',body})};
+ export const getPrivateWikiContributionPhoto=async()=>'/fixture-image';
+ export const getPublicWikiContributionPhoto=()=>'/fixture-image';
+ export const releasePrivateMediaUrl=()=>{};
+ export const getPrivateMediaObjectUrl=async()=>{throw Error('Legacy media must not be used')};
+ export const uploadSiteAsset=async()=>{throw Error('Legacy upload must not be used')};
+ export const getPublicGaragePhotoUrl=()=>{throw Error('Legacy public photo must not be used')};
+ `}));
+ }}]});
+const script=code.outputFiles.find(file=>file.path.endsWith('.js')).contents,css=code.outputFiles.find(file=>file.path.endsWith('.css')).contents;
+let row=null,published=null,writes=[];
+const body=async req=>{const chunks=[];for await(const chunk of req)chunks.push(chunk);return JSON.parse(Buffer.concat(chunks).toString()||'{}')};
+const dto=()=>({...row,hasPublished:!!published,publishedAt:published?.publishedAt??null,publishedRevision:published?row.revision:null,withdrawn:false,sourceThreadId:null,canWrite:row.state!=='SUBMITTED'});
+const pub=()=>({id,title:published.title,excerpt:published.excerpt,authorParticipantId:participant,publishedAt:published.publishedAt,wiki:{topic:published.topic,author,reviewedOn:'2026-12-28',sources:published.sources},articleFormat:2,blocks:published.blocks});
+const server=createServer(async(req,res)=>{
+ const url=new URL(req.url,'http://127.0.0.1'),path=url.pathname,method=req.method;
+ const json=(data,status=200)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(data));
+ if(path==='/fixture.js')return res.writeHead(200,{'Content-Type':'application/javascript'}).end(script);
+ if(path==='/fixture.css')return res.writeHead(200,{'Content-Type':'text/css'}).end(css);
+ if(path==='/fixture-image')return res.writeHead(200,{'Content-Type':'image/png'}).end(image);
+ if(path==='/wiki/me'&&method==='GET')return json({enabled:true,canWrite:true,items:row?[dto()]:[],hasMore:false});
+ if(path==='/wiki/me'&&method==='POST'){const input=await body(req);writes.push(['create',input]);row??={id,revision:1,state:'DRAFT',draft:{title:'',excerpt:'',topic:'BASICS',blocks:[],sources:[]},decisionReason:null};return json(dto(),201)}
+ if(path==='/wiki/me/'+id&&method==='GET')return json(dto());
+ if(path==='/wiki/me/'+id&&method==='PATCH'){const input=await body(req);assert.equal(input.revision,row.revision);writes.push(['save',input]);row={...row,revision:row.revision+1,state:'DRAFT',draft:input.draft,decisionReason:null};return json(dto())}
+ if(path==='/wiki/me/'+id+'/photos'&&method==='POST'){for await(const _ of req){}writes.push(['photo']);return json({id:photo},201)}
+ if(path==='/wiki/me/'+id+'/submit'&&method==='POST'){const input=await body(req);assert.equal(input.revision,row.revision);writes.push(['submit',input]);row={...row,revision:row.revision+1,state:'SUBMITTED',decisionReason:null};return json(dto(),201)}
+ if(path==='/wiki/admin'&&method==='GET')return json({enabled:true,items:row?.state==='SUBMITTED'?[{...dto(),author:{name:author,participantId:participant}}]:[],hasMore:false});
+ if(path==='/wiki/admin/published'&&method==='GET')return json({items:published?[{id,revision:row.revision,title:published.title,publishedAt:published.publishedAt,state:row.state,author:{name:author,participantId:participant}}]:[],hasMore:false});
+ if(path==='/wiki/admin/'+id&&method==='PATCH'){const input=await body(req);assert.equal(input.revision,row.revision);writes.push(['decision',input]);if(input.action==='ACCEPT'){assert.equal(input.sourcesChecked,true);published={...row.draft,publishedAt:'2026-12-28T00:00:00Z'};row={...row,state:'PUBLISHED',revision:row.revision+1}}else row={...row,state:input.action==='RETURN'?'RETURNED':'REJECTED',decisionReason:input.reason,revision:row.revision+1};return json(dto())}
+ if(path==='/wiki/public')return json({enabled:true,hasMore:false,items:published?[pub()]:[]});
+ if(path==='/wiki/public/'+id)return published?json(pub()):json({message:'Not found'},404);
+ if(path.startsWith('/wiki/'))return json({message:'Unexpected '+method+' '+path},404);
+ res.writeHead(200,{'Content-Type':'text/html'}).end('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/fixture.css"><style>*{box-sizing:border-box}body{margin:0;background:#0d131b;color:#f5f6f8;font:16px system-ui}main{max-width:920px;margin:auto;padding:16px}.fixture-nav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}a{color:inherit}button{cursor:pointer;min-height:44px}input,textarea,select{max-width:100%}.panel,.u-panel{background:#151d27;padding:16px;border-radius:8px}.u-actions,.page-actions{display:flex;gap:8px;flex-wrap:wrap}.u-btn{display:inline-flex;align-items:center;min-height:44px;padding:8px 10px}.ProseMirror{min-height:100px;outline:1px solid #444}</style><div id="root"></div><script type="module" src="/fixture.js"></script>');
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
+try{for(const engine of (process.env.USD_QA_BROWSER??'chromium,webkit').split(',')){
+ const browser=await engines[engine].launch(getBrowserLaunchOptions());
+ try{for(const width of (process.env.USD_QA_WIDTHS??'375,390,430,768,1024,1440,1920').split(',').map(Number)){
+  row=null;published=null;writes=[];
+  const page=await browser.newPage({viewport:{width,height:980},reducedMotion:'reduce'});page.setDefaultTimeout(15000);
+  try{
+   await page.goto(origin+'/news?feed=wiki');
+   await page.getByRole('link',{name:'Написать статью'}).click();await page.getByRole('button',{name:'Новая статья'}).click();
+   await page.getByRole('region',{name:'Редактор статьи Wiki'}).waitFor();
+   await page.getByRole('textbox',{name:'Заголовок статьи'}).fill(title);
+   await page.getByRole('textbox',{name:'Краткое описание'}).fill('Проверяемая инструкция');
+   await page.getByLabel('Тема статьи',{exact:true}).selectOption('INSTALLATION');
+   const editor=page.locator('.ProseMirror');await editor.click();await page.keyboard.insertText('Точный текст практической инструкции.');
+   await page.getByLabel('Выбрать фотографии',{exact:true}).setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:image});
+   await page.getByText('Фотографии добавлены.',{exact:true}).waitFor();await editor.locator('img').evaluate(img=>img.decode());
+   await page.getByLabel('Название источника 1').fill('Документация');await page.getByLabel('HTTPS-ссылка 1').fill(source);
+   await page.getByRole('button',{name:'Сохранить черновик'}).click();await page.getByText('Черновик сохранён.',{exact:true}).waitFor();
+   assert.equal(row.draft.title,title);assert.match(JSON.stringify(row.draft.blocks),/Точный текст/);assert.ok(row.draft.blocks.some(b=>b.kind==='image'&&b.assetId===photo));assert.equal(row.draft.sources[0].href,source);
+   await page.getByRole('button',{name:'Предпросмотр'}).click();await page.getByRole('heading',{name:title,exact:true}).waitFor();
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+   if(process.env.USD_QA_SHOTS&&[390,1440].includes(width)){await mkdir(process.env.USD_QA_SHOTS,{recursive:true});await page.screenshot({path:resolve(process.env.USD_QA_SHOTS,'wiki-author-'+engine+'-'+width+'.png')})}
+   await page.getByRole('button',{name:'Отправить редакции'}).click();await page.getByRole('button',{name:'Подтвердить отправку'}).click();
+   await page.getByText('Статья отправлена редакции.',{exact:false}).waitFor();assert.equal(row.state,'SUBMITTED');assert.equal(published,null);
+   await page.getByRole('button',{name:'Рабочее место редакции'}).click();await page.getByRole('button',{name:'Проверить статью'}).click();
+   const sendBack=page.getByRole('button',{name:'Вернуть на доработку'});assert.equal(await sendBack.isDisabled(),true);
+   await page.getByRole('textbox',{name:'Комментарий для автора'}).fill('Проверьте, пожалуйста, ссылку.');
+   await sendBack.click();await page.getByRole('button',{name:'Подтвердить решение'}).click();
+   await page.getByText('Статья возвращена автору с комментарием.',{exact:true}).waitFor();assert.equal(row.state,'RETURNED');
+   await page.getByRole('button',{name:'База знаний'}).click();await page.getByRole('link',{name:'Мои статьи'}).click();
+   await page.getByRole('link',{name:title}).click();await page.getByText('Проверьте, пожалуйста, ссылку.',{exact:false}).waitFor();
+   await page.getByRole('button',{name:'Отправить редакции'}).click();await page.getByRole('button',{name:'Подтвердить отправку'}).click();
+   await page.getByText('Статья отправлена редакции.',{exact:false}).waitFor();
+   await page.getByRole('button',{name:'Рабочее место редакции'}).click();await page.getByRole('button',{name:'Проверить статью'}).click();
+   const approve=page.getByRole('button',{name:'Принять и опубликовать'});assert.equal(await approve.isDisabled(),true);
+   await page.getByLabel('Источники проверены, содержание готово к публикации').check();await approve.click();await page.getByRole('button',{name:'Подтвердить решение'}).click();
+   await page.getByText('Версия проверена и опубликована.',{exact:true}).waitFor();assert.equal(row.state,'PUBLISHED');
+   await page.getByRole('button',{name:'База знаний'}).click();await page.getByRole('link',{name:title}).click();
+   await page.getByRole('heading',{name:title,exact:true}).waitFor();await page.getByRole('link',{name:author}).waitFor();
+   assert.equal(await page.getByRole('link',{name:author}).getAttribute('href'),'/participants/'+participant);
+   assert.equal(await page.getByRole('link',{name:'Документация'}).getAttribute('href'),source);
+   await page.locator('.usd-wiki-reader img').evaluate(img=>img.decode());
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+   if(process.env.USD_QA_SHOTS&&[390,1440].includes(width))await page.screenshot({path:resolve(process.env.USD_QA_SHOTS,'wiki-reader-'+engine+'-'+width+'.png')});
+   assert.deepEqual(writes.map(x=>x[0]),['create','photo','save','submit','decision','save','submit','decision']);
+   console.log(engine+' '+width+': actual unified editor → private draft → explicit moderation → accepted public reader and real author link');
+  }finally{await page.close()}
+ }}finally{await browser.close()}
+}}finally{await new Promise(r=>server.close(r))}

@@ -57,6 +57,7 @@ model User {
   externalAchievements     ExternalAchievement[]
   externalAchievementReviews ExternalAchievement[]     @relation("ExternalAchievementReviewer")
   auditLogs                AuditLog[]
+  wikiContributions        WikiContribution[] @relation("WikiContributionAuthor")
   disqualificationsIssued  Disqualification[]       @relation("DisqualificationIssuedBy")
   disqualificationsRevoked Disqualification[]       @relation("DisqualificationRevokedBy")
   emailVerificationTokens  EmailVerificationToken[]
@@ -170,6 +171,7 @@ model Participant {
   @@index([team])
   @@index([city])
   communityFollowers CommunityAthleteFollow[]
+  wikiContributions WikiContribution[] @relation("WikiContributionParticipant")
 
 }
 
@@ -3722,4 +3724,55 @@ model MarketCommercialCdekReturnRequest {
   actor       User? @relation(fields:[actorUserId],references:[id],onDelete:SetNull)
 
   @@id([orderId,kind])
+}
+
+
+// Participant-authored Wiki articles are separate from legacy SiteSettings.news.
+// A working manuscript never replaces the last approved public snapshot.
+enum WikiContributionState {
+  DRAFT
+  SUBMITTED
+  RETURNED
+  REJECTED
+  PUBLISHED
+  DISCARDED
+}
+
+model WikiContribution {
+  id                  String                @id @default(uuid())
+  authorUserId        String?
+  authorParticipantId String?
+  requestKey          String
+  sourceThreadId      String?               @unique
+  state               WikiContributionState @default(DRAFT)
+  revision            Int                   @default(1)
+  draft               Json
+  published           Json?
+  publishedRevision   Int?
+  publishedSearchKey  String?
+  withdrawn           Boolean               @default(false)
+  publishedAt         DateTime?             @db.Timestamptz(3)
+  publishedReviewedAt DateTime?             @db.Timestamptz(3)
+  submittedAt         DateTime?             @db.Timestamptz(3)
+  decisionReason      String?
+  createdAt           DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime              @updatedAt @db.Timestamptz(3)
+  authorUser          User?                 @relation("WikiContributionAuthor", fields:[authorUserId], references:[id], onDelete:SetNull)
+  authorParticipant   Participant?          @relation("WikiContributionParticipant", fields:[authorParticipantId], references:[id], onDelete:SetNull)
+  photos              WikiContributionPhoto[]
+
+  @@unique([authorUserId, requestKey])
+  @@index([authorUserId, updatedAt])
+  @@index([state, submittedAt])
+  @@index([publishedAt, id])
+}
+
+model WikiContributionPhoto {
+  id             String           @id @default(uuid())
+  contributionId String
+  contentType    String
+  createdAt      DateTime         @default(now()) @db.Timestamptz(3)
+  contribution   WikiContribution @relation(fields:[contributionId], references:[id], onDelete:Cascade)
+
+  @@index([contributionId, createdAt])
 }

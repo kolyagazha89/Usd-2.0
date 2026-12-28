@@ -8,6 +8,7 @@ import type {ArticleBlock} from '../garage-journal/journal-api';
 import {newWikiEditorial,wikiTopics,wikiEditorialRows,type WikiEditorialScope} from '../wiki/wiki-model';
 import {WikiEditorialFields} from '../wiki/WikiEditorialFields';
 import {WikiByline,WikiSources} from '../wiki/PublicWiki';
+import {WikiModeration} from '../wiki/WikiModeration';
 import './content-draft.css';
 import CollapsibleFilters from '../CollapsibleFilters';
 import {useEditorScroll} from './view-state';
@@ -51,7 +52,8 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
  },[editing,dirty,editorBaseline,pendingPhotos,photoBusy,richPending,recoveryKey]);
  const [confirmDeleteId,setConfirmDeleteId]=useState('');
  const [scope,setScope]=useState<WikiEditorialScope>(initialScope);
- useEffect(()=>setScope(initialScope),[initialScope]);
+ const [moderationOpen,setModerationOpen]=useState(false);
+ useEffect(()=>{setScope(initialScope);setModerationOpen(false)},[initialScope]);
  const [query,setQuery]=useState(''),[publicationFilter,setPublicationFilter]=useState<NewsPublicationFilter>('all');
  const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState('');
  useEditorScroll('news',editing!==null,!loading);
@@ -190,9 +192,10 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
  const visibleItems=filterNewsItems(wikiEditorialRows(scoped,'all',query),'',publicationFilter);
  const publishedCount=scoped.filter(item=>item.isPublished!==false).length;
  const wikiPaused=settings?.featureControls?.wiki===false;
+ if(moderationOpen&&!editing)return <PageFrame title="USD Wiki" subtitle="Редакционная проверка статей участников" action={<button type="button" className="secondary-button" onClick={()=>setModerationOpen(false)}>К материалам редакции</button>}><WikiModeration/></PageFrame>;
  return <PageFrame title="Новости" subtitle="Новости USD и база знаний: черновики, предпросмотр, публикация"
-  action={<button type="button" className="primary-button compact" disabled={saving||loading||!settings||Boolean(recovery)}
-   onClick={()=>openEditor(scope==='wiki'?{...newNewsDraft(),wiki:newWikiEditorial()}:newNewsDraft())}><Plus size={15}/>{scope==='wiki'?'Создать статью':'Создать новость'}</button>}>
+  action={<div className="page-actions">{scope==='wiki'&&!editing&&<button type="button" className="secondary-button compact" onClick={()=>setModerationOpen(true)}>Заявки участников</button>}<button type="button" className="primary-button compact" disabled={saving||loading||!settings||Boolean(recovery)}
+   onClick={()=>openEditor(scope==='wiki'?{...newNewsDraft(),wiki:newWikiEditorial()}:newNewsDraft())}><Plus size={15}/>{scope==='wiki'?'Создать статью':'Создать новость'}</button></div>}>
   {!editing&&error&&<div className="form-error" role="alert"><AlertTriangle size={16}/><span>{error}</span>{!settings&&<button type="button" className="secondary-button compact" disabled={loading} onClick={()=>void load()}>Повторить загрузку новостей</button>}</div>}
   {!loading&&settings&&recovery&&<section className="content-draft-warning" aria-label="Восстановление статьи">
    <strong>В этой вкладке есть незавершённая статья{recovery.editing.title?' «'+recovery.editing.title+'»':''}</strong>
