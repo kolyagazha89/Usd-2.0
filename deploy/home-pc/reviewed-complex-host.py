@@ -127,7 +127,7 @@ def durable(path,data,replace=False):
 
 def cmd(*args,timeout=60,stdin=None,out=None,pass_fds=(),check=True):
     # Never emit DB URLs, account records, raw inspect/backup output or private logs.
-    # Kill the whole private process group on timeout, including nsenter --fork
+    # Kill the whole private process group on timeout, including the default PID-namespace nsenter fork
     # descendants; an actual Docker resource must still pass post-abort probe.
     with subprocess.Popen(args,env=ENV,cwd='/',stdin=stdin if stdin is not None else subprocess.DEVNULL,
        stdout=subprocess.PIPE if out is None else out,stderr=subprocess.DEVNULL,pass_fds=pass_fds,start_new_session=True) as proc:
@@ -334,6 +334,55 @@ def verify_db(api,db):
     return url,mounts[0]['Name']
 
 
+# Historical opt-in service definition in 1bc989235cd5057eb56da56aefeeb541bc4b207a
+# (deploy/home-pc/compose.yaml), retired by #684. README documents that an
+# existing orphan can remain after an API/frontend-only release. It is not a
+# generic exception for unknown peers or a request to stop/remove the service.
+OLLAMA_REF='ollama/ollama:0.40.17'
+# Exact existing host image observed read-only, not a mutable tag allowlist.
+OLLAMA_ID='sha256:ccc42bcd3d5fcf7ab0d532b300382154e1a4da56fc666bdb313b78ebdd912754'
+OLLAMA_REPODIGEST='ollama/ollama@sha256:ccc42bcd3d5fcf7ab0d532b300382154e1a4da56fc666bdb313b78ebdd912754'
+OLLAMA_ENV={'OLLAMA_HOST':'0.0.0.0:11434','OLLAMA_NUM_PARALLEL':'1','OLLAMA_MAX_LOADED_MODELS':'1',
+    'OLLAMA_CONTEXT_LENGTH':'6144','OLLAMA_MAX_QUEUE':'2','OLLAMA_KEEP_ALIVE':'1m'}
+OLLAMA_IMAGE_ENV={'PATH','LD_LIBRARY_PATH','NVIDIA_DRIVER_CAPABILITIES','NVIDIA_VISIBLE_DEVICES'}|set(OLLAMA_ENV)
+
+def exact_env_map(rows):
+    v={}
+    for row in rows:
+        k,sep,value=row.partition('=')
+        require(sep and k and k not in v and '\n' not in value and '\r' not in value,'INVALID_RETIRED_OLLAMA_ENV')
+        v[k]=value
+    return v
+
+def validate_retired_ollama(item,image,volume,peer_id):
+    c=item['Config'];hc=item['HostConfig'];label=c['Labels'];mounts=item['Mounts'];n=item['NetworkSettings']['Networks']
+    require(HEX.fullmatch(peer_id) and item['Id']==peer_id and item['Name']=='/usd-home-ollama-1' and
+            label.get('com.docker.compose.project')=='usd-home' and label.get('com.docker.compose.service')=='ollama' and
+            label.get('com.docker.compose.project.working_dir')==str(DEPLOY) and
+            label.get('com.docker.compose.project.config_files')==str(COMPOSE/'compose.yaml')+','+str(COMPOSE/'compose.local.yaml') and
+            label.get('com.docker.compose.container-number')=='1' and label.get('com.docker.compose.oneoff','').lower()=='false' and item['State']['Running'] is True and not item['State']['Paused'],
+            'UNREVIEWED_RETIRED_OLLAMA_PEER')
+    require(c['Image']==OLLAMA_REF and item['Image']==image['Id']==OLLAMA_ID and
+            OLLAMA_REF in (image.get('RepoTags') or []) and OLLAMA_REPODIGEST in (image.get('RepoDigests') or []) and c['Entrypoint']==image['Config']['Entrypoint']==['/bin/ollama'] and
+            c['Cmd']==image['Config']['Cmd']==['serve'] and c.get('User','')==image['Config'].get('User','') and
+            c.get('WorkingDir','')==image['Config'].get('WorkingDir',''),'RETIRED_OLLAMA_IMAGE_OR_COMMAND_CHANGED')
+    base=exact_env_map(image['Config']['Env']);live=exact_env_map(c['Env'])
+    require(set(base)<=OLLAMA_IMAGE_ENV and {'PATH'}<=set(base) and live==base|OLLAMA_ENV,'RETIRED_OLLAMA_ENV_CHANGED')
+    require(len(mounts)==1 and mounts[0]['Type']=='volume' and mounts[0]['Name']=='usd-home_ollama_models' and
+            mounts[0]['Destination']=='/root/.ollama' and mounts[0]['RW'] is True and
+            mounts[0]['Source']=='/var/lib/docker/volumes/usd-home_ollama_models/_data' and mounts[0]['Driver']=='local' and
+            volume['Name']=='usd-home_ollama_models' and volume['Driver']=='local' and volume['Scope']=='local' and
+            volume['Mountpoint']==mounts[0]['Source'] and volume.get('Options') in (None,{}),'RETIRED_OLLAMA_MOUNT_CHANGED')
+    require(set(n)=={NET} and 'ollama' in n[NET]['Aliases'] and hc['NetworkMode']==NET and
+            not hc.get('Privileged') and not hc.get('CapAdd') and hc.get('CapDrop')==['ALL'] and
+            set(hc.get('SecurityOpt') or [])=={'no-new-privileges:true'} and not hc.get('Devices') and
+            not hc.get('DeviceRequests') and not hc.get('VolumesFrom') and not hc.get('PortBindings') and
+            hc.get('PidMode','')=='' and hc.get('IpcMode','') in ('','private') and hc.get('UTSMode','')=='' and
+            hc.get('CgroupnsMode','') in ('','private') and not hc.get('ExtraHosts') and
+            hc.get('Memory')==3*1024**3 and hc.get('NanoCpus')==2_000_000_000 and hc.get('PidsLimit')==256,
+            'RETIRED_OLLAMA_CONFINEMENT_CHANGED')
+    return digest({'id':peer_id,'image':item['Image'],'env':live,'mounts':mounts,'network':NET})
+
 def pair_copy(src,dest,deadline=None):
     # Never reuse/overwrite another attempt's backup.
     with src.open('rb') as f,dest.open('xb') as g:
@@ -384,18 +433,25 @@ def verified_lab_pid():
         except FileNotFoundError:continue # unrelated disappearing PID
     require(len(pids)==1,'UNAMBIGUOUS_PRIVATE_LAB_DAEMON_REQUIRED');return pids[0]
 
+def lab_command(pid,*args):
+    # util-linux nsenter forks by default when joining a PID namespace. It
+    # exposes --no-fork, not --fork. Keep the PID namespace and never use
+    # --no-fork; the inner archive adapter independently verifies PID1.
+    require(type(pid) is str and pid.isdecimal() and int(pid)>1,'UNVERIFIED_LAB_PID')
+    return ('/usr/bin/nsenter','--target',pid,'--mount','--net','--pid','--','/usr/bin/env','-i','PATH=/usr/bin:/bin','HOME=/root','LANG=C',str(LAB_INSTALL/'reviewed-market-archive.py'),*args)
+
 class UbuntuAdapter:
     def __init__(self,plan,permit,planner,profile,folder):
         self.plan=plan;self.permit=permit;self.planner=planner;self.profile=profile;self.folder=folder
         self.old=plan['old']['commit'];self.new=plan['new']['commit'];self.oldmap,self.newmap=profile['manifests_from_plan'](plan)
         self.dbid=None;self.rustid=None;self.apiid=None;self.env=None;self.original=None
         self.nonce=permit['nonce'];self.backup=folder/'backup';self.other=HDD/'backups'/'reviewed'/self.nonce
-        self.local_lab=LAB/self.nonce;self.pin_changed=False;self.app_changed=False;self.devices=None;self.lab_started=False
+        self.local_lab=LAB/self.nonce;self.peer_baseline_seen=False;self.ollama_peer=None;self.pin_changed=False;self.app_changed=False;self.devices=None;self.lab_started=False
     def helper(self,name,*args):
         f=Path('/usr/local/libexec')/name;root_file(f);return cmd(str(f),*args,timeout=120)
     def lab(self,*args,timeout=60):
         pid=verified_lab_pid()
-        return cmd('/usr/bin/nsenter','--target',pid,'--mount','--net','--pid','--fork','/usr/bin/env','-i','PATH=/usr/bin:/bin','HOME=/root','LANG=C',str(LAB_INSTALL/'reviewed-market-archive.py'),*args,timeout=timeout)
+        return cmd(*lab_command(pid,*args),timeout=timeout)
     def load_lab_images(self):
         # Every ID derives from independently verified current candidate or
         # running rollback/PG image. The isolated adapter checks namespace
@@ -408,7 +464,7 @@ class UbuntuAdapter:
         pid=verified_lab_pid()
         with subprocess.Popen([*DOCKER,'image','save',*ids],env=ENV,cwd='/',stdout=subprocess.PIPE,stderr=subprocess.DEVNULL) as export:
             try:
-                output=cmd('/usr/bin/nsenter','--target',pid,'--mount','--net','--pid','--fork','/usr/bin/env','-i','PATH=/usr/bin:/bin','HOME=/root','LANG=C',str(LAB_INSTALL/'reviewed-market-archive.py'),'image-load',*ids,stdin=export.stdout,timeout=620)
+                output=cmd(*lab_command(pid,'image-load',*ids),stdin=export.stdout,timeout=620)
                 require(export.wait(timeout=15)==0 and obj(output)['lab']==self.lab_id,'LAB_IMAGE_EXPORT_FAILED')
             finally:
                 if export.poll() is None:export.kill();export.wait()
@@ -438,8 +494,19 @@ class UbuntuAdapter:
     def peers(self):
         net=obj(dock('network','inspect',NET));require(len(net)==1 and net[0]['Name']==NET,'PRODUCTION_NETWORK_MISSING')
         allowed={self.dbid,self.apiid,self.frontid,self.rustid}
-        # Additional peer ingress services cannot be silently assumed nonwriters.
-        require(set(net[0]['Containers'])<=allowed,'UNKNOWN_DATABASE_NETWORK_PEER')
+        # Only the historical retired Ollama topology may be an extra known
+        # nonwriter. Exact immutable local image, command, env, model-only
+        # mount and confinement checked every time. Never stop/remove it.
+        extra=set(net[0]['Containers'])-allowed;observed=None
+        if extra:
+            require(len(extra)==1,'UNKNOWN_DATABASE_NETWORK_PEER')
+            peer=next(iter(extra))
+            require(net[0]['Containers'][peer]['Name']=='usd-home-ollama-1','UNKNOWN_DATABASE_NETWORK_PEER')
+            info=obj(dock('image','inspect',OLLAMA_REF));require(len(info)==1,'RETIRED_OLLAMA_IMAGE_OR_COMMAND_CHANGED')
+            volume=obj(dock('volume','inspect','usd-home_ollama_models'));require(len(volume)==1,'RETIRED_OLLAMA_MOUNT_CHANGED')
+            observed=validate_retired_ollama(container('usd-home','ollama'),info[0],volume[0],peer)
+        if self.peer_baseline_seen:require(self.ollama_peer==observed,'DATABASE_NETWORK_PEER_CHANGED')
+        else:self.ollama_peer=observed;self.peer_baseline_seen=True
     def assert_quiesced(self):
         require(container('usd-home','api',True)['Id']==self.apiid and not container('usd-home','api',True)['State']['Running'] and container('usd-s3','rustfs',True)['Id']==self.rustid and container('usd-s3','rustfs',True)['State']['Paused'] is True and container('usd-home','db')['Id']==self.dbid and self.identity()==self.db_identity,'WRITER_OR_DB_IDENTITY_DRIFT')
         self.peers()
@@ -492,7 +559,7 @@ class UbuntuAdapter:
         media_bytes=int(cmd('/usr/bin/du','--apparent-size','--bytes','--summarize',str(MEDIA),timeout=120).decode().split()[0])
         require(type(db_bytes) is int and db_bytes>0 and media_bytes>0 and shutil.disk_usage(HDD).free>db_bytes+media_bytes+STORAGE_MARGIN and shutil.disk_usage(STATE).free>db_bytes*3+media_bytes*2+STORAGE_MARGIN and lab['docker_free_bytes']>6*db_bytes+STORAGE_MARGIN,'INSUFFICIENT_FRESH_BACKUP_OR_LAB_SPACE')
         self.load_lab_images()
-        return {'old':self.old,'new':self.new,'db':self.dbid,'identity':self.db_identity,'volume':self.volume,'images':self.oldids|{'new_'+k:v for k,v in self.newids.items()},'lab':self.lab_id,'schema':self.plan['old']['prisma_tree'],'env_sha':hashlib.sha256(self.env).hexdigest(),'compose':self.composedigests}
+        return {'old':self.old,'new':self.new,'db':self.dbid,'identity':self.db_identity,'volume':self.volume,'images':self.oldids|{'new_'+k:v for k,v in self.newids.items()},'lab':self.lab_id,'retired_ollama_peer':self.ollama_peer,'schema':self.plan['old']['prisma_tree'],'env_sha':hashlib.sha256(self.env).hexdigest(),'compose':self.composedigests}
     def quiesce(self):
         dock('stop','-t','30',self.apiid,timeout=45);dock('pause',self.rustid);self.assert_quiesced()
     def backup_and_rehearse(self,deadline):

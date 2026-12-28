@@ -5,6 +5,7 @@ import runpy
 import tempfile
 import unittest
 import json
+import copy
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -126,6 +127,53 @@ class Lifecycle(unittest.TestCase):
         with self.assertRaises(h['Refused']):h['renewed_permit'](previous,dict(done,phase='RECOVERY_REQUIRED'),previous['nonce'],'f'*32,PLAN,PROFILE,100)
         with self.assertRaises(h['Refused']):h['renewed_permit'](p,dict(done,nonce=p['nonce']),p['nonce'],'0'*32,PLAN,PROFILE,100)
         with self.assertRaises(h['Refused']):h['renewed_permit'](previous,done,previous['nonce'],'f'*32,PLAN,PROFILE,4500)
+    def test_nsenter_pid_default_fork_and_explicit_command_boundary(self):
+        args=h['lab_command']('12345','probe')
+        self.assertEqual(args[:8],('/usr/bin/nsenter','--target','12345','--mount','--net','--pid','--','/usr/bin/env'))
+        self.assertNotIn('--fork',args);self.assertNotIn('--no-fork',args)
+        self.assertEqual(args[-1],'probe')
+        with self.assertRaises(h['Refused']):h['lab_command']('1','probe')
+    def retired_ollama_fixture(self):
+        peer='e'*64;image_id=h['OLLAMA_ID'];net=h['NET'];ref=h['OLLAMA_REF'];base={'PATH':'/usr/bin:/bin','LD_LIBRARY_PATH':'/usr/local/lib'}
+        image_config={'Entrypoint':['/bin/ollama'],'Cmd':['serve'],'User':'','WorkingDir':'','Env':[f'{k}={v}' for k,v in base.items()]}
+        image={'Id':image_id,'RepoTags':[ref],'RepoDigests':[h['OLLAMA_REPODIGEST']],'Config':image_config}
+        runtime=copy.deepcopy(image_config);runtime.update({'Image':ref,'Env':[f'{k}={v}' for k,v in (base|h['OLLAMA_ENV']).items()],
+            'Labels':{'com.docker.compose.project':'usd-home','com.docker.compose.service':'ollama','com.docker.compose.project.working_dir':str(h['DEPLOY']),'com.docker.compose.project.config_files':str(h['COMPOSE']/'compose.yaml')+','+str(h['COMPOSE']/'compose.local.yaml'),'com.docker.compose.container-number':'1','com.docker.compose.oneoff':'False'}})
+        item={'Id':peer,'Name':'/usd-home-ollama-1','Image':image_id,'State':{'Running':True,'Paused':False},'Config':runtime,
+             'Mounts':[{'Type':'volume','Driver':'local','Name':'usd-home_ollama_models','Destination':'/root/.ollama','RW':True,'Source':'/var/lib/docker/volumes/usd-home_ollama_models/_data'}],
+             'HostConfig':{'NetworkMode':net,'CapDrop':['ALL'],'SecurityOpt':['no-new-privileges:true'],'Memory':3*1024**3,'NanoCpus':2_000_000_000,'PidsLimit':256},
+             'NetworkSettings':{'Networks':{net:{'Aliases':['usd-home-ollama-1','ollama']}}}}
+        volume={'Name':'usd-home_ollama_models','Driver':'local','Scope':'local','Mountpoint':'/var/lib/docker/volumes/usd-home_ollama_models/_data','Options':None}
+        return peer,image,volume,item
+    def test_exact_retired_ollama_only_nonwriter_and_tamper_refusal(self):
+        peer,image,volume,item=self.retired_ollama_fixture();validate=h['validate_retired_ollama']
+        self.assertRegex(validate(item,image,volume,peer),r'^[a-f0-9]{64}$')
+        for change in (lambda x:x['Config']['Env'].append('DATABASE_URL=postgres://foreign'),
+                       lambda x:x['Config']['Env'].append('POSTGRES_PASSWORD=fixture'),
+                       lambda x:x['Mounts'].append({'Type':'bind','Source':'/var/run/docker.sock','Destination':'/var/run/docker.sock'}),
+                       lambda x:x['Mounts'][0].update(Name='usd-home_postgres18_data'),
+                       lambda x:x['HostConfig'].update(Privileged=True),
+                       lambda x:x['HostConfig'].update(CapAdd=['SYS_ADMIN']),
+                       lambda x:x['Config'].update(Cmd=['sh']),
+                       lambda x:x['NetworkSettings']['Networks'].update(other={'Aliases':[]}),
+                       lambda x:x['Config']['Labels'].update({'com.docker.compose.project':'other'}),
+                       lambda x:x.update(Image='sha256:'+'0'*64)):
+            mutated=copy.deepcopy(item);change(mutated)
+            with self.assertRaises(h['Refused']):validate(mutated,image,volume,peer)
+        with self.assertRaises(h['Refused']):validate(item,image,dict(volume,Options={'type':'none','device':'/some/database','o':'bind'}),peer)
+    def test_extra_peer_only_exact_ollama_and_stays_same(self):
+        peer,image,volume,item=self.retired_ollama_fixture();cls=h['UbuntuAdapter'];a=cls.__new__(cls)
+        a.dbid='a'*64;a.apiid='b'*64;a.frontid='c'*64;a.rustid='d'*64;a.peer_baseline_seen=False;a.ollama_peer=None
+        net={'Name':h['NET'],'Containers':{a.dbid:{'Name':'db'},peer:{'Name':'usd-home-ollama-1'}}}
+        def dock(*args):return json.dumps([net if args[0]=='network' else volume if args[0]=='volume' else image]).encode()
+        with patch.dict(cls.peers.__globals__,{'dock':dock,'container':lambda *args:item}):
+            a.peers();self.assertRegex(a.ollama_peer,r'^[a-f0-9]{64}$');a.peers()
+            net['Containers']['0'*64]={'Name':'unknown'}
+            with self.assertRaisesRegex(h['Refused'],'UNKNOWN_DATABASE_NETWORK_PEER'):a.peers()
+            net['Containers'].pop('0'*64);net['Containers'][peer]['Name']='unreviewed'
+            with self.assertRaisesRegex(h['Refused'],'UNKNOWN_DATABASE_NETWORK_PEER'):a.peers()
+            net['Containers'].pop(peer)
+            with self.assertRaisesRegex(h['Refused'],'DATABASE_NETWORK_PEER_CHANGED'):a.peers()
     def test_live_cli_not_invocable_from_checkout(self):
         with self.assertRaisesRegex(h['Refused'],'ROOT_REVIEWED_INSTALL_REQUIRED'):h['main'](['run',PROFILE[0],permit()['nonce']])
 
