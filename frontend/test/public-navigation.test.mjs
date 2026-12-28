@@ -11,7 +11,7 @@ test('public stage links, selector URLs and browser history show the requested r
   const dom=new JSDOM('<div id="root"></div>',{url:'https://usd.test/reset-password'});
   const values={
     window:dom.window,document:dom.window.document,location:dom.window.location,history:dom.window.history,
-    localStorage:dom.window.localStorage,sessionStorage:dom.window.sessionStorage,HTMLElement:dom.window.HTMLElement,
+    localStorage:dom.window.localStorage,sessionStorage:dom.window.sessionStorage,HTMLElement:dom.window.HTMLElement,MutationObserver:dom.window.MutationObserver,
     addEventListener:dom.window.addEventListener.bind(dom.window),removeEventListener:dom.window.removeEventListener.bind(dom.window),
     requestAnimationFrame:fn=>setTimeout(fn,0),cancelAnimationFrame:clearTimeout,
     IS_REACT_ACT_ENVIRONMENT:true,

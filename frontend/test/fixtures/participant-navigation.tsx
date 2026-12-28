@@ -21,7 +21,7 @@ export async function runParticipantNavigation(){
  const stage={id:'stage1',name:'Этап USD',date:'2026-11-21T12:00:00Z',registrationOpen:true,status:'PUBLISHED'};
  const car={id:'car1',brand:'Lada',model:'Vesta',isActive:true,configurations:[]};
  state.__getPublic=async(path:string)=>{
-  if(path==='/participants/me')return {participant:{id:'p1',firstName:'Иван',lastName:'Тестовый',city:'Тюмень',phone:'+79001111008',team:'Synthetic Existing Team'}};
+  if(path==='/participants/me')return {participant:{id:'p1',firstName:'Иван',lastName:'Тестовый',city:'Тюмень',phone:'+79001111008',team:'Synthetic Existing Team',isPublic:true}};
   if(path==='/stages/public')return [stage];
   if(path==='/participants/me/cars')return [car];
   if(path==='/participants/me/usd-id')return {token:'a'.repeat(48),path:'/usd-id/'+'a'.repeat(48)};
@@ -43,7 +43,7 @@ export async function runParticipantNavigation(){
   await act(async()=>root.render(<App/>));await flush();active('Профиль');assert.equal(document.querySelector('main h1')?.textContent,'Мой профиль');
   assert.equal([...document.querySelectorAll('label')].some(label=>label.textContent?.startsWith('Команда')),false,'team membership is managed in its dedicated tab, not personal data');
   const saveProfile=[...document.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.textContent==='Сохранить профиль');await click(saveProfile!);active('Профиль');assert.match(document.querySelector('[role="status"]')?.textContent??'',/Профиль сохранён/);
-  assert.deepEqual(profilePatch,{firstName:'Иван',lastName:'Тестовый',middleName:null,birthDate:null,city:'Тюмень',phone:'+79001111008',isPublic:true},'personal-data save must not write or clear the existing team');
+  assert.deepEqual(profilePatch,{firstName:'Иван',lastName:'Тестовый',middleName:null,birthDate:null,city:'Тюмень',phone:'+79001111008'},'personal-data save must not write or clear the existing team or unchanged profile visibility');
   assert.equal(link('Команда').getAttribute('href'),'/participant?tab=team');
   const profileLink=(title:string)=>[...document.querySelectorAll<HTMLAnchorElement>('.participant-profile-nav a')].find(a=>a.textContent?.includes(title))!;
   assert.ok(profileLink('Согласия'),'profile offers its own consents section');
