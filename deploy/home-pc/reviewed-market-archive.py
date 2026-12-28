@@ -228,9 +228,13 @@ def smoke_api(image,network,dburl,name,revision):
     env={'NODE_ENV':'production','PORT':'3000','DATABASE_URL':dburl,
          'JWT_SECRET':secrets.token_hex(32),'JWT_ISSUER':'usd-2.0-api','JWT_AUDIENCE':'usd-2.0-client',
          'AUTH_COOKIE_NAME':'usd_refresh_token','AUTH_COOKIE_SECURE':'true','TRUST_PROXY_HOPS':'1',
-         'CORS_ORIGINS':'https://usd-archive.invalid','CSRF_TRUSTED_ORIGINS':'https://usd-archive.invalid',
-         'FRONTEND_URL':'https://usd-archive.invalid','API_PUBLIC_URL':'https://usd-archive.invalid',
-         'PUBLIC_API_URL':'https://usd-archive.invalid',
+         # The actual production build validates its public *link origin* at
+         # constructor startup. These exact owner-approved URLs are inert link
+         # labels here: the private lab has no default route and the per-replay
+         # Docker network is internal, with no production credentials/services.
+         'CORS_ORIGINS':'https://usd-russia.ru','CSRF_TRUSTED_ORIGINS':'https://usd-russia.ru',
+         'FRONTEND_URL':'https://usd-russia.ru','API_PUBLIC_URL':'https://api.usd-russia.ru',
+         'PUBLIC_API_URL':'https://api.usd-russia.ru',
          'S3_ENDPOINT':'http://no-storage.invalid:9000','S3_BUCKET':'archive-no-storage','S3_FORCE_PATH_STYLE':'true',
          'S3_ACCESS_KEY_ID':secrets.token_hex(16),'S3_SECRET_ACCESS_KEY':secrets.token_hex(32),
          'MAIL_PROVIDER':'smtp','MAIL_ACCOUNT_ONLY':'true','SMTP_EGRESS_ALLOWED':'false',

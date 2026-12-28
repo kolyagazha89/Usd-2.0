@@ -91,7 +91,7 @@ class Scope(unittest.TestCase):
         apis=[(i,e[1]) for i,e in enumerate(events) if e[0]=='api']
         self.assertEqual([x[1] for x in apis],[self.permit['images']['old_api'],self.permit['images']['new_api'],self.permit['images']['old_api']])
         self.assertLess(restored,apis[0][0]);self.assertLess(apis[0][0],migration);self.assertLess(migration,apis[1][0])
-        self.assertTrue(any(e[:2]==('volume','rm') for e in events));self.assertTrue(any(e[:2]==('network','rm') for e in events))
+        self.assertTrue(any(e[:2]==('network','create') and '--internal' in e for e in events));self.assertTrue(any(e[:2]==('volume','rm') for e in events));self.assertTrue(any(e[:2]==('network','rm') for e in events))
         self.assertFalse(result['live_apply_allowed']);self.assertFalse(result['media_restore_verified']);self.assertFalse(result['media_bytes_verified'])
         self.assertIn('/app/prisma7.config.ts',events[migration])
         def refuse_api(*args):raise a['Block']('old app probe failed')
@@ -128,6 +128,28 @@ class Scope(unittest.TestCase):
             with patch.dict(wait.__globals__,{'cmd':lambda *args,**kw:(_ for _ in ()).throw(subprocess.CalledProcessError(code,['private']))}),patch.object(wait.__globals__['time'],'monotonic',side_effect=(0,0,121)),patch.object(wait.__globals__['time'],'sleep'):
                 with self.assertRaisesRegex(a['Block'],'LAB_SERVICE_NOT_READY_'+expected):
                     wait('fixture',[],diagnostics=a['SMOKE_EXIT_CODES'])
+    def test_old_production_origin_compatibility_without_external_dispatch(self):
+        smoke=a['smoke_api'];events=[]
+        def command(*args,**kw):
+            events.append(args)
+            return b'' if kw.get('capture') else None
+        with patch.dict(smoke.__globals__,{'cmd':command,'wait_ready':lambda *args,**kw:None}):
+            smoke('sha256:'+'1'*64,'usd-migration-rehearsal-1-2','postgresql://usd:dummy@private-db:5432/usd?schema=public','fixture-api','a'*40)
+        run=next(e for e in events if e[0]=='run')
+        env=dict(e.split('=',1) for i,arg in enumerate(run[:-1]) if arg=='-e' for e in [run[i+1]])
+        self.assertEqual({k:env[k] for k in ('FRONTEND_URL','CORS_ORIGINS','CSRF_TRUSTED_ORIGINS')},dict.fromkeys(('FRONTEND_URL','CORS_ORIGINS','CSRF_TRUSTED_ORIGINS'),'https://usd-russia.ru'))
+        self.assertEqual({k:env[k] for k in ('API_PUBLIC_URL','PUBLIC_API_URL')},dict.fromkeys(('API_PUBLIC_URL','PUBLIC_API_URL'),'https://api.usd-russia.ru'))
+        self.assertEqual(env['S3_ENDPOINT'],'http://no-storage.invalid:9000')
+        self.assertEqual(env['DATABASE_URL'],'postgresql://usd:dummy@private-db:5432/usd?schema=public')
+        self.assertEqual({k:env[k] for k in ('SMTP_EGRESS_ALLOWED','PUSH_ENABLED','MAIL_CRITICAL_STAGE_NOTICES_ENABLED')},dict.fromkeys(('SMTP_EGRESS_ALLOWED','PUSH_ENABLED','MAIL_CRITICAL_STAGE_NOTICES_ENABLED'),'false'))
+        self.assertEqual(env['MAIL_ACCOUNT_ONLY'],'true')
+        self.assertTrue(all(v=='false' for k,v in env.items() if k.startswith('USD_MARKET_')))
+        self.assertGreaterEqual(len(env['JWT_SECRET']),32)
+        self.assertFalse(any(k.startswith(('GMAIL_','GOOGLE_','PUSH_VAPID_','SMTP_USER','SMTP_PASS')) for k in env))
+        self.assertNotIn('USD_SYNTHETIC_CANDIDATE',env);self.assertNotIn('USD_VENUE_LAN_MODE',env)
+        self.assertNotIn('--publish',run);self.assertNotIn('-p',run);self.assertNotIn('--mount',run);self.assertNotIn('-v',run);self.assertNotIn('--env-file',run)
+        self.assertEqual(run[run.index('--network')+1],'usd-migration-rehearsal-1-2')
+        self.assertIn('--cap-drop=ALL',run);self.assertIn('--security-opt=no-new-privileges',run)
     def test_root_boundary_refuses_local_execution(self):
         with self.assertRaisesRegex(a['Block'],'ROOT_REVIEWED_INSTALL_REQUIRED'):a['main'](['probe'])
 

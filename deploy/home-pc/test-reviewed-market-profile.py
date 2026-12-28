@@ -68,6 +68,121 @@ class ProfileContract(unittest.TestCase):
             db.disabled=False;db.populated=True
             with self.assertRaises(ValueError):profile.verify_after(db,baseline,{}, {})
 
+class CheckedReceiptContract(unittest.TestCase):
+    def fixtures(self,variant=0):
+        columns=[];constraints=[];details=[]
+        for (table,name),(column,length,notnull,members) in profile.REVIEWED_VARCHAR_CHECKS.items():
+            pretty,plain,expr=profile.check_forms(column,members)[variant]
+            columns.append(dict(table=table,kind='r',name=column,type=f'character varying({length})',
+                                notnull=notnull,generated='',identity='',collation='pg_catalog.default'))
+            constraints.append(dict(table=table,name=name,definition=pretty,validated=True))
+            details.append(dict(table=table,name=name,pretty=pretty,plain=plain,expr=expr,type='c',validated=True,
+                                enforced=True,noinherit=False,local=True,inherit_count=0,parent='0',columns=[column]))
+        constraints.append(dict(table='Other',name='other_check',definition='CHECK (id > 0)',validated=True))
+        return columns,constraints,details
+    def test_exact_two_forms_only_and_no_mutation(self):
+        old=self.fixtures(0);restored=self.fixtures(1);before=json.dumps(old)
+        self.assertEqual(profile.logical_constraints(*old),profile.logical_constraints(*restored))
+        self.assertEqual(json.dumps(old),before)
+        self.assertNotEqual(old[1],restored[1]) # raw intra-DB proof remains exact
+        restored[1][-1]['definition']='CHECK (id >= 0)'
+        self.assertNotEqual(profile.logical_constraints(*old),profile.logical_constraints(*restored))
+    def test_refuse_all_unreviewed_members_operators_casts_order_and_flags(self):
+        for key,value in (
+            ('pretty',"CHECK (decision::text = ANY (ARRAY['DISMISS'::character varying, 'OTHER'::character varying]::text[]))"),
+            ('pretty',"CHECK (decision::text <> ANY (ARRAY['DISMISS'::character varying, 'HIDE'::character varying]::text[]))"),
+            ('pretty',"CHECK (decision::text = ANY (ARRAY['HIDE'::character varying, 'DISMISS'::character varying]::text[]))"),
+            ('pretty',"CHECK (decision::text = ANY (ARRAY['DISMISS'::character varying, 'HIDE'::character varying, 'OTHER'::character varying]::text[]))"),
+            ('pretty',"CHECK (decision::text = ANY (ARRAY['DISMISS'::text, 'HIDE'::text]))"),
+            ('pretty','CHECK (decision IS NULL)'),
+            ('plain','CHECK (true)'),('expr','true'),('validated',False),('enforced',False),('noinherit',True),
+            ('local',False),('inherit_count',1),('parent','2'),('columns',['reason']),('type','f')):
+            with self.subTest(key=key,value=value):
+                columns,constraints,details=self.fixtures();details[0][key]=value
+                if key=='pretty':constraints[0]['definition']=value
+                with self.assertRaises(ValueError):profile.logical_constraints(columns,constraints,details)
+        for key,value in (('type','text'),('notnull',True),('collation','pg_catalog.C'),('generated','s'),('identity','a')):
+            with self.subTest(column=key):
+                columns,constraints,details=self.fixtures();columns[0][key]=value
+                with self.assertRaises(ValueError):profile.logical_constraints(columns,constraints,details)
+        for mutate in (lambda rows:rows.pop(),lambda rows:rows.append(dict(rows[0])),lambda rows:rows[0].update(name='other')):
+            columns,constraints,details=self.fixtures();mutate(details)
+            with self.assertRaises(ValueError):profile.logical_constraints(columns,constraints,details)
+    def test_exact_raw_same_cluster_constraints_are_not_canonicalized(self):
+        # Even an equivalent restore spelling must fail the intra-DB verify_after
+        # check, which is deliberately based on unmodified raw constraints.
+        columns,raw,details=self.fixtures(0);_,other,_=self.fixtures(1)
+        baseline={'baseline':{'tables':{'Old':{}}},'constraints':raw,'triggers':[]}
+        class CapturedDB:
+            def json(self,sql):
+                if sql==profile.CHECK['METADATA_SQL']:return ['metadata']
+                if sql==profile.META_SQL:return other
+                if sql==profile.TRIGGER_SQL:return [{'table':table,'name':name,'enabled':'O','definition':'synthetic'} for table,name in profile.ADDED_TRIGGERS]
+                return {name:0 for name in profile.ADDED_TABLES}
+        with patch.object(profile,'validate_manifests'),patch.object(profile,'exact_history'),patch.dict(profile.CHECK,{'verify':lambda *args:None,'metadata':lambda _:dict.fromkeys(profile.ADDED_TABLES|{'Old'})}):
+            with self.assertRaisesRegex(ValueError,'Historical constraint changed'):profile.verify_after(CapturedDB(),baseline,{}, {})
+
+@unittest.skipUnless(os.environ.get('USD_PG18_NATIVE') and os.environ.get('USD_PG18_CLIENT'),
+                    'real PG18 server/client binaries not supplied')
+class ExactCheckDumpRestorePG18(unittest.TestCase):
+    def test_real_dump_restore_all_thirteen_checks_and_exact_receipt(self):
+        native=Path(os.environ['USD_PG18_NATIVE']).resolve();client=Path(os.environ['USD_PG18_CLIENT']).resolve()
+        with tempfile.TemporaryDirectory(prefix='usd-reviewed-check-dump-') as tmp:
+            root=Path(tmp);data=root/'db';port=55429
+            server_env=dict(os.environ,LD_LIBRARY_PATH=str(native/'lib'))
+            client_env=dict(os.environ)
+            if os.environ.get('USD_PG18_CLIENT_LIB'):client_env['LD_LIBRARY_PATH']=os.environ['USD_PG18_CLIENT_LIB']
+            def server(name,*args):
+                subprocess.run([str(native/'bin'/name),*map(str,args)],env=server_env,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,timeout=60)
+            def cli(name,*args):
+                return subprocess.run([str(client/name),*map(str,args)],env=client_env,check=True,capture_output=True,timeout=90).stdout.decode()
+            self.assertIn('18.',cli('pg_dump','--version'));self.assertIn('18.',cli('pg_restore','--version'))
+            server('initdb','-D',data,'-L',native/'share'/'postgresql','--no-locale','--encoding=UTF8','-A','trust')
+            server('pg_ctl','-D',data,'-l',root/'postgres.log','-o',f"-h 127.0.0.1 -p {port} -c unix_socket_directories=''",'-w','start')
+            try:
+                pg=fixture.PG(port);self.assertTrue(pg.query('postgres','SHOW server_version')[0][0].startswith('18.'))
+                pg.query('postgres','CREATE DATABASE usd_check_source');pg.query('postgres','CREATE DATABASE usd_check_archive')
+                src='usd_check_source';dst='usd_check_archive'
+                # Migration-pinned varchar types, nullability and enum-like values
+                # from all thirteen actual definitions, not synthetic text checks.
+                tables={}
+                for (table,name),(column,length,notnull,members) in profile.REVIEWED_VARCHAR_CHECKS.items():
+                    tables.setdefault(table,[]).append((name,column,length,notnull,members))
+                for table,rules in tables.items():
+                    declarations=['id integer PRIMARY KEY CHECK (id > 0)']
+                    for name,col,length,notnull,members in rules:
+                        declarations.append(f'"{col}" varchar({length})'+(' NOT NULL' if notnull else ''))
+                        declarations.append(f'CONSTRAINT "{name}" CHECK ("{col}" IN ('+','.join("'"+m+"'" for m in members)+'))')
+                    pg.query(src,'CREATE TABLE "'+table+'" ('+','.join(declarations)+')')
+                    values=['1']+["'"+m[0]+"'" for _,_,_,_,m in rules]
+                    pg.query(src,'INSERT INTO "'+table+'" VALUES ('+','.join(values)+')')
+                pg.query(src,'CREATE TABLE "_prisma_migrations" (migration_name text,checksum text,finished_at timestamptz,rolled_back_at timestamptz)')
+                pg.query(src,'INSERT INTO "_prisma_migrations" VALUES (\'20260101000000_fixture\',\''+'a'*64+"','2026-01-01T00:00:00Z',NULL)")
+                archive=root/'dump';flags=('-h','127.0.0.1','-p',str(port))
+                cli('pg_dump',*flags,'-Fc','-f',archive,src);cli('pg_restore',*flags,'--exit-on-error','--no-owner','--no-acl','-d',dst,archive)
+                class DB:
+                    def __init__(self,name):self.name=name
+                    def json(self,sql):return json.loads(pg.query(self.name,sql)[0][0])
+                    def lines(self,sql):return iter('|'.join(r)+'\n' for r in pg.query(self.name,sql))
+                def capture(db):
+                    snapshot=profile.CHECK['snapshot'](db)
+                    return {'baseline':snapshot,'history':snapshot['history'],'constraints':list(profile.rows_by_name(db.json(profile.META_SQL)).values()),'triggers':db.json(profile.TRIGGER_SQL)}
+                a,b=DB(src),DB(dst);before,restored=capture(a),capture(b)
+                ar=profile.rows_by_name(before['constraints']);br=profile.rows_by_name(restored['constraints'])
+                changed={pair for pair in ar if ar[pair]!=br[pair]}
+                self.assertEqual(changed,set(profile.REVIEWED_VARCHAR_CHECKS))
+                self.assertEqual(before['baseline']['hashes'],restored['baseline']['hashes'])
+                self.assertEqual(profile.logical_receipt(a,before),profile.logical_receipt(b,restored))
+                # Raw fingerprint still detects a real data mutation.
+                pg.query(dst,'UPDATE "TeamPost" SET kind=\'ACHIEVEMENT\' WHERE id=1')
+                self.assertNotEqual(profile.logical_receipt(a,before),profile.logical_receipt(b,capture(b)))
+                pg.query(dst,'UPDATE "TeamPost" SET kind=\'NEWS\' WHERE id=1')
+                # A non-whitelisted CHECK remains exact, even if equivalent.
+                key=next(pair for pair in br if pair[0]=='TeamPost' and pair[1] not in dict.fromkeys(k[1] for k in profile.REVIEWED_VARCHAR_CHECKS) and br[pair]['definition']=='CHECK (id > 0)')
+                pg.query(dst,'ALTER TABLE "TeamPost" DROP CONSTRAINT "'+key[1]+'", ADD CONSTRAINT "'+key[1]+'" CHECK (id >= 1)')
+                self.assertNotEqual(profile.logical_receipt(a,before),profile.logical_receipt(b,capture(b)))
+            finally:server('pg_ctl','-D',data,'-m','fast','-w','stop')
+
 @unittest.skipUnless(os.environ.get('USD_PG18_NATIVE') and os.environ.get('USD_MARKET_REVIEW_SOURCE'),
                      'exact candidate migration sources and native PG18 not supplied')
 class ExactMarketPG18(unittest.TestCase):
