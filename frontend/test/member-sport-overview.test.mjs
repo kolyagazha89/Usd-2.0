@@ -53,3 +53,14 @@ test('sport statistics apply an active stage ban but keep another published stag
  ],[{id:'stage-ban',scope:'STAGE',stageId:'s-later',status:'ACTIVE'}]);
  assert.deepEqual(athleteSummary(rows).points.map(point=>point.stageId),['s-earlier']);
 });
+
+
+test('member sport reuses the active cabinet palette without changing the public passport',async()=>{
+ const [member,staff,passport]=await Promise.all(['../src/participant/member-sport.css','../src/admin/staff-components.css','../src/public/athlete-passport.css'].map(p=>readFile(new URL(p,import.meta.url),'utf8')));
+ assert.match(member,/body \.participant-portal\.usd-member :is\(\.member-sport-overview,\.member-car-sport \.ath-shell\)\s*\{/);
+ for(const [name,value] of [['ath-bg','usd-member-panel'],['ath-panel','usd-member-deep'],['ath-line','usd-member-outline'],['ath-text','usd-member-copy'],['ath-muted','usd-member-muted']])assert.ok(member.includes(`--${name}:var(--${value})`));
+ assert.match(member,/\.ath-chart\{background:var\(--ath-panel\)\}/);
+ assert.match(staff,/body \.participant-portal\.usd-member :is\(\.member-sport-overview,\.member-car-sport\) \.ath-panel \{/);
+ assert.match(passport,/\.ath-shell\{--ath-bg:var\(--usd-card\)/);
+ assert.match(passport,/\.ath-awards svg\{color:#e3ba70\}/);
+});

@@ -1,8 +1,22 @@
+/* Shared passport widgets use a public-only palette by default. Scope the
+   cabinet skin to the personal overview and expanded garage sport history. */
+body .participant-portal.usd-member :is(.member-sport-overview,.member-car-sport .ath-shell){
+ --ath-bg:var(--usd-member-panel);
+ --ath-panel:var(--usd-member-deep);
+ --ath-line:var(--usd-member-outline);
+ --ath-text:var(--usd-member-copy);
+ --ath-muted:var(--usd-member-muted);
+ --usd-control-bg:var(--usd-member-deep);
+}
+body .participant-portal.usd-member :is(.member-sport-overview,.member-car-sport .ath-shell) .ath-chart{background:var(--ath-panel)}
+body .participant-portal.usd-member :is(.member-sport-overview,.member-car-sport .ath-shell) :is(.usd-season-rows article,.usd-config-comparison,.member-car-history){background:var(--ath-panel);border-color:var(--ath-line)}
+body .participant-portal.usd-member .member-car-sport .ath-shell :is(.usd-config-version,.member-car-history li){border-color:var(--ath-line)}
+body .participant-portal.usd-member :is(.member-sport-overview,.member-car-sport .ath-shell) :is(.usd-season-rows dt,.usd-config-comparison small,.usd-sport-note){color:var(--ath-muted)}
 body .usd-member .member-sport-overview{display:grid;gap:16px;width:100%;min-width:0}
 body .usd-member .member-sport-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
 body .usd-member .member-sport-heading>div{min-width:0;flex:1 1 270px;display:grid;gap:7px}
-body .usd-member .member-sport-heading h2{color:#f6f5f7;font-size:clamp(23px,3vw,34px);line-height:1.12}
-body .usd-member .member-sport-heading p{color:#b6b5c0;font-size:13px;line-height:1.5}
+body .usd-member .member-sport-heading h2{color:var(--ath-text);font-size:clamp(23px,3vw,34px);line-height:1.12}
+body .usd-member .member-sport-heading p{color:var(--ath-muted);font-size:13px;line-height:1.5}
 body .usd-member .member-sport-metrics{padding:8px 10px}
 body .usd-member .member-sport-metrics .ath-profile-metrics{border:0;padding:8px}
 body .usd-member .member-sport-overview .ath-panel{min-width:0}
