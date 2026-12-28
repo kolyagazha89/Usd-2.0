@@ -1,3 +1,43 @@
+/* Team and article detail base styles belong to the same lazy inner routes. */
+
+.usd-live .p-team-card{padding:28px;display:flex;flex-direction:column;gap:20px;min-height:250px;background:radial-gradient(ellipse at 100% 0,#b3173720,transparent 70%),#0b141a}
+.usd-live .p-team-card>svg{color:#c8d2d9}
+.usd-live .p-team-card h2{font-size:30px;overflow-wrap:anywhere}
+.usd-live .p-team-card p{color:#a4b0b7;font-size:13px;line-height:1.6}
+.usd-live .p-team-card>span{margin-top:auto;font-size:11px}
+.usd-live .p-team-intro{display:flex;align-items:center;gap:28px;padding:32px;margin-bottom:28px}
+.usd-live .p-team-intro h2{font-size:40px;margin:12px 0}
+.usd-live .p-team-intro p{color:#a4b0b7}
+.usd-live .p-article{max-width:960px;margin:auto}
+.usd-live .p-article>time{font-size:11px;color:#a4b0b7;display:block;margin-top:15px}
+.usd-live .p-article>h2{font-size:clamp(30px,4vw,50px);margin:22px 0;letter-spacing:-.035em;line-height:1.1}
+@media (max-width:740px){
+ .usd-live .p-team-intro{padding:25px;gap:20px}
+.usd-live .p-team-intro>svg{width:33px}
+.usd-live .p-team-intro h2{font-size:30px}
+.usd-live .p-article>h2{font-size:34px}
+}
+/* About-only base styles are loaded with the inner route, never the homepage. */
+
+.usd-live .p-about-hero{display:grid;grid-template-columns:1fr 1.3fr;align-items:center;gap:70px;padding:55px;background:radial-gradient(ellipse at 0 100%,#861d3233,transparent 65%),#0c151b}
+.usd-live .p-about-hero img{width:100%;height:auto;filter:drop-shadow(0 20px 30px #000)}
+.usd-live .p-about-hero h2{font-size:clamp(35px,5vw,65px);margin:25px 0}
+.usd-live .p-about-hero p{font-size:16px;line-height:1.85;color:#afc0cb;margin-bottom:26px}
+.usd-live .p-about-card{padding:30px;position:relative;display:flex;flex-direction:column;gap:20px}
+.usd-live .p-about-card>small{color:#ee3c5e;font-size:13px}
+.usd-live .p-about-card h3{font-size:28px}
+.usd-live .p-about-card p{line-height:1.7;color:#a4b0b7}
+.usd-live .p-about-card svg{align-self:flex-end}
+@media (max-width:1100px){
+ .usd-live .p-about-hero{gap:35px;padding:35px}
+}
+@media (max-width:740px){
+ .usd-live .p-about-hero{grid-template-columns:1fr;padding:26px;gap:35px}
+.usd-live .p-about-hero img{width:75%;margin:auto}
+.usd-live .p-about-hero h2{font-size:45px}
+.usd-live .p-about-hero p{font-size:15px}
+.usd-live .p-about-card{padding:25px}
+}
 /* Interior public layout; loaded with SectionContent, not on the homepage. */
 body .usd-live :is(.usd-calendar-filters,.ath-filters,.sport-hall-workbar){
  padding:clamp(12px,1.35vw,18px);
