@@ -2,7 +2,9 @@ import {BadRequestException,Injectable} from '@nestjs/common';
 import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
 import {siteFeatureEnabled} from './feature-controls';
-import {publicPartner,publicPartnerCard} from './studio-placement';
+import {publicationVersion} from '../participants/publication-consent';
+import {publicStudioOwner,studioOwnerSelect} from './studio-identities';
+import {fromStudioApplication,publicPartner,publicPartnerCard} from './studio-placement';
 import {rewriteLegacyPublicMediaUrls} from './legacy-media-url';
 import {asStudioObject} from './studio-photo-registry';
 import {canonicalListedWork,canonicalWorkSummary,studioMetadataOnly} from './studio-public-portfolio';
@@ -163,6 +165,24 @@ export class StudioCatalogService {
    // unrelated work documents or duplicate aliases leave this endpoint.
    const item=found?.length===1?{...current,studioProfile:{...profile,works:[{...found[0],id:workId}]}}:null;
    return {protocol:1,enabled,item};
+  },{isolationLevel:'RepeatableRead'});
+ }
+ /** A narrow detail-only read usable by both the compact and legacy directory.
+   * Match the same authoritative publication source and server-generated ID as
+   * the participant's reciprocal ownership badge. A caller cannot use this
+   * endpoint to discover an owner behind a hidden, invalid or ambiguous card. */
+ async owner(id:string){
+  if(!validStudioId(id))throw new BadRequestException('Некорректная студия.');
+  if(!fromStudioApplication(id))return {owner:null};
+  return this.db.$transaction(async tx=>{
+   if(!await siteFeatureEnabled(tx,'usdPro'))return {owner:null};
+   const rows=await tx.$queryRaw<{publicMeta:Prisma.JsonValue;unambiguous:boolean}[]>`
+    SELECT source."publicMeta",source."unambiguous" FROM "StudioCatalogueReadSource" source
+    WHERE source."studioId"=${id} LIMIT 2`;
+   if(rows.length!==1||!rows[0].unambiguous||asStudioObject(rows[0].publicMeta).id!==id||!studio(rows[0].publicMeta))return {owner:null};
+   const application=await tx.studioApplication.findFirst({where:{id:id.slice(7),state:'ACCEPTED',partnerId:id},select:{user:{select:studioOwnerSelect}}});
+   const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{legal:true}});
+   return {owner:publicStudioOwner(application?.user,publicationVersion(settings?.legal))};
   },{isolationLevel:'RepeatableRead'});
  }
  async portfolio(id:string,at?:string){

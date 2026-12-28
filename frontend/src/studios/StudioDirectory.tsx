@@ -1,5 +1,6 @@
 import {StudioPortfolio,StudioWorkArticle} from './StudioPortfolio';
 import {StudioLogo} from './StudioIdentityMedia';
+import {StudioPublicOwner} from './StudioPeople';
 import {StudioPublicPortfolioPage} from './StudioPublicPortfolioPage';
 import StudioHub from './StudioHub';
 import {studioCataloguePage,type StudioCatalogPage} from './studio-catalog-model';
@@ -90,6 +91,7 @@ function StudioScreen({rows,path,go,accountId,remember,backTo,pendingResultsFocu
     <h2 data-studio-heading tabIndex={-1}>{detail.name}</h2>
     {studio.verifiedOn&&<p className="usd-studio-verified">Контакт проверен <time dateTime={studio.verifiedOn}>{studio.verifiedOn.split('-').reverse().join('.')}</time></p>}</div></div>
     {detail.description&&<p className="studio-profile-intro">{detail.description}</p>}
+    <StudioPublicOwner studioId={detail.id!}/>
    <div className="studio-profile-actions"><div className="u-actions"><a className="u-btn u-primary" href={studioContact(studio.contactUrl)} target="_blank" rel="noopener noreferrer">Связаться со студией<ArrowUpRight size={16} aria-hidden/></a>
    {social.status==='ready'&&canFollowStudio(detail.id!)&&<StudioProfileFollow key={JSON.stringify([detail.id,accountId])} id={detail.id!} name={detail.name??'Студия автозвука'} accountId={accountId} returnPath={path}/>}
    </div>

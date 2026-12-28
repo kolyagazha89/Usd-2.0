@@ -1,6 +1,7 @@
 // Built USD on loopback; all private/public responses are synthetic.
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
+import {execFileSync} from 'node:child_process';
 import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
 import {join,resolve,extname,sep} from 'node:path';
@@ -59,6 +60,7 @@ try{
     if(readMode==='hold-owner')await holdOwner();
     return json({settings});
    }
+   if(url.pathname==='/studios/public/'+studio+'/owner')return json({owner:row.ownerHidden||!row.isActive||!row.isPublished?null:{participantId:'fixture-participant',name:'Владелец Тестовый',hasPhoto:false}});
    if((!owner||sessionIdentity==='guest')&&url.pathname.startsWith(endpoint))return json({message:'Not signed in'},401);
    if(owner&&sessionIdentity==='other'&&url.pathname.startsWith(endpoint)){
     if(route.request().headers().authorization!=='Bearer other-synthetic-token')return json({message:'Not signed in'},401);
@@ -116,6 +118,9 @@ try{
   await visitor.goto(origin+catalog);
   await visitor.getByRole('heading',{name:row.name,exact:true}).waitFor();
   const visitStart=await visitor.evaluate(()=>performance.timeOrigin);
+  await spa(catalog+'&studio='+studio);
+  const ownerLink=visitor.getByRole('region',{name:'Владелец студии'}).getByRole('link',{name:'Владелец Тестовый'});
+  await ownerLink.waitFor();assert.equal(await ownerLink.getAttribute('href'),'/participants/fixture-participant');
   await spa(publicWork);
   await visitor.getByRole('heading',{name:'Система для Toyota',exact:true}).waitFor();
   await spa('/partners');
@@ -383,3 +388,9 @@ try{
   await context.close();
  }
 }finally{await browser.close();await new Promise(r=>server.close(r))}
+
+// Reuse the same browser job/tooling rather than adding another full build.
+// The focused components additionally test both identity rows, long names,
+// private/absent profiles and refresh during the unchanged studio route.
+execFileSync(process.execPath,['test/studio-people.browser.mjs'],{cwd:resolve('frontend'),stdio:'inherit',
+ env:{...process.env,...(process.env.USD_VISIBILITY_PROOF_DIR?{USD_QA_SHOTS:resolve(process.env.USD_VISIBILITY_PROOF_DIR,'people')}:{})}});

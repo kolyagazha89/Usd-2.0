@@ -17,6 +17,8 @@ import {SiteSettingsService} from '../src/site-settings/site-settings.service';
 import {StudioApplicationsController} from '../src/site-settings/studio-applications.controller';
 import {StudioApplicationsService} from '../src/site-settings/studio-applications.service';
 import {StudioGalleryService} from '../src/site-settings/studio-gallery.service';
+import {StudioCatalogController} from '../src/site-settings/studio-catalog.controller';
+import {StudioCatalogService} from '../src/site-settings/studio-catalog.service';
 
 const suite=process.env.USD_STUDIO_OWNER_VISIBILITY_TEST==='1'?describe:describe.skip;
 suite('studio owner visibility on disposable PostgreSQL 18',()=>{
@@ -45,8 +47,8 @@ suite('studio owner visibility on disposable PostgreSQL 18',()=>{
   if(!['postgres:','postgresql:'].includes(url.protocol)||!['127.0.0.1','localhost'].includes(url.hostname)||
    url.pathname!=='/usd_studio_owner_visibility_test'||url.search||url.hash)throw new Error('Empty loopback usd_studio_owner_visibility_test database required');
   delete process.env[flag];
-  const compiled=await Test.createTestingModule({imports:[PrismaModule],controllers:[StudioApplicationsController,SiteSettingsController,StudioDiscussionController],providers:[
-   StudioApplicationsService,SiteSettingsService,StudioGalleryService,StudioDiscussionService,
+  const compiled=await Test.createTestingModule({imports:[PrismaModule],controllers:[StudioApplicationsController,SiteSettingsController,StudioDiscussionController,StudioCatalogController],providers:[
+   StudioApplicationsService,SiteSettingsService,StudioGalleryService,StudioDiscussionService,StudioCatalogService,
    {provide:MediaService,useValue:{readStudioPhoto:async(key:string)=>{byteRead++;return logoObjects.get(key)??photoBytes;},
     writeStudioPhoto:async(key:string,bytes:Buffer,type:string)=>{logoObjects.set(key,normalizeStudioImage(bytes,type));}}},
   ]}).compile();
@@ -78,6 +80,62 @@ suite('studio owner visibility on disposable PostgreSQL 18',()=>{
  afterAll(async()=>{
   if(app)await app.close();
   if(prior===undefined)delete process.env[flag];else process.env[flag]=prior;
+ });
+ it('identifies existing submitters only in the authenticated admin queue and publishes only a currently open owner',async()=>{
+  const http=request(app.getHttpServer()),ownerPath='/studios/public/'+studioId+'/owner';
+  const readOwner=()=>http.get(ownerPath).expect(200).expect('Cache-Control','no-store');
+  const person='studio-people-fixture',account='studio-people-account';
+  const document='legal-document-photoProfileConsent-studio-people';
+  const legal={legalApproved:true,legalVersion:'1',documents:{photoProfileConsent:{targetId:document,url:'https://example.test/consent'}}};
+  const consent={isPublic:true,publicationConsent:{identity:true,profilePhoto:true},publicationConsentAt:new Date(),publicationConsentVersion:'publication-v1@'+document};
+  const pending=['identity-old-1','identity-old-2','identity-old-3'];
+  try{
+   await pg.participant.create({data:{id:person,firstName:'Иван',lastName:'Владелец',photoUrl:'private-s3-key-never-returned',...consent}});
+   await pg.user.update({where:{id:owner},data:{participantId:person}});
+   await pg.user.create({data:{id:account,name:'Второй отправитель',email:'account@example.invalid',passwordHash:'fixture',isActive:true}});
+   await pg.siteSettings.update({where:{id:'default'},data:{legal}});
+   await pg.studioApplication.createMany({data:pending.map((id,i)=>({id,userId:[owner,account,other][i],name:'Студия '+i,nameKey:'identity-test-'+i,profile:{studioWorkUploads:[{id:'secret-upload'}],contactUrl:'https://example.test'},createdAt:new Date('2025-01-0'+(i+1))}))});
+   await http.get('/studio-applications/admin').expect(401);
+   await http.get('/studio-applications/admin').set('Authorization',tokens[other]).expect(403);
+   const queue=(await http.get('/studio-applications/admin').set('Authorization',tokens[admin]).expect(200).expect('Cache-Control','private, no-store')).body.items;
+   expect(queue).toHaveLength(3);
+   expect(queue[0].submitter).toEqual({name:'Владелец Иван',verifiedEmail:null,accountVerified:true,accountActive:true,participantId:person,hasPhoto:true});
+   expect(queue[1].submitter).toMatchObject({name:'Второй отправитель',accountVerified:false,participantId:null,hasPhoto:false});
+   expect(queue[2].submitter).toMatchObject({name:null,verifiedEmail:other+'@example.invalid',accountVerified:true,participantId:null,hasPhoto:false});
+   for(const row of queue){expect(row).not.toHaveProperty('user');expect(row).not.toHaveProperty('userId');expect(row.profile).not.toHaveProperty('studioWorkUploads')}
+   expect(JSON.stringify(queue)).not.toContain('private-s3-key-never-returned');
+   const mine=(await http.get('/studio-applications/me').set('Authorization',tokens[owner]).expect(200)).body.items;
+   expect(mine.every((row:any)=>!('submitter' in row))).toBe(true);
+   const open=await readOwner();
+   expect(open.body).toEqual({owner:{participantId:person,name:'Владелец Иван',hasPhoto:true}});
+   expect(open.text).not.toMatch(/example.invalid|private-s3-key|publicationConsent|studio-owner/);
+   await pg.participant.update({where:{id:person},data:{publicationConsent:{identity:true,profilePhoto:false}}});
+   expect((await readOwner()).body).toEqual({owner:{participantId:person,name:'Владелец Иван',hasPhoto:false}});
+   await pg.participant.update({where:{id:person},data:{isPublic:false}});
+   expect((await readOwner()).body).toEqual({owner:null});
+   // The applicant's admin identity remains accessible, but the public link is not disclosed.
+   const closedQueue=(await http.get('/studio-applications/admin').set('Authorization',tokens[admin]).expect(200)).body.items;
+   expect(closedQueue[0].submitter.participantId).toBe(person);
+   await pg.participant.update({where:{id:person},data:{...consent,publicationRestrictions:'closed'}});
+   expect((await readOwner()).body).toEqual({owner:null});
+   await pg.participant.update({where:{id:person},data:{publicationRestrictions:null}});
+   await pg.siteSettings.update({where:{id:'default'},data:{partners:[{...studio,hiddenByOwner:true}]}});
+   expect((await readOwner()).body).toEqual({owner:null});
+   await pg.siteSettings.update({where:{id:'default'},data:{partners:[studio],navigation:{featureControls:{usdPro:false}}}});
+   expect((await readOwner()).body).toEqual({owner:null});
+   await pg.siteSettings.update({where:{id:'default'},data:{navigation:{featureControls:{usdPro:true}}}});
+   await pg.user.update({where:{id:owner},data:{isActive:false}});
+   expect((await readOwner()).body).toEqual({owner:null});
+   await pg.user.update({where:{id:owner},data:{isActive:true,participantId:null}});
+   expect((await readOwner()).body).toEqual({owner:null});
+   expect((await http.get('/studios/public/manual-studio/owner').expect(200)).body).toEqual({owner:null});
+  }finally{
+   await pg.studioApplication.deleteMany({where:{id:{in:pending}}});
+   await pg.user.update({where:{id:owner},data:{participantId:null,isActive:true}});
+   await pg.user.deleteMany({where:{id:account}});
+   await pg.participant.deleteMany({where:{id:person}});
+   await pg.siteSettings.update({where:{id:'default'},data:{legal:{},navigation:{featureControls:{usdPro:true}},partners:[studio]}});
+  }
  });
  it('hides the published studio and direct photo, keeps the editable works, and never lifts moderation',async()=>{
   const http=request(app.getHttpServer());
