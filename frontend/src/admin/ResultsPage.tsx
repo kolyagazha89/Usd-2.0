@@ -19,7 +19,7 @@ import {EventOperationsNavigation} from './EventOperationsNavigation';
 import BassRaceTextImport from './BassRaceTextImport';
 import SplPairEditor from './SplPairEditor';
 import {hasDayPermission} from './event-day-model';
-import {isMeasurementReceipt,matchSavedMeasurement,needsWriteReadback,recoveryRows,type MeasurementAttempt} from './competition-write-recovery';
+import {isMeasurementReceipt,matchSavedMeasurement,needsWriteReadback,recoveryRows,measurementPostProcessingWarnings,type MeasurementAttempt} from './competition-write-recovery';
 import {inspectionFromJudgingLink,rememberJudgingReturn,takeJudgingReturn,restoreSplInspectionSlots,type SplInspectionDraft} from './judging-inspection-return';
 import {
  canJudgeRegistration,judgingInspectionStatus,judgingNumbers,
@@ -185,11 +185,13 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
   if(readOnly||saving||savePending.current||unresolvedMeasurement.current||(!v.id&&(!pendingReady||!hasDayPermission(user,'results','create'))))return;
   savePending.current=true;setSaving(true);setEditorError('');setNotice('');
   try{
+   let processingWarnings:string[]=[];
    if(v.id){
     if(user.role!=='ADMIN')throw new Error('Исправить результат может только администратор');
-    await apiPatch('/results/'+encodeURIComponent(v.id),{
+    const receipt=await apiPatch<any>('/results/'+encodeURIComponent(v.id),{
      value:Number(v.value),place:v.place===''?null:Number(v.place),notes:v.notes?.trim()||null,
     });
+    processingWarnings=measurementPostProcessingWarnings(receipt);
    }else{
     const selected=registrations.find(r=>r.id===v.registrationId);
     if(!selected||!canJudgeRegistration(selected))throw new Error('Регистрация должна иметь действующий допуск');
@@ -201,12 +203,13 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
      ...(v.notes?.trim()?{notes:v.notes.trim()}:{}),
      confirmed:true,
     });
+    processingWarnings=measurementPostProcessingWarnings(receipt);
     if(!isMeasurementReceipt(receipt,v,user.id))throw new Error('Сервер не подтвердил точную запись замера');
    }
    const refreshed=await load();
    if(v.id)closeEditor();
    else nextMeasurement();
-   setNotice(refreshed?'Результат сохранён. Можно вносить следующий.':'Результат сохранён. Обновите протокол перед следующим замером.');
+   setNotice(processingWarnings.length?'Результат записан. '+processingWarnings.join(' '):(refreshed?'Результат сохранён. Можно вносить следующий.':'Результат сохранён. Обновите протокол перед следующим замером.'));
   }catch(e){
    const message=e instanceof Error?e.message:'Не удалось подтвердить сохранение результата';
    if(!v.id&&needsWriteReadback(e)){

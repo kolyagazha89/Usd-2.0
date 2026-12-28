@@ -16,12 +16,14 @@ type PageProps={path:string;go:(path:string)=>void;PageFrame:React.ComponentType
 export default function StageReportPage({path,go,PageFrame,LoadingPage,ErrorPanel,Empty}:PageProps){
  const stageId=currentStageId(path);
  const [stages,setStages]=useState<any[]>([]);
+ const [stageListLoading,setStageListLoading]=useState(true),[stageListError,setStageListError]=useState('');
  const [source,setSource]=useState<StageReportSource|null>(null);
  const [attendance,setAttendance]=useState<ReturnType<typeof buildStageAttendanceReport>|null>(null),[attendanceError,setAttendanceError]=useState('');
  const [loading,setLoading]=useState(false),[error,setError]=useState('');
  const [refresh,setRefresh]=useState(0),request=useRef(0);
  useEffect(()=>{
   let active=true;
+  setStageListLoading(true);setStageListError('');
   void apiGet<any>('/stages').then(response=>{
    if(!active)return;
    const all=listData<any>(response).filter(x=>x?.id);
@@ -31,9 +33,9 @@ export default function StageReportPage({path,go,PageFrame,LoadingPage,ErrorPane
     const selected=sorted.find(x=>x.status==='COMPLETED')??sorted[0];
     go('/admin/stage-report?stageId='+encodeURIComponent(selected.id));
    }
-  }).catch(e=>{if(active&&!stageId)setError(e instanceof Error?e.message:'Не удалось загрузить этапы')});
+  }).catch(e=>{if(active)setStageListError(e instanceof Error?e.message:'Не удалось загрузить этапы')}).finally(()=>{if(active)setStageListLoading(false)});
   return()=>{active=false};
- },[stageId]);
+ },[stageId,refresh]);
  useEffect(()=>{
   const seq=++request.current;
   setSource(null);setError('');setAttendance(null);setAttendanceError('');
@@ -61,20 +63,21 @@ export default function StageReportPage({path,go,PageFrame,LoadingPage,ErrorPane
  const openStage=(id:string)=>{if(id!==stageId)go('/admin/stage-report'+(id?'?stageId='+encodeURIComponent(id):''))};
  return <PageFrame className="usd-stage-report-page" title="Отчёты по этапам" subtitle="Внутренняя сводка по заявкам, инспекции, классам и спортивным результатам" action={<div className="usd-report-actions">
   <button type="button" className="secondary-button compact" onClick={()=>go('/admin/statistics')}><ArrowLeft size={15}/>Статистика</button>
-  <button type="button" className="secondary-button compact" onClick={()=>setRefresh(x=>x+1)} disabled={!stageId||loading}><RefreshCw size={15}/>Обновить</button>
+  <button type="button" className="secondary-button compact" onClick={()=>setRefresh(x=>x+1)} disabled={loading||stageListLoading}><RefreshCw size={15}/>Обновить</button>
   <button type="button" className="primary-button compact" disabled={!report||loading} onClick={()=>window.print()}><Printer size={16}/>Печать / PDF</button>
  </div>}>
   <section className="usd-report-picker panel" aria-label="Выбор этапа для отчёта">
    <label htmlFor="usd-report-stage-select">Этап соревнований</label>
-   <select id="usd-report-stage-select" value={stageId} onChange={e=>openStage(e.target.value)} disabled={loading&&stages.length===0}>
+   <select id="usd-report-stage-select" value={stageId} onChange={e=>openStage(e.target.value)} disabled={stageListLoading&&stages.length===0}>
     <option value="">Выберите этап</option>
     {stages.map(stage=><option key={stage.id} value={stage.id}>№{stage.stageNumber} · {stage.name} · {statusText(stage.status)}</option>)}
     {stageId&&!stages.some(s=>s.id===stageId)&&<option value={stageId}>Этап {stageId.slice(0,8)}</option>}
    </select>
    <small>Печать включает сводку и раскрытые разделы. Данные не изменяются.</small>
   </section>
+  {stageListError&&<ErrorPanel message={stageListError} retry={()=>setRefresh(v=>v+1)}/>}
   {error&&<ErrorPanel message={error} retry={()=>setRefresh(v=>v+1)}/>}
-  {loading?<LoadingPage/>:!stageId?<Empty text="Выберите этап, чтобы посмотреть отчёт"/>:!report&&!error?<Empty text="Данные отчёта пока недоступны"/>:report&&<article className="usd-report-document" aria-label="Сводка этапа USD">
+  {loading||(stageListLoading&&!stageId)?<LoadingPage/>:!stageId?(stageListError?null:<Empty text={stages.length?'Выберите этап, чтобы посмотреть отчёт':'Этапы пока не созданы'}/>):!report&&!error?<Empty text="Данные отчёта пока недоступны"/>:report&&<article className="usd-report-document" aria-label="Сводка этапа USD">
    <header className="usd-report-hero">
     <div><span className="usd-report-kicker">ULTIMATE SOUND DESTRUCTION / EVENT REPORT</span>
      <h2><AdminEntityLink kind="stage" id={report.stage.id}>Этап №{report.stage.stageNumber} · {report.stage.name}</AdminEntityLink></h2>

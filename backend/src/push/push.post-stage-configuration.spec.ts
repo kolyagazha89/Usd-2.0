@@ -64,7 +64,7 @@ describe('post-stage equipment push', () => {
     jest.useFakeTimers();jest.setSystemTime(now);
     try {
       const send = jest.fn<(...args:any[])=>Promise<number>>().mockResolvedValue(201);
-      const update = jest.fn<(...args:any[])=>Promise<any>>().mockResolvedValue({});
+      const update = jest.fn<(...args:any[])=>Promise<any>>().mockResolvedValue({count:1});
       const db: any = {
         pushDelivery:{
           findMany: async()=>[{
@@ -73,7 +73,7 @@ describe('post-stage equipment push', () => {
               eventKey:'configuration-pending:'+registrationId+':1',createdAt:new Date(now.getTime()-1000),
               path:'/participant?tab=registrations',title:'USD',body:'Заполните оборудование'},
           }],
-          updateMany:async()=>({count:1}),update,
+          updateMany:update,
         },
         pushSubscription:{findUnique:async()=>({
           id:'subscription-1',userId:'user-1',reminders:true,

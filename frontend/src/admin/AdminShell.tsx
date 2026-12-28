@@ -1,3 +1,4 @@
+import {adminVehicleTeamRouteDenial} from '../navigation/accountAccess';
 import './competition-upgrade.css';
 import AdminGlobalSearch from './AdminGlobalSearch';
 import {AdminInboxBell} from './AdminInbox';
@@ -81,7 +82,7 @@ function navPermissionModule(path:string):string {
  if(path.startsWith('/admin/seasons'))return 'seasons';
  if(path.startsWith('/admin/classes'))return 'classes';
  if(path.startsWith('/admin/disqualifications'))return 'disqualifications';
- if(path.startsWith('/admin/statistics')||path.startsWith('/admin/stage-report'))return 'statistics';
+ if(path.startsWith('/admin/statistics')||path.startsWith('/admin/stage-report')||path.startsWith('/admin/season-report'))return 'statistics';
  if(path.startsWith('/admin/import'))return 'imports';
  if(path.startsWith('/admin/historical-results'))return 'historicalResults';
  if(path.startsWith('/admin/data-quality'))return 'imports';
@@ -250,6 +251,7 @@ export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageC
   if(item.path==='/admin/market'&&(user.role!=='ADMIN'||(!marketPilot&&routePath!=='/admin/market')))return false;
   if(user.role==='ADMIN')return true;
   if(user.customRoleId){
+   if(adminVehicleTeamRouteDenial(user,item.path))return false;
    const module=navPermissionModule(item.path);
    const actions=module?user.customRole?.permissions?.[module]:undefined;
    return Array.isArray(actions)&&(actions.includes('view')||actions.includes('*'));
@@ -288,7 +290,7 @@ export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageC
     <div className="breadcrumb workspace-crumb" aria-label="Текущий раздел">
      {current&&current.label!==crumb&&<><span>{current.label}</span><ChevronRight size={12} aria-hidden="true"/></>}<strong>{crumb}</strong>
     </div>
-    <div className="topbar-actions">{!venueMode&&user.role==='ADMIN'&&<AdminGlobalSearch key={'search-'+user.id} go={go} path={path}/>} {!venueMode&&user.role==='ADMIN'&&<AdminInboxBell key={user.id} go={go}/>} {!venueMode&&<><button type="button" className="admin-site-switch" onClick={()=>go('/')} title="Вернуться на сайт"><ArrowUpRight size={16}/><span>Вернуться на сайт</span></button><button type="button" className="admin-member-switch" onClick={()=>go('/participant')} title="Личный кабинет участника"><UserRound size={16}/><span>Мой кабинет</span></button></>}<span className="role-pill">{user.customRole?.name??roleName[user.role]}</span><button className="icon-button" onClick={()=>void onLogout()} title="Выйти"><LogOut size={17}/></button></div>
+    <div className="topbar-actions">{!venueMode&&user.role==='ADMIN'&&<AdminGlobalSearch key={'search-'+user.id} go={go} path={path}/>} {!venueMode&&user.role==='ADMIN'&&<AdminInboxBell key={user.id} go={go}/>} {!venueMode&&<><button type="button" className="admin-site-switch" onClick={()=>go('/')} title="Вернуться на сайт" aria-label="Вернуться на сайт"><ArrowUpRight size={16}/><span>Вернуться на сайт</span></button><button type="button" className="admin-member-switch" onClick={()=>go('/participant')} title="Личный кабинет участника" aria-label="Мой кабинет"><UserRound size={16}/><span>Мой кабинет</span></button></>}<span className="role-pill" title={user.customRole?.name??roleName[user.role]}>{user.customRole?.name??roleName[user.role]}</span><button className="icon-button" onClick={()=>void onLogout()} title="Выйти"><LogOut size={17}/></button></div>
    </header>
    {venueMode&&<div className="venue-admin-banner" role="status"><WifiOff size={18} aria-hidden="true"/><span><strong>USD · ЛОКАЛЬНЫЙ ЭТАП</strong> — регистрация, инспекция и результаты работают через сервер в Wi-Fi. Возврат на Ubuntu — кнопкой «USD — Онлайн» на ноутбуке.</span></div>}
    <main className="content"><PageContent path={path} go={go} user={user}/></main>

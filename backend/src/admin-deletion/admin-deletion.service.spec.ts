@@ -73,6 +73,37 @@ describe('admin permanent deletion boundary', () => {
       ),
     ).rejects.toThrow('связанные данные этапа');
   });
+  it('takes all affected ranking locks in stable order before deleting any row', async () => {
+    const order: string[] = [];
+    const stop = new Error('test stops at first mutation');
+    const tx = {
+      $executeRaw: async () => {},
+      record: { deleteMany: async () => { order.push('first delete'); throw stop; } },
+    };
+    const db = { $transaction: async (fn: any) => fn(tx) };
+    const ranking = {
+      lockStageClass: async (_tx: unknown, stageId: string, classId: string) => {
+        order.push(stageId + ':' + classId);
+      },
+    };
+    const service = new AdminDeletionService(db as any, {} as any, ranking as any, {} as any);
+    // Isolate the ordering boundary from collection and avoid any destructive writes.
+    (service as any).collect = async () => ({
+      label: 'Participant', fingerprint: 'fresh',
+      registrations: [{ id: 'r-z', stageId: 'stage-z' }, { id: 'r-a', stageId: 'stage-a' }],
+      classes: [{ id: 'c-z', classId: 'class-z' }, { id: 'c-a', classId: 'class-a' }],
+      results: [
+        { id: 'result-z', registrationId: 'r-z', registrationClassId: 'c-z' },
+        { id: 'result-a', registrationId: 'r-a', registrationClassId: 'c-a' },
+      ],
+      cars: [], records: [],
+    });
+    (service as any).assertFreshCommercialHistory = async () => {};
+    await expect(service.remove('participant', 'id', { confirmation: 'Participant', fingerprint: 'fresh' }, request('ADMIN')))
+      .rejects.toBe(stop);
+    expect(order).toEqual(['stage-a:class-a', 'stage-z:class-z', 'first delete']);
+  });
+
   it('keeps pending file cleanup durable and retries only failed object keys', async () => {
     const updates: any[] = [];
     const db = {

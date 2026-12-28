@@ -1,0 +1,72 @@
+name: Result recalculation concurrency on PostgreSQL 18
+
+on:
+  pull_request:
+    paths:
+      - 'backend/src/results/**'
+      - 'backend/src/records/**'
+      - 'backend/src/stages/**'
+      - 'backend/prisma/**'
+      - 'backend/package*.json'
+      - 'scripts/qa-result-recalculation-concurrency-db.mjs'
+      - 'scripts/qa-result-direct-judge-concurrency-db.mjs'
+      - '.github/workflows/result-recalculation-concurrency.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'backend/src/results/**'
+      - 'backend/src/records/**'
+      - 'backend/src/stages/**'
+      - 'backend/prisma/**'
+      - 'backend/package*.json'
+      - 'scripts/qa-result-recalculation-concurrency-db.mjs'
+      - 'scripts/qa-result-direct-judge-concurrency-db.mjs'
+      - '.github/workflows/result-recalculation-concurrency.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  two-connection-transaction-proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        timezone: [UTC, Europe/Berlin, Asia/Yekaterinburg]
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: qa
+          POSTGRES_PASSWORD: disposable-ci-only
+          POSTGRES_DB: usd_result_recalculation_test
+          TZ: UTC
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U qa -d usd_result_recalculation_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: postgresql://qa:disposable-ci-only@127.0.0.1:5432/usd_result_recalculation_test
+      USD_RESULT_RECALC_TEST_DATABASE_URL: postgresql://qa:disposable-ci-only@127.0.0.1:5432/usd_result_recalculation_test
+      USD_RESULT_RECALC_EXPECT_TIMEZONE: ${{ matrix.timezone }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+      - run: bash ../scripts/ci-backend-install.sh
+      - run: npx --no-install prisma generate --config prisma7.config.ts
+      - run: npx --no-install prisma migrate deploy --config prisma7.config.ts
+      - name: Set and verify non-default database timezone for this disposable fixture
+        run: >-
+          node -e 'const {Client}=require("pg"); const zones=["UTC","Europe/Berlin","Asia/Yekaterinburg"]; const tz=process.env.USD_RESULT_RECALC_EXPECT_TIMEZONE; if(!zones.includes(tz))throw Error("Unexpected timezone"); (async()=>{const c=new Client({connectionString:process.env.DATABASE_URL}); await c.connect(); await c.query("ALTER DATABASE usd_result_recalculation_test SET timezone TO "+"\x27"+tz+"\x27"); await c.end()})().catch(error=>{console.error(error);process.exit(1)})'
+      - name: Verify actual PG18 generation fencing, rollback, publication and restart
+        run: TSX_TSCONFIG_PATH=tsconfig.json node --import ./node_modules/tsx/dist/loader.mjs ../scripts/qa-result-recalculation-concurrency-db.mjs
+      - name: Verify two real concurrent judge mutations, exact records and ranks
+        run: TSX_TSCONFIG_PATH=tsconfig.json node --import ./node_modules/tsx/dist/loader.mjs ../scripts/qa-result-direct-judge-concurrency-db.mjs
