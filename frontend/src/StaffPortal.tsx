@@ -165,6 +165,7 @@ function ParticipantPortal({user,path,go,onUserChange,onLogout,journalNotice}:{u
  type ReadState='loading'|'ready'|'error';
  const readState=(state:ReadState):Record<PortalRead,ReadState>=>({participant:state,cars:state,registrations:state,newsletter:state,legal:state,protocol:state});
  const [portalReads,setPortalReads]=useState(()=>readState('loading'));
+ const [profileOutageOwner,setProfileOutageOwner]=useState('');
  const portalReadsRef=useRef(portalReads);
  const updatePortalReads=(state:Record<PortalRead,ReadState>)=>{portalReadsRef.current=state;setPortalReads(state)};
  const [pendingProfilePhoto,setPendingProfilePhoto]=useState<File|null>(null);
@@ -201,7 +202,7 @@ function ParticipantPortal({user,path,go,onUserChange,onLogout,journalNotice}:{u
   const generation=++portalLoadGeneration.current,current=()=>generation===portalLoadGeneration.current;
   const owner=viewerKey;
   for(const url of portalPendingPhotoUrls.current)releasePrivateMediaUrl(url);
-  portalPendingPhotoUrls.current.clear();setLoading(true);updatePortalReads(readState('loading'));setStagesState('loading');setDisqualificationState('loading');setError('');
+  portalPendingPhotoUrls.current.clear();setLoading(true);setProfileOutageOwner('');updatePortalReads(readState('loading'));setStagesState('loading');setDisqualificationState('loading');setError('');
   if(profileDraftOwner.current!==owner){profileDraftOwner.current=owner;retainedPanes.current={garage:'',achievements:''};profileDirty.current.clear();setProfile({});setPendingProfilePhoto(null);setParticipant(null);setCars([]);setRegistrations([]);setActiveDisqualifications([]);setRegistrationToCancel(null);pendingParticipantEntry.current=null;setRegistrationCheckNeeded(false);}
   try{
    const jobs=await Promise.allSettled([apiGet<any>('/participants/me'),apiGet<any>('/participants/me/cars'),apiGet<any>('/registrations/me'),apiGet<any>('/stages/public'),apiGet<any>('/auth/newsletter-consent'),apiGet<any>('/auth/legal-consent'),apiGet<any>('/disqualifications/me'),apiGet<any>('/auth/protocol-consent')]);
@@ -210,6 +211,13 @@ function ParticipantPortal({user,path,go,onUserChange,onLogout,journalNotice}:{u
    const nextParticipant=p?.participant??p?.data?.participant??null;
    const participantReady=Boolean(nextParticipant?.id&&nextParticipant.id===user.participantId);
    const identityMismatch=jobs[0].status==='fulfilled'&&!participantReady;
+   // A transport/service outage is not a contrary identity witness. The
+   // dedicated USD ID independently reads the current session's own proof.
+   // Never offer this fallback for a mismatched or authorization-denied profile.
+   if(jobs[0].status==='rejected'&&user.participantId){
+    const reason=jobs[0].reason as {status?:number;name?:string};
+    if(reason?.status===429||(typeof reason?.status==='number'&&reason.status>=500&&reason.status<=599)||(!reason?.status&&(reason?.name==='TypeError'||reason?.name==='AbortError')))setProfileOutageOwner(owner);
+   }
    if(participantReady){
     setParticipant({...nextParticipant,photoUrl:null});
     if(nextParticipant.photoUrl)photoTasks.push(async()=>{const url=await getMediaUrl('PARTICIPANT_PHOTO',nextParticipant.id);if(!current()){releasePrivateMediaUrl(url);return}portalPendingPhotoUrls.current.add(url);setParticipant((old:any)=>old?.id===nextParticipant.id?{...old,photoUrl:url}:old)});
@@ -246,8 +254,8 @@ function ParticipantPortal({user,path,go,onUserChange,onLogout,journalNotice}:{u
   if(blocked&&retainedPanes.current[kind]!==viewerKey)return null;
   return <div key={viewerKey} data-member-retained={kind} hidden={blocked} inert={blocked} aria-hidden={blocked} style={{display:blocked?'none':'contents'}}>{content}</div>;
  };
- const resourceGate=(reads:ReadState[],title:string,layout:SkeletonLayout)=>{
-  if(reads.includes('error'))return <section className="participant-section participant-empty" role="alert"><AlertTriangle size={25} aria-hidden="true"/><h2>{title}</h2><p>Данные временно недоступны. Проверьте соединение и повторите загрузку.</p><button type="button" className="secondary-button" onClick={()=>void loadPortal()}>Повторить загрузку</button></section>;
+ const resourceGate=(reads:ReadState[],title:string,layout:SkeletonLayout,extra?:ReactNode)=>{
+  if(reads.includes('error')){const retry=<button type="button" className="secondary-button" onClick={()=>void loadPortal()}>Повторить загрузку</button>;return <section className="participant-section participant-empty" role="alert"><AlertTriangle size={25} aria-hidden="true"/><h2>{title}</h2><p>Данные временно недоступны. Проверьте соединение и повторите загрузку.</p>{extra?<div className="entry-navigation">{retry}{extra}</div>:retry}</section>;}
   if(reads.includes('loading'))return <PageSkeleton layout={layout} label="Загружаем данные"/>;
   return null;
  };
@@ -465,7 +473,8 @@ function ParticipantPortal({user,path,go,onUserChange,onLogout,journalNotice}:{u
  }
  if(path.startsWith('/participant/car')){const carId=(()=>{try{return path.split('?')[0].endsWith('/new')?'new':new URLSearchParams(path.split('?')[1]??'').get('carId')??''}catch{return''}})();return <ParticipantCarPage key={carId} journeyStage={journeyStage} carId={carId} section={new URLSearchParams(path.split('?')[1]??'').get('section')??''} journalPage={garageFeedPage(new URLSearchParams(path.split('?')[1]??'').get('journalPage'))} journalNotice={journalNotice} go={go} user={user} onLogout={onLogout}/>;}
  if(path.startsWith('/participant/configurations')){const carId=(()=>{try{return new URLSearchParams(path.split('?')[1]??'').get('carId')??''}catch{return''}})();return <div className="participant-portal usd-member"><ParticipantPortalHeader user={user} portalLogo={portalLogo} setPortalLogo={setPortalLogo} onGoSite={()=>go('/')} onGoAdmin={()=>go('/admin')} onLogout={onLogout}/><main className="participant-portal-main participant-configurations-main"><ParticipantNavigation tab="cars" go={go}/><ConfigurationsPage onResumeRegistration={journeyStage?()=>go(stagePath(journeyStage,carId)):undefined} carId={carId} go={go} LoadingPage={LoadingPage} displayCarName={displayCarName}/></main></div>;}
- const paneGate=tab==='overview'?resourceGate([portalReads.participant,portalReads.cars,portalReads.registrations,stagesState],'Не удалось загрузить обзор',memberSkeletonLayout(tab)):
+ const canOpenOutageId=Boolean(user.participantId&&((portalReads.participant==='ready'&&participant?.id===user.participantId)||(portalReads.participant==='error'&&profileOutageOwner===viewerKey)));
+ const paneGate=tab==='overview'?resourceGate([portalReads.participant,portalReads.cars,portalReads.registrations,stagesState],'Не удалось загрузить обзор',memberSkeletonLayout(tab),canOpenOutageId?<InternalLink href="/participant/usd-id" go={go} className="primary-button">Открыть USD ID <ChevronRight size={16} aria-hidden="true"/></InternalLink>:undefined):
   tab==='cars'?resourceGate([portalReads.participant,portalReads.cars,portalReads.registrations],'Не удалось загрузить гараж',memberSkeletonLayout(tab)):
   tab==='registrations'?resourceGate([portalReads.participant,portalReads.registrations],'Не удалось загрузить регистрации',memberSkeletonLayout(tab)):
   tab==='profile'&&profileSection==='personal'?resourceGate([portalReads.participant],'Не удалось загрузить данные профиля','member-personal'):

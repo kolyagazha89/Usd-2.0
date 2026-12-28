@@ -80,7 +80,7 @@ try{
   const selectedCases=process.env.USD_VENUE_QA_CASES?.split(',')??null;
   const cases=before?['before']:['combined','combined-scoped','multi-car','judge','wrong-stage','flag-off','spectator','expired','plain','old-registration','no-registration','already-issued','market-only','venue-lan','athlete-dashboard-profile-outage','register-another-car','register-another-car-stale-visit','register-another-car-view-only','register-another-car-no-garage','register-another-car-denied','register-another-car-policy','register-another-car-unknown'];
   for(const name of cases.filter(name=>!selectedCases||selectedCases.includes(name))){
-   const context=await browser.newContext({viewport:{width,height:960},serviceWorkers:'block',reducedMotion:'reduce'});
+   const context=await browser.newContext({viewport:{width,height:960},hasTouch:name==='athlete-dashboard-profile-outage'&&width<=760,serviceWorkers:'block',reducedMotion:'reduce'});
    const trace={name,width,errors:[],unknown:[],sport:[],scans:0,contextReads:0,writes:[]};
    const multi=name==='multi-car', combined=name==='combined'||name==='combined-scoped'||multi;
    const marketOn=name!=='flag-off', scopeAllowed=name!=='judge', lan=name==='venue-lan';
@@ -290,14 +290,22 @@ try{
    try{
     await page.goto(origin+(dashboardOutage?'/participant':'/admin/inspections?stageId=stage1'),{waitUntil:'domcontentloaded'});
     if(dashboardOutage){
-     await page.getByText('Часть данных не загрузилась.',{exact:false}).waitFor();
+     const outage=page.getByRole('alert').filter({hasText:'Не удалось загрузить обзор'});
+     await outage.waitFor();
      const consent=page.getByRole('button',{name:'Только необходимые',exact:true});if(await consent.isVisible())await consent.click();
-     const card=page.locator('.member-pass-card .member-usd-id');
-     const toggle=card.getByRole('button',{name:/Мой USD ID/});
-     const renderedCode=card.locator('.member-usd-id-qr svg[role="img"]');
-     await toggle.waitFor();
+     assert.equal(await page.locator('.member-home,.member-pass-card,.member-usd-id-qr,.member-sport-overview').count(),0,'failed profile must not render stale private dashboard or QR');
+     assert.equal(trace.dashboard.proofMinted,0);assert.equal(trace.dashboard.passportReads,0);
+     const openId=outage.getByRole('link',{name:'Открыть USD ID',exact:true});await openId.waitFor();
+     assert.equal(await openId.getAttribute('href'),'/participant/usd-id');
+     await openId.focus();assert.equal(await openId.evaluate(el=>document.activeElement===el),true);
+     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
+     await page.screenshot({path:join(evidence,`${engine}-athlete-overview-outage-${width}.png`)});
      const ready=page.waitForResponse(resp=>resp.url().endsWith('/market/sandbox/pickup-proof')&&resp.request().method()==='POST');
-     if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();
+     if(width<=760)await openId.tap();else await openId.press('Enter');
+     await page.waitForURL(origin+'/participant/usd-id');
+     const card=page.locator('.member-usd-id');
+     const renderedCode=card.locator('.member-usd-id-qr svg[role="img"]');
+     await card.waitFor();
      assert.equal((await ready).status(),201);
      // The mock has already returned a valid proof. Let React commit or expose
      // a visitor QR before asserting that this known athlete sees no QR yet.
@@ -317,7 +325,7 @@ try{
      assert.equal(trace.dashboard.proofMinted,1,'sports retry does not regenerate the ready issue proof');
      assert.ok(trace.dashboard.profileFailures>=1&&trace.dashboard.passportReads>=2);
      assert.equal(await page.locator('.usd-profile-privacy-notice').count(),0,'unavailable consent must not fabricate a hidden-profile notice');
-     assert.equal(page.url(),origin+'/participant','the QR and proof must not enter the dashboard URL');
+     assert.equal(page.url(),origin+'/participant/usd-id','the QR and proof must not enter the dedicated USD ID URL');
      const stored=await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage,history.state]));
      assert.ok(!stored.includes(athlete)&&!stored.includes(sport),'the athlete locator and proof stay out of browser storage');
      assert.deepEqual(trace.writes,[]);

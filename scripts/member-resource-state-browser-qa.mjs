@@ -35,6 +35,7 @@ try{
     if(req.method()!=='GET'&&p!=='/auth/refresh'){writes++;return route.fulfill({status:405,json:{}})}
     if(hold===p){observedHold=true;await new Promise(r=>release=r)}
     if(failed.has(p))return route.fulfill({status:503,json:{message:'Синтетическая ошибка чтения'}});
+    if(p==='/participants/me'&&participant.id==='forbidden-fixture-person')return route.fulfill({status:403,json:{message:'Доступ запрещён'}});
     let data=[];
     if(p==='/auth/refresh')data={accessToken:'synthetic-only',user};
     else if(p==='/participants/me')data={participant};
@@ -77,6 +78,8 @@ try{
     failed.add('/participants/me');await page.getByRole('button',{name:'Обновить данные'}).click();await page.getByRole('heading',{name:'Не удалось загрузить данные профиля'}).waitFor();assert.equal(await page.locator('[data-member-retained=photo]').isVisible(),false);assert.equal(await page.locator('[data-member-retained=photo]').getAttribute('inert'),'');failed.clear();await page.getByRole('button',{name:'Повторить загрузку',exact:true}).click();await page.locator('[data-member-retained=photo]').waitFor();
     participant.id='other-fixture-person';await page.getByRole('button',{name:'Обновить данные'}).click();await page.getByRole('heading',{name:'Не удалось загрузить данные профиля'}).waitFor();assert.equal(await page.locator('[data-member-retained=photo]').count(),0,'identity drift clears pending photo and object URL owner');
     for(const path of ['/participant/registration?registrationId=fixture-reg','/participant/registration-success?registrationId=fixture-reg']){await page.goto(base+path);await page.getByRole('heading',{name:'Не удалось загрузить регистрацию'}).waitFor();assert.equal(await page.locator('.participant-registration-detail-card,.usd-pass-card').count(),0,'mismatched participant must not present prior registration/pass')}
+    await goto(routes[0][1]);await page.getByRole('heading',{name:'Не удалось загрузить обзор'}).waitFor();assert.equal(await page.getByRole('link',{name:'Открыть USD ID',exact:true}).count(),0,'a positive identity mismatch must not offer outage USD ID fallback');assert.equal(await page.locator('.member-pass-card,.member-usd-id-qr').count(),0);
+    participant.id='forbidden-fixture-person';await page.getByRole('button',{name:'Повторить загрузку',exact:true}).click();await page.getByRole('heading',{name:'Не удалось загрузить обзор'}).waitFor();assert.equal(await page.getByRole('link',{name:'Открыть USD ID',exact:true}).count(),0,'authorization denial must not offer outage fallback');
     participant.id=user.participantId;await goto(routes[1][1]);await page.locator('.member-personal-profile').waitFor();assert.equal(await page.locator('[data-member-retained=photo]').count(),0,'verified new read never restores prior selected photo');
     failed.add('/registrations/me');await goto(routes[8][1]);await page.getByRole('heading',{name:'Не удалось загрузить регистрации'}).waitFor();assert.equal(await page.locator('.participant-registration-list').count(),0);await capture('registrations-error');
     failed.clear();await page.getByRole('button',{name:'Повторить загрузку',exact:true}).click();await page.locator('.participant-registration-main').getByText('Тестовый этап',{exact:true}).waitFor();
