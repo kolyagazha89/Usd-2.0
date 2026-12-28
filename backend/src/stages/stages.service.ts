@@ -11,7 +11,7 @@ import { EmailNotificationsService } from '../mail/email-notifications.service';
 import { criticalStageChanges, criticalStageSnapshot, CRITICAL_STAGE_LABELS, type CriticalStageSnapshot } from './stage-critical-notice';
 
 import { calendarNumbers, numberedStages, stageNumberSelect } from './stage-calendar-number';
-import {isBassRace,lockStageSeason,pendingBassRaceProgramme,publicStageKind,stageDetailRelations,stageKindOf,stageKindSelection,syncStageFinal} from './stage-final-state';
+import {captureBassRaceProgramme,lockStageSeason,pendingBassRaceProgramme,publicStageKind,stageDetailRelations,stageKindOf,stageKindSelection,syncStageFinal} from './stage-final-state';
 
 @Injectable()
 export class StagesService {
@@ -156,10 +156,9 @@ export class StagesService {
       if(publishedAt&&isActiveFinal&&(current.metadata?.publishedBassRaceClasses==null||
         current.metadata.programPublishedAt?.getTime()!==publishedAt.getTime())){
         // Capture every class of the declared programme, including classes with no result.
-        const assigned=await tx.stageClass.findMany({where:{stageId:id,isActive:true},
-          select:{classId:true,class:{select:{direction:{select:{name:true}}}}},orderBy:{classId:'asc'}});
-        programme=assigned.filter(row=>isBassRace(row.class.direction.name)).map(row=>row.classId);
-        await tx.stageMetadata.update({where:{stageId:id},data:{publishedBassRaceClasses:programme,programPublishedAt:publishedAt}});
+        const captured=await captureBassRaceProgramme(tx,id);
+        programme=captured.snapshot.classIds;
+        await tx.stageMetadata.update({where:{stageId:id},data:{publishedBassRaceClasses:captured.snapshot,programPublishedAt:publishedAt}});
       }else if(!published&&current.metadata?.publishedBassRaceClasses!=null){
         await tx.stageMetadata.update({where:{stageId:id},data:{publishedBassRaceClasses:Prisma.DbNull,programPublishedAt:null}});
       }
@@ -197,11 +196,11 @@ export class StagesService {
   async findOne(id: string) {
     const stage = await this.prisma.stage.findFirst({where:{id,isDeleted:false},include:stageDetailRelations});
     if (!stage) throw new NotFoundException('Этап не найден');
-    const pending=pendingBassRaceProgramme(stage);
+    const pending=await pendingBassRaceProgramme(this.prisma,stage);
     const {activeSeasonFinal:_pointer,...detail}=stage;
     return {
       ...publicStageKind(detail),calendarNumber:await this.calendarNumberFor(stage),
-      ...(pending?{pendingBassRaceProgramme:{classes:pending.classes,revision:pending.revision}}:{}),
+      ...(pending?{pendingBassRaceProgramme:{classes:pending.classes,otherClasses:pending.otherNames,revision:pending.revision}}:{}),
     };
   }
 
@@ -212,16 +211,17 @@ export class StagesService {
     return this.prisma.$transaction(async tx=>{
       await lockStageSeason(tx,ref.seasonId);
       const stage=await tx.stage.findFirst({where:{id,seasonId:ref.seasonId,isDeleted:false},include:stageDetailRelations});
-      const programme=stage&&pendingBassRaceProgramme(stage);
+      await lockResultPublication(tx,id,false);
+      const programme=stage&&await pendingBassRaceProgramme(tx,stage);
       if(!stage?.resultsPublishedAt||!programme||programme.revision!==revision)
         throw new ConflictException('Протокол или классы изменились. Обновите этап и проверьте состав ещё раз.');
       await tx.stageMetadata.update({where:{stageId:id},data:{
-        publishedBassRaceClasses:programme.classIds,programPublishedAt:stage.resultsPublishedAt,
+        publishedBassRaceClasses:programme.snapshot,programPublishedAt:stage.resultsPublishedAt,
       }});
       await tx.auditLog.create({data:{
         userId:request.user.sub,ipAddress:request.ip,entity:'Stage',entityId:id,
         action:'STAGE_BASSRACE_PROGRAMME_CONFIRMED',
-        metadata:{classes:programme.classes,resultsPublishedAt:stage.resultsPublishedAt.toISOString()},
+        metadata:{classes:programme.classes,otherClasses:programme.otherNames,resultsPublishedAt:stage.resultsPublishedAt.toISOString()},
       }});
       return {success:true};
     });

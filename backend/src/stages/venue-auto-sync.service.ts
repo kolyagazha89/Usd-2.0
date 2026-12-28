@@ -99,7 +99,7 @@ export class VenueAutoSyncService {
   const auth=await import('../../scripts/venue-sync/authority.mjs');
   const {openVenueReturn}=await import('../../scripts/venue-sync/venue-return-package.mjs');
   const {applyCompleteVenueJournal}=await import('../../scripts/venue-sync/full-return-apply.mjs');
-  const {postgresFullVenueAdapter}=await import('../../scripts/venue-sync/venue-full-adapter.mjs');
+  const {postgresAuthorizedVenueAdapter}=await import('../../scripts/venue-sync/venue-central-authority.mjs');
   const token=match[1];
   const grant=await this.prisma.venueSyncAuthorization.findUnique({
    where:{tokenHash:auth.tokenHash(token)},
@@ -120,7 +120,7 @@ export class VenueAutoSyncService {
   // Pair first Ed25519 key on successful signature verification. Other laptops
   // cannot silently replace it, even when a copy of the stage file leaks.
   const pin=await this.prisma.venueSyncAuthorization.updateMany({
-   where:{id:grant.id,revokedAt:null,
+   where:{id:grant.id,revokedAt:null,expiresAt:{gt:new Date()},
     OR:[{venueFingerprint:null},{venueFingerprint:trusted.fingerprint}]},
    data:{venueFingerprint:trusted.fingerprint,venuePublicKeyPem:body.publicKeyPem},
   });
@@ -139,7 +139,7 @@ export class VenueAutoSyncService {
    connected=true;
    const database=(await client.query('SELECT current_database() AS db')).rows[0]?.db;
    if(/^usd_venue(?:_|$)/.test(database??''))throw new Error('Not central DB');
-   const adapter=postgresFullVenueAdapter(client);
+   const adapter=postgresAuthorizedVenueAdapter(client,{...grant,venueFingerprint:trusted.fingerprint});
    report=await retryVenueTransaction(()=>applyCompleteVenueJournal(snapshot,adapter,{
     apply:true,stageId:body.stageId,baselineSha256:trusted.baselineSha256,
     baselineIssuedAt:grant.createdAt,
@@ -148,6 +148,8 @@ export class VenueAutoSyncService {
    }));
   }catch(error){
    if(!connected)this.failed('RETURN_DB_UNAVAILABLE',error,reference);
+   if(errorCode(error)==='RETURN_AUTHORIZATION_EXPIRED')
+    throw new UnauthorizedException('Доступ площадки отозван или истёк');
    if(error instanceof Error&&/MANUAL_REVIEW|DUPLICATE_CAR_PLATE|DUPLICATE_PARTICIPANT_NAME/.test(error.message)){
     const conflicts=await this.reviews.preview(snapshot);
     if(conflicts.length){

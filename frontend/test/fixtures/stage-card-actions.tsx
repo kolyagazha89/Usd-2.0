@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import assert from 'node:assert/strict';
 import {enumLabel} from '../../src/admin/AdminPrimitives';
 import {StagesPage} from '../../src/admin/CompetitionPages';
+import {StageCardActions} from '../../src/admin/StageCardActions';
 import ResourcePage from '../../src/admin/ResourcePage';
 import {EntityDetailWorkspace,EntityForm} from '../../src/admin/FormComponents';
 
@@ -99,7 +100,7 @@ export async function runStageCardActions(){
  const finalRoot=createRoot(document.getElementById('root')!);
  const publishedAt='2026-10-12T12:00:00.000Z';
  Object.assign(state.__stageFixture,{stageKind:'FINAL',status:'COMPLETED',resultsPublishedAt:publishedAt});
- state.__pendingProgramme={revision:'a'.repeat(64),classes:['BassRace 129.9','BassRace 139.9']};
+ state.__pendingProgramme={revision:'a'.repeat(64),classes:['BassRace 129.9','BassRace 139.9'],otherClasses:['SPL / 169.9 (imported)']};
  await act(async()=>finalRoot.render(<Harness/>));await flush();
  await click(row());
  const summary=[...document.querySelectorAll('.detail-grid strong')].map(e=>e.textContent);
@@ -108,6 +109,7 @@ export async function runStageCardActions(){
  const initialCalls=state.__stageCalls.length;
  await click(button('Проверить классы BassRace'));
  assert.match(document.body.textContent!,/BassRace 129.9.*BassRace 139.9/);
+ assert.match(document.body.textContent!,/Проверьте также.*не относятся к BassRace.*SPL \/ 169.9/);
  await click(button('Отмена'));
  assert.equal(state.__stageCalls.length,initialCalls);
  await click(button('Проверить классы BassRace'));
@@ -119,4 +121,48 @@ export async function runStageCardActions(){
  assert.ok(button('Скрыть результаты'));
  assert.equal(button('Проверить классы BassRace'),undefined);
  await act(async()=>finalRoot.unmount());
+
+ // Exercise an in-place card refresh: metadata and class changes need not alter Stage.updatedAt.
+ const revisionRoot=createRoot(document.getElementById('root')!);
+ const stage={...state.__stageFixture,updatedAt:'2026-10-12T12:00:00.000Z'};
+ const programme=(letter:string,classes:string[])=>({revision:letter.repeat(64),classes});
+ const refreshProgramme=async()=>revisionRoot.render(
+  <StageCardActions stage={{...stage,pendingBassRaceProgramme:state.__pendingProgramme}} reload={refreshProgramme} go={()=>{}}/>
+ );
+ const renderProgramme=async()=>{await act(refreshProgramme);await flush()};
+ state.__pendingProgramme=programme('b',['BassRace 149.9']);
+ await renderProgramme();
+ await click(button('Проверить классы BassRace'));
+ await click(button('Подтвердить классы'));
+ assert.match(document.body.textContent!,/Классы BassRace подтверждены/);
+ assert.equal(button('Проверить классы BassRace'),undefined);
+ state.__pendingProgramme=programme('c',['BassRace 159.9']);
+ await renderProgramme();
+ assert.ok(button('Проверить классы BassRace'),'new revision after successful confirmation must be reviewable without remount');
+ assert.doesNotMatch(document.body.textContent!,/Классы BassRace подтверждены/);
+ await click(button('Проверить классы BassRace'));
+ assert.match(document.body.textContent!,/BassRace 159.9/);
+ // A refresh while the old confirmation is open must require another explicit review.
+ state.__pendingProgramme=programme('d',['BassRace 169.9']);
+ const beforeRefresh=state.__stageCalls.length;
+ await renderProgramme();
+ assert.equal(button('Подтвердить классы'),undefined,'new revision must not silently replace the reviewed programme');
+ assert.equal(state.__stageCalls.length,beforeRefresh);
+ await click(button('Проверить классы BassRace'));
+ assert.match(document.body.textContent!,/BassRace 169.9/);
+ state.__programmeFail=true;
+ await click(button('Подтвердить классы'));
+ assert.deepEqual(state.__stageCalls.at(-1).body,{confirmed:true,programmeRevision:'d'.repeat(64)});
+ assert.ok(button('Обновить этап'),'stale confirmation has recovery action');
+ state.__programmeFail=false;
+ state.__pendingProgramme=programme('e',['BassRace 179.9']);
+ await renderProgramme();
+ assert.ok(button('Проверить классы BassRace'),'new revision after stale confirmation must be reviewable without remount');
+ assert.equal(button('Обновить этап'),undefined);
+ await click(button('Проверить классы BassRace'));
+ assert.match(document.body.textContent!,/BassRace 179.9/);
+ await click(button('Подтвердить классы'));
+ assert.deepEqual(state.__stageCalls.at(-1).body,{confirmed:true,programmeRevision:'e'.repeat(64)});
+ assert.match(document.body.textContent!,/Классы BassRace подтверждены/);
+ await act(async()=>revisionRoot.unmount());
 }
