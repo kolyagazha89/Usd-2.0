@@ -133,6 +133,12 @@ def verified_archive(path, checksum):
 
 
 class DockerLab:
+    # Published exact rehearsal profiles share the isolated laboratory only.
+    # These are reviewed source constants, never operator CLI overrides.
+    candidate_api = API
+    candidate_revision = NEW
+    verify_candidate_manifest = staticmethod(verify_image_manifest)
+
     def __init__(self, config, postgres):
         self.token = secrets.token_hex(16)
         self.label = 'usd.studio.restore=' + self.token
@@ -210,7 +216,7 @@ class DockerLab:
         # published signature and obtains the official PostgreSQL 18 digest.
         self.run(['info', '--format', '{{.ServerVersion}}'], capture=True, description='Local Docker connection')
         pg_id = self.inspect_image(self.postgres_ref)
-        self.api_id = self.inspect_image(API, NEW)
+        self.api_id = self.inspect_image(self.candidate_api, self.candidate_revision)
         self.require_fresh_names()
         self.started = True
         # Hash all embedded Prisma bytes in a networkless, secretless container.
@@ -218,7 +224,7 @@ class DockerLab:
                         '--network', 'none', '--memory', '512m', '--memory-swap', '512m',
                         '--entrypoint', 'node', self.api_id, '-e', CHECK_IMAGE], capture=True,
                        description='Candidate embedded migration verification')
-        old, new = verify_image_manifest(json.loads(raw))
+        old, new = self.verify_candidate_manifest(json.loads(raw))
         self.run(['network', 'create', '--internal', '--label', self.label, self.network], description='Isolated network creation')
         self.run(['volume', 'create', '--driver', 'local', '--label', self.label, self.volume], description='Isolated volume creation')
         self.require_created_isolated()
