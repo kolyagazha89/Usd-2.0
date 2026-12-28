@@ -8,6 +8,13 @@ import {CRITICAL_STAGE_LABELS, criticalStageSnapshot, type CriticalStageKey, typ
 
 type Notice = { eventKey: string; type: string; recipient: string; stageId: string; registrationId?: string; subject: string; heading: string; intro: string; details: string[]; href: string };
 
+// Do not announce a deadline that has passed. Preserve the existing
+// opening-campaign timing for a future configured start: no scheduler
+// currently re-emits the campaign when that time arrives.
+function registrationWindowNotExpired(stage: {registrationEndsAt?:Date|null},now=new Date()):boolean {
+  return !stage.registrationEndsAt || stage.registrationEndsAt>=now;
+}
+
 function formatStageDate(stage: { date: Date | string; city?: string | null }): string {
   // The date is a calendar day. Start time is stored independently in Moscow time.
   // Show only the calendar date rather than inventing a local time from the storage timestamp.
@@ -260,7 +267,7 @@ export class EmailNotificationsService implements OnModuleInit, OnModuleDestroy 
       where: { id: stageId, status: 'PUBLISHED', registrationOpen: true, isDeleted: false },
       include: { season: true },
     });
-    if (!stage) return;
+    if (!stage || !registrationWindowNotExpired(stage)) return;
     const recipients = await this.prisma.user.findMany({
       where: {
         isActive: true, emailVerifiedAt: { not: null },
@@ -504,7 +511,7 @@ export class EmailNotificationsService implements OnModuleInit, OnModuleDestroy 
         },
         select: { id: true, email: true },
       }) : null;
-      if (!stage || !user || user.email !== log.recipient) {
+      if (!stage || !registrationWindowNotExpired(stage) || !user || user.email !== log.recipient) {
         await this.prisma.emailNotificationLog.update({ where: { id: log.id }, data: { status: 'SKIPPED', lastError: null } });
         continue;
       }

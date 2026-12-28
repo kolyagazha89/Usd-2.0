@@ -60,6 +60,27 @@ describe('EmailNotificationsService', () => {
     }));
   });
 
+  it('does not announce an expired registration window', async () => {
+    prisma.stage.findFirst.mockResolvedValue({
+      id:'stage-1',status:'PUBLISHED',registrationOpen:true,isDeleted:false,
+      registrationEndsAt:new Date(Date.now()-1000),
+    });
+    await service.registrationOpened('stage-1');
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
+    expect(mail.sendNotificationEmail).not.toHaveBeenCalled();
+  });
+
+  it('preserves the existing campaign on a future configured start until scheduled opening is implemented',async()=>{
+    prisma.stage.findFirst.mockResolvedValue({
+      id:'stage-1',status:'PUBLISHED',registrationOpen:true,isDeleted:false,
+      name:'Future stage',stageNumber:1,date:new Date(Date.now()+86400000),
+      updatedAt:new Date(),registrationStartsAt:new Date(Date.now()+10000),
+    });
+    prisma.user.findMany.mockResolvedValue([{id:'user-1',email:'opted-in@example.com'}]);
+    await service.registrationOpened('stage-1');
+    expect(mail.sendNotificationEmail).toHaveBeenCalledTimes(1);
+  });
+
   it('does not send or create logs for a stage that is not currently open', async () => {
     prisma.stage.findFirst.mockResolvedValue(null);
     await service.registrationOpened('stage-closed');

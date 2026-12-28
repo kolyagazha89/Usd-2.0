@@ -89,6 +89,12 @@ try{
    const add=page.getByRole('link',{name:'Добавить работу',exact:true});
    const assertCabinetControls=async()=>{
     assert.equal(await add.count(),1,'one authoring CTA goes directly to the document');
+    const settings=page.getByRole('region',{name:'Настройки студии',exact:true});
+    assert.equal(await settings.count(),1,'settings remain accessible independently of the portfolio');
+    assert.equal(await add.evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector('.studio-cabinet-settings'))&Node.DOCUMENT_POSITION_FOLLOWING)),true,'primary authoring action precedes settings in reading and keyboard order');
+    await page.getByRole('button',{name:'Настройки студии',exact:true}).click();
+    assert.equal(await settings.evaluate(el=>document.activeElement===el),true,'settings shortcut focuses its section');
+
     assert.equal(await page.getByRole('button',{name:'Добавить работу',exact:true}).count(),0);
     assert.equal(await page.getByRole('link',{name:'Написать о работе',exact:true}).count(),0);
     assert.equal(await page.getByRole('textbox',{name:'Что сделали',exact:true}).count(),0);

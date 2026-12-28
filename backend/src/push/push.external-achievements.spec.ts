@@ -45,8 +45,7 @@ function fixture() {
     pushDelivery: {
       findMany: async () => [...messages.values()].flatMap(message => message.deliveries.create.map(() =>
         ({ id: 'delivery-' + message.id, status: 'PENDING', attempts: 0, subscriptionId: 'device', message }))),
-      updateMany: async () => ({ count: 1 }),
-      update: jest.fn(async () => ({})),
+      updateMany: jest.fn(async () => ({ count: 1 })),
     },
   };
   db.$transaction = async (fn: any) => fn(db);
@@ -128,8 +127,8 @@ describe('external achievement moderation PUSH', () => {
       else pending[0].status = state;
       await service.processQueue();
       expect(transport.send).not.toHaveBeenCalled();
-      expect(db.pushDelivery.update).toHaveBeenCalledTimes(2);
-      expect(db.pushDelivery.update).toHaveBeenCalledWith(expect.objectContaining({
+      expect(db.pushDelivery.updateMany.mock.calls.filter(([call]: any[]) => call.data.status==='SKIPPED')).toHaveLength(2);
+      expect(db.pushDelivery.updateMany).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({ status: 'SKIPPED' }),
       }));
     });

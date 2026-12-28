@@ -12,9 +12,8 @@ import { createPublicSeasonBoard } from './public-season-board';
 import { publicationVersion } from '../participants/publication-consent';
 import { PrismaService } from '../prisma/prisma.service';
 import { redactArchivedResult } from '../participants/car-visibility';
-import {readSignedVenueDisqualifications} from '../stages/venue-disqualification-snapshot';
-import { RecordsService } from '../records/records.service';
-import { ResultsRankingService } from './results-ranking.service';
+import {readSignedVenueDisqualifications, readSignedVenueBanSnapshot} from '../stages/venue-disqualification-snapshot';
+import { ResultRecalculationService, runResultMutation } from './result-recalculation.service';
 import { EmailNotificationsService } from '../mail/email-notifications.service';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import type { CreateResultDto, UpdateResultDto } from './dto/result.dto';
@@ -23,8 +22,7 @@ import type { CreateResultDto, UpdateResultDto } from './dto/result.dto';
 export class ResultsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly recordsService: RecordsService,
-    private readonly rankingService: ResultsRankingService,
+    private readonly recalculation: ResultRecalculationService,
     @Optional() private readonly emailNotifications?: EmailNotificationsService,
   ) {}
 
@@ -321,6 +319,15 @@ export class ResultsService {
     return registration;
   }
 
+  private assertClassInspectionAllowed(registrationClass: { class: Parameters<typeof isBassRaceClass>[0]; inspection?: { status: string } | null }) {
+    // An absent class check remains compatible with the general inspection;
+    // a recorded negative BassRace class check must never be overridden by
+    // the general admission, exactly as in the official text-import path.
+    if (isBassRaceClass(registrationClass.class) && registrationClass.inspection && registrationClass.inspection.status !== 'PASSED') {
+      throw new ConflictException('Инспекция класса BassRace не пройдена');
+    }
+  }
+
   private async getRegistrationClassContext(
     tx: any,
     registrationId: string,
@@ -334,6 +341,7 @@ export class ResultsService {
             direction: true,
           },
         },
+        inspection: { select: { status: true } },
       },
     });
 
@@ -346,6 +354,8 @@ export class ResultsService {
         'Указанный класс не принадлежит данной регистрации',
       );
     }
+
+    this.assertClassInspectionAllowed(registrationClass);
 
     if (!registrationClass.class.isActive) {
       throw new ConflictException(
@@ -464,6 +474,20 @@ export class ResultsService {
     return redactArchivedResult(result);
   }
 
+  private async resultReceipt<T extends { id: string }>(result: T, processing: { postProcessingPending: boolean; postProcessingWarnings: string[] }) {
+    try {
+      return { ...await this.findOneAdmin(result.id), ...processing };
+    } catch {
+      // The transaction's committed response is still a valid measurement
+      // receipt. Only the derived/readback state is uncertain.
+      return {
+        ...redactArchivedResult(result), postProcessingPending: true,
+        postProcessingWarnings: [...processing.postProcessingWarnings,
+          'Результат записан, но не удалось обновить протокол. Повторно вводить результат не нужно.'],
+      };
+    }
+  }
+
   async findByRegistration(registrationId: string) {
     const registration = await this.prisma.registration.findUnique({
       where: { id: registrationId },
@@ -558,11 +582,13 @@ export class ResultsService {
     }
     const stage = await this.prisma.stage.findFirst({
       where: { id: stageId, isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] } },
-      select: { id: true, name: true, city: true, date: true },
+      select: { id: true, name: true, city: true, date: true, seasonId: true },
     });
     if (!stage) throw new NotFoundException('Этап для локального табло не найден');
+    const banned = await readSignedVenueBanSnapshot(this.prisma, stage.id, stage.seasonId);
+    const excluded = [...new Set(banned.map(record => record.participantId))];
     const scores = await this.prisma.result.findMany({
-      where: { registration: { stageId, status: 'ACTIVE' } },
+      where: { registration: { stageId, status: 'ACTIVE', participantId: { notIn: excluded } } },
       select: {
         id: true, value: true, unit: true, place: true,
         registration: {
@@ -592,7 +618,7 @@ export class ResultsService {
       ],
     });
     return {
-      stage, updatedAt: new Date().toISOString(),
+      stage: { id: stage.id, name: stage.name, city: stage.city, date: stage.date }, updatedAt: new Date().toISOString(),
       rows: scores.filter(score => !isBassRaceClass(score.registrationClass.class)).map((score) => {
         const participant = score.registration.participant, car = score.registration.car;
         const {id, name, unit, sortOrder, direction} = score.registrationClass.class;
@@ -647,7 +673,7 @@ export class ResultsService {
     this.validateValue(data.value);
     this.validatePlace(data.place);
 
-    const result = await this.prisma.$transaction(
+    const result = await runResultMutation(this.prisma,
       async (tx) => {
         // Serialized with registration draft confirmation, so a result can
         // never slip in between the pending check and the final snapshot.
@@ -676,6 +702,7 @@ export class ResultsService {
           );
         }
 
+        await this.recalculation.enqueue(tx, { stageId: registration.stageId, classId: registrationClass.classId });
         const result = await tx.result.create({
           data: {
             registrationId: data.registrationId,
@@ -715,19 +742,14 @@ export class ResultsService {
           classId: registrationClass.classId,
         };
       },
-      { isolationLevel: 'Serializable' },
     );
 
-    await this.recordsService.createFromResultIfEligible(result.result.id);
-    await this.rankingService.recalculateByStageClass(
-      result.stageId,
-      result.classId,
-    );
+    const processing = await this.recalculation.processPair(result);
     if (typeof this.emailNotifications?.recordSet === 'function') {
       void Promise.resolve(this.emailNotifications.recordSet(result.result.id)).catch(() => undefined);
     }
 
-    return this.findOneAdmin(result.result.id);
+    return this.resultReceipt(result.result, processing);
   }
 
   async update(
@@ -741,7 +763,7 @@ export class ResultsService {
     this.validateValue(data.value ?? 0);
     this.validatePlace(data.place);
 
-    const updated = await this.prisma.$transaction(
+    const updated = await runResultMutation(this.prisma,
       async (tx) => {
         const existing = await tx.result.findUnique({
           where: { id },
@@ -755,7 +777,8 @@ export class ResultsService {
             },
             registrationClass: {
               include: {
-                class: true,
+                class: { include: { direction: true } },
+                inspection: { select: { status: true } },
               },
             },
           },
@@ -803,6 +826,7 @@ export class ResultsService {
           );
         }
 
+        this.assertClassInspectionAllowed(existing.registrationClass);
         await this.assertResultAllowed(
           tx,
           existing.registration.participantId,
@@ -827,6 +851,7 @@ export class ResultsService {
         this.validateValue(nextValue);
         this.validatePlace(nextPlace);
 
+        await this.recalculation.enqueue(tx, { stageId: existing.registration.stageId, classId: existing.registrationClass.classId });
         const updated = await tx.result.update({
           where: { id },
           data: {
@@ -868,18 +893,13 @@ export class ResultsService {
           classId: existing.registrationClass.classId,
         };
       },
-      { isolationLevel: 'Serializable' },
     );
 
-    await this.recordsService.syncAfterResultUpdate(updated.result.id);
-    await this.rankingService.recalculateByStageClass(
-      updated.stageId,
-      updated.classId,
-    );
+    const processing = await this.recalculation.processPair(updated);
     if (typeof this.emailNotifications?.recordSet === 'function') {
       void Promise.resolve(this.emailNotifications.recordSet(updated.result.id)).catch(() => undefined);
     }
 
-    return this.findOneAdmin(updated.result.id);
+    return this.resultReceipt(updated.result, processing);
   }
 }
