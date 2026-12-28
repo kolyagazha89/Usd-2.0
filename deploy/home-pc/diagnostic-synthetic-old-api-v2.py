@@ -5,7 +5,7 @@ from pathlib import Path
 INSTALL=Path('/usr/local/libexec/usd-reviewed-market-lab')
 SELF=INSTALL/'diagnostic-synthetic-old-api-v2.py'
 DIAGNOSTIC=INSTALL/'diagnostic-rehearse.py'
-DIAGNOSTIC_SHA='6ccbd0b841ac2a1bb3a701910e4215c714d47a20511e8b49fc966b159f0d5c24'
+DIAGNOSTIC_SHA='dbf05a75af61562951e9f1be94141175e0b5833e4d23e1dacf91c5ae166f77e0'
 FILES={'reviewed-market-archive.py':'87e67d94122941ff5919a15db4a2348d21f274d261c5abab164ea9aab48a1692','reviewed-complex-plan.py':'38ad9e158f24f47eacea752e8f89e11c9305c67f13a7cd84c87e16ec2e43f7ec','reviewed-market-profile.py':'7e92cb74bc5743d33b0d3ba619f3b412a4d0152da6eaa15a80dcf04faf2a5b4b','rehearse-schema-data-check.py':'b2c373d1b11f5948deedeae13e7486a9be081c5b1a8ee2fe3e9c1cf8859310f8'}
 OLD_REVISION='f0a9ffc93b1e3ecb027e5cf35215587d225d5fff'
 OLD_API_ID='sha256:a8fa1e3304c5a72357f48772e232ae10fe6da23c62fbdcfdfc38918e4ae72cea'
@@ -70,9 +70,10 @@ def classify(raw):
         if re.search(pat,text,re.I):out.add(label)
     return sorted(out)
 
-def bounded_logs(module,name):
-    # Exact private socket/name; bounded local log driver. No file on host and
-    # no log text returned by this function; cap reading and time independently.
+def bounded_logs(module,name,secrets_to_hide=()):
+    # Synthetic empty DB only; exact private socket/name and bounded local log
+    # driver. No raw log text leaves this function. Capture last 20 redacted
+    # lines only if the fixed classifier has no reason.
     proc=subprocess.Popen([*module['DOCKER'],'logs','--tail','120',name],cwd='/',env=module['ENV'],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
     limit=2*1024*1024;deadline=time.monotonic()+8;buf=bytearray();reason=None
     try:
@@ -85,8 +86,13 @@ def bounded_logs(module,name):
                 if not data:break
                 buf.extend(data)
                 if len(buf)>limit:reason='LOG_LIMIT_EXCEEDED';break
-        if reason:return [reason]
-        return classify(bytes(buf))
+        raw=bytes(buf[:limit]);categories=classify(raw)
+        if reason:categories=sorted(set(categories)|{reason})
+        excerpt=None
+        if not categories:
+            tail='\n'.join(raw.decode('utf-8','replace').splitlines()[-20:])[-8192:]
+            excerpt=sanitize_runtime(tail,secrets_to_hide)
+        return {'categories':categories,'log_bytes_observed':len(buf),'limit':reason,'redacted_startup_excerpt':excerpt}
     finally:
         if proc.poll() is None:proc.kill()
         proc.wait();proc.stdout.close()
@@ -158,20 +164,24 @@ def inspect_state(module,name,secrets_to_hide=()):
     except Exception:return {'status':'unavailable','exit_code':None,'oom_killed':False,'running':False,'runtime_error_categories':[],'runtime_error_sanitized':None}
 
 def diagnose_old_api(original,enhanced,name,network,dburl,old_image,revision,log_driver):
-    req(log_driver in ('none','local'),'UNEXPECTED_LOG_DRIVER');gl=enhanced['smoke_api'].__globals__;cmd=gl['cmd'];wait=gl['wait_ready'];result={'outcome':'OLD_API_STARTUP_DIAGNOSTIC_ONLY','live_apply_allowed':False,'log_driver':log_driver,'probe':'NOT_STARTED','state':None,'categories':[],'docker_run':None};redact=[name,network,dburl,dburl.split('@')[0].rsplit(':',1)[-1]]
+    req(log_driver in ('none','local'),'UNEXPECTED_LOG_DRIVER');gl=enhanced['smoke_api'].__globals__;cmd=gl['cmd'];wait=gl['wait_ready'];result={'outcome':'OLD_API_STARTUP_DIAGNOSTIC_ONLY','live_apply_allowed':False,'log_driver':log_driver,'probe':'NOT_STARTED','state':None,'categories':[],'docker_run':None,'startup_logs':None};redact=[name,network,dburl,dburl.split('@')[0].rsplit(':',1)[-1]]
     def capture():
-        result['state']=inspect_state(enhanced,name,redact);result['categories']=sorted(set(result['categories'])|set(bounded_logs(enhanced,name))) if log_driver=='local' else result['categories']
+        result['state']=inspect_state(enhanced,name,redact)
+        if log_driver=='local':
+            observed=bounded_logs(enhanced,name,redact)
+            result['startup_logs']={k:v for k,v in observed.items() if k!='categories'}
+            result['categories']=sorted(set(result['categories'])|set(observed['categories']))
     def scoped_cmd(*args,**kwargs):
         if args and args[0]=='run':
             args=list(args)
             req(args.count('--name')==1 and args[args.index('--name')+1]==name and args.count('--network')==1 and args[args.index('--network')+1]==network and args[-3:]==[old_image,'node','dist/main.js'] and args.count('--log-driver=none')==1,'UNEXPECTED_OLD_API_DIAGNOSTIC_RUN')
             # Preserve original no-log driver first; the second diagnostic may use bounded local logs.
             if log_driver=='local':
-                idx=args.index('--log-driver=none');args[idx:idx+1]=['--log-driver=local','--log-opt','max-size=1m','--log-opt','max-file=1']
+                idx=args.index('--log-driver=none');args[idx:idx+1]=['--log-driver=local','--log-opt','max-size=1m','--log-opt','max-file=1','--log-opt','compress=false']
             for i,arg in enumerate(args[:-1]):
                 if arg=='-e' and '=' in args[i+1]:
                     key,value=args[i+1].split('=',1)
-                    if key in ('DATABASE_URL','JWT_SECRET','S3_ACCESS_KEY_ID','S3_SECRET_ACCESS_KEY'):redact.append(value)
+                    if key in ('DATABASE_URL','JWT_SECRET','S3_ACCESS_KEY_ID','S3_SECRET_ACCESS_KEY') or len(value)>=12:redact.append(value)
             result['docker_run']=bounded_run_stderr(enhanced,args,redact)
             if result['docker_run']['return_code']!=0 or result['docker_run']['limit']:
                 result['probe']='CONTAINER_RUN_FAILED';capture();raise Block('SYNTHETIC_OLD_API_DOCKER_RUN_FAILED')
