@@ -1,11 +1,12 @@
 import {useEffect,useId,useRef,useState,type FormEvent} from 'react';
 import {ChevronDown,Flag,Heart,MessageCircle} from 'lucide-react';
 import {apiDelete,apiGet,apiPatch,apiPost,apiPut} from '../api';
+import {Link} from '../public/PremiumUI';
 import {journalDate,journalMessage,type JournalPage} from './journal-api';
 
 export type CommentReaction={likes:number;liked:boolean};
 export type GarageComment={
- id:string;body:string;author:string;createdAt:string;updatedAt:string;mine?:true;version?:number;
+ id:string;body:string;author:string;authorParticipantId?:string;createdAt:string;updatedAt:string;mine?:true;version?:number;
  likes?:number;liked?:boolean;replyCount?:number;replyToAuthor?:string;
 };
 type Feedback={text:string;failed?:true};
@@ -51,7 +52,7 @@ function CommentLine({comment,base,member,social,canComment,replyBusy,onReply,on
  }
  return <div className="garage-comment-line">
   <div className="garage-comment-meta">
-   <strong>{comment.author}{comment.mine&&comment.author!=='Вы'?' · вы':''}</strong>
+   <strong>{comment.authorParticipantId?<Link to={'/participants/'+encodeURIComponent(comment.authorParticipantId)}>{comment.author}</Link>:comment.author}{comment.mine&&comment.author!=='Вы'?' · вы':''}</strong>
    <time dateTime={comment.createdAt}>{journalDate(comment.createdAt)}{comment.updatedAt!==comment.createdAt?' · изменён':''}</time>
   </div>
   {comment.replyToAuthor&&<span className="garage-comment-target"><MessageCircle size={13} aria-hidden/> В ответ: {comment.replyToAuthor}</span>}
@@ -62,18 +63,18 @@ function CommentLine({comment,base,member,social,canComment,replyBusy,onReply,on
     <button type="button" className="u-btn u-quiet" disabled={busy} onClick={()=>{setEdit(null);requestAnimationFrame(()=>editButton.current?.focus())}}>Отмена</button></div>
   </form>:<p className="garage-comment-body">{comment.body}</p>}
   {member&&!editing&&!confirm&&<div className="garage-comment-actions">
-   {social&&<><button type="button" className="garage-discussion-action" aria-label="Нравится комментарий" aria-pressed={liked} disabled={busy}
+   {social&&canComment&&<><button type="button" className="garage-discussion-action" aria-label="Нравится комментарий" aria-pressed={liked} disabled={busy}
     onClick={()=>void run(async()=>{
      setReaction(liked?await apiDelete<CommentReaction>(path+'/reaction'):await apiPut<CommentReaction>(path+'/reaction',{}));
     })}><Heart size={17} aria-hidden fill={liked?'currentColor':'none'}/><span aria-live="polite">{likes}</span></button>
-   {canComment&&<button type="button" className="garage-discussion-action" disabled={busy||replyBusy} onClick={onReply}>Ответить</button>}</>}
+   <button type="button" className="garage-discussion-action" disabled={busy||replyBusy} onClick={onReply}>Ответить</button></>}
    <div className="garage-comment-manage">{comment.mine?<>
     <button ref={editButton} type="button" className="garage-discussion-action" aria-label="Изменить комментарий" disabled={busy} onClick={()=>setEdit(comment.body)}>Изменить</button>
     <button type="button" className="garage-discussion-action" aria-label="Удалить комментарий" disabled={busy} onClick={()=>setConfirm(true)}>Удалить</button>
    </>:<button type="button" className="garage-discussion-action" disabled={busy} onClick={onReport}
     aria-label="Пожаловаться на комментарий" title="Пожаловаться на комментарий"><Flag size={16} aria-hidden/></button>}</div>
   </div>}
-  {!member&&likes>0&&<span className="garage-comment-likes" aria-label={likes+' отметок «Нравится»'}><Heart size={15} aria-hidden/> {likes}</span>}
+  {(!member||!canComment)&&likes>0&&<span className="garage-comment-likes" aria-label={likes+' отметок «Нравится»'}><Heart size={15} aria-hidden/> {likes}</span>}
   {confirm&&<div className="garage-journal-actions">
    <span>Удалить ваш комментарий?</span><button type="button" className="u-btn u-primary" disabled={busy} onClick={()=>void mutate('REMOVE')}>Удалить</button>
    <button type="button" className="u-btn u-quiet" disabled={busy} onClick={()=>setConfirm(false)}>Отмена</button>
@@ -103,6 +104,18 @@ export default function GarageCommentThread({root,base,member,canComment,onRepor
  const refreshReplies=()=>setQuery(q=>({...q,revision:q.revision+1}));
 
  useEffect(()=>{
+  if(!canComment)setJustPublished([]);
+ },[canComment]);
+ useEffect(()=>{
+  if(!expanded)return;
+  const refresh=()=>setQuery(q=>({...q,revision:q.revision+1}));
+  const visible=()=>{if(document.visibilityState==='visible')refresh();};
+  const restore=(event:PageTransitionEvent)=>{if(event.persisted)refresh();};
+  document.addEventListener('visibilitychange',visible);window.addEventListener('pageshow',restore);window.addEventListener('usd:participant-publication-changed',refresh);
+  return()=>{document.removeEventListener('visibilitychange',visible);window.removeEventListener('pageshow',restore);window.removeEventListener('usd:participant-publication-changed',refresh);};
+ },[expanded]);
+
+ useEffect(()=>{
   if(!expanded)return;
   let live=true;
   const cached=requestCache.current;
@@ -129,7 +142,7 @@ export default function GarageCommentThread({root,base,member,canComment,onRepor
    setJustPublished(local=>local.filter(item=>!ids.has(item.id)&&results.at(-1)?.hasMore));
   }).catch(reason=>{
    if(!live)return;
-   if(unavailable(reason)){requestCache.current=null;setRemote(null);setJustPublished([])}
+   requestCache.current=null;setRemote(null);setJustPublished([]);
    setError(reason);
   });
   return()=>{live=false};

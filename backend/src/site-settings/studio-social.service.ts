@@ -9,6 +9,8 @@ import {readStudioWorks} from './studio-profile';
 import {lockStudioForPublicWrite,sourceStudioRows} from './studio-source';
 import type {CanonicalWork} from './studio-portfolio-repository';
 import {canonicalListedWork,studioMetadataOnly} from './studio-public-portfolio';
+import {publicationVersion} from '../participants/publication-consent';
+import {publicCommentUserWhere} from '../garage-journal/comment-public-profile';
 
 type Db=Prisma.TransactionClient;
 type Actor=AuthenticatedRequest['user'];
@@ -143,10 +145,12 @@ export class StudioSocialService{
    }
    const nextCursor=rows.length>scanned&&scanned>0?rows[scanned-1].sequence.toString():null;
    const topics=[...new Set(cards.flatMap(c=>c.topic?[c.topic]:[]))],studios=[...new Set(cards.map(c=>c.studioId))];
+   const socialLegal=topics.length?await tx.siteSettings.findUnique({where:{id:'default'},select:{legal:true}}):null;
+   const eligibleUser=await publicCommentUserWhere(tx,publicationVersion(socialLegal?.legal));
    const [likes,comments,votes,follows]=await Promise.all([
-    topics.length?tx.studioWorkReaction.groupBy({by:['topic'],where:{topic:{in:topics},user:{isActive:true}},_count:{_all:true}}):[],
-    topics.length?tx.studioWorkComment.groupBy({by:['topic'],where:{topic:{in:topics},isReply:false,rootId:null,state:'VISIBLE',user:{isActive:true}},_count:{_all:true}}):[],
-    actor&&topics.length?tx.studioWorkReaction.findMany({where:{userId:actor.sub,topic:{in:topics}},select:{topic:true}}):[],
+    topics.length?tx.studioWorkReaction.groupBy({by:['topic'],where:{topic:{in:topics},user:eligibleUser},_count:{_all:true}}):[],
+    topics.length?tx.studioWorkComment.groupBy({by:['topic'],where:{topic:{in:topics},isReply:false,rootId:null,state:'VISIBLE',user:eligibleUser},_count:{_all:true}}):[],
+    actor&&topics.length?tx.studioWorkReaction.findMany({where:{userId:actor.sub,user:eligibleUser,topic:{in:topics}},select:{topic:true}}):[],
     actor&&studios.length?tx.$queryRaw<{studioId:string}[]>`SELECT "studioId" FROM "StudioFollow" WHERE "userId"=${actor.sub} AND "studioId" IN (${Prisma.join(studios)})`:[],
    ]);
    const lc=new Map(likes.map(x=>[x.topic,x._count._all])),cc=new Map(comments.map(x=>[x.topic,x._count._all]));

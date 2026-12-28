@@ -32,6 +32,11 @@ suite('studio public and private feed on a populated disposable PG18',()=>{
   const version=await db.$queryRaw<{n:string}[]>`SELECT current_setting('server_version_num') AS n`;
   if(!version[0].n.startsWith('18')||await db.user.count()!==263)throw Error('Populated PG18 fixture required');
   original=(await db.siteSettings.findUniqueOrThrow({where:{id:'default'}})).partners as Prisma.JsonArray;
+  const consentDocument='legal-document-photoProfileConsent-social-feed-fixture';
+  await db.siteSettings.update({where:{id:'default'},data:{legal:{legalApproved:true,legalVersion:'1',documents:{photoProfileConsent:{targetId:consentDocument,url:'/test/consent'}}}}});
+  const socialParticipant=await db.participant.create({data:{id:'qa-studio-other-participant',firstName:'Автор реакции',lastName:'Тестовый',
+   publicationConsent:{identity:true},publicationConsentAt:new Date(),publicationConsentVersion:'publication-v1@'+consentDocument}});
+  await db.user.update({where:{id:user},data:{participantId:socialParticipant.id}});
   const jwt=new JwtService({secret:'disposable-studio-social-fixture'}),reflector=module.get(Reflector);
   app.useGlobalGuards(new JwtAuthGuard(jwt,reflector,db),new RolesGuard(reflector,db));app.useGlobalPipes(new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true}));await app.init();
   for(const id of [user,owner,admin]){
@@ -58,6 +63,13 @@ suite('studio public and private feed on a populated disposable PG18',()=>{
   expect(JSON.stringify(card)).not.toContain('rawUnknown');expect(card).not.toHaveProperty('articleBlocks');
   expect((await read({service:'Установка'})).items.filter((x:any)=>x.workId===null)).toHaveLength(2);
   expect((await privateRead({q:'историческая'})).items[0]).toMatchObject({liked:true,following:false});
+  await db.participant.update({where:{id:'qa-studio-other-participant'},data:{isPublic:false}});
+  expect((await read({q:'историческая'})).items[0]).toMatchObject({likes:0,commentCount:0});
+  expect((await privateRead({q:'историческая'})).items[0]).toMatchObject({likes:0,commentCount:0,liked:false});
+  expect(await db.studioWorkReaction.count({where:{topic:studioId+':'+workId}})).toBe(1);
+  expect(await db.studioWorkComment.count({where:{topic:studioId+':'+workId}})).toBe(1);
+  await db.participant.update({where:{id:'qa-studio-other-participant'},data:{isPublic:true}});
+  expect((await privateRead({q:'историческая'})).items[0]).toMatchObject({likes:1,commentCount:1,liked:true});
  });
  it('supports bounded keyset pagination, exact city/service and duplicate-free pages; blocks malformed filters',async()=>{
   const template=original.find((x:any)=>x.id===studioId) as any;

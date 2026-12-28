@@ -58,6 +58,14 @@ jobs:
           python3 -B -c "from pathlib import Path; import runpy; runpy.run_path('../deploy/home-pc/safe-schema-migration.py')['check_additive_sql'](Path('prisma/migrations/20261221113000_studio_work_discussion/migration.sql').read_text())"
           npx prisma migrate deploy
           npm run test:e2e -- --runInBand --runTestsByPath test/studio-discussion.e2e-spec.ts
+      - name: Verify public participant privacy across garage and article discussions on PostgreSQL 18
+        env:
+          USD_GARAGE_SOCIAL_TEST: '1'
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_garage_social_test
+        run: |
+          PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGPASSWORD=postgres createdb usd_garage_social_test
+          npx prisma migrate deploy
+          npm run test:e2e -- --runInBand --runTestsByPath test/garage-social-discussion.e2e-spec.ts
       - name: Replay all archive rows and repeat without duplicates
         env:
           USD_FULL_ARCHIVE_REPLAY: '1'

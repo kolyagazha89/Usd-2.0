@@ -90,10 +90,13 @@ suite('studio work discussion HTTP API on disposable PostgreSQL 18', () => {
     await db.participant.update({where:{id:reader+'-participant'},data:change});
     expect((await h.get(base+'/discussion/me').set('Authorization',auth(reader)).expect(200)).body.canComment).toBe(false);
     for(const target of [undefined,root.id])await send(reader,'Запрещено',target).expect(403);
+    await h.put(base+'/reaction').set('Authorization',auth(reader)).expect(403);
+    await h.put(comments+'/'+root.id+'/reaction').set('Authorization',auth(reader)).expect(403);
     await db.participant.update({where:{id:reader+'-participant'},data:{isPublic:true,publicationConsent:consent,
      publicationRestrictions:null,publicationConsentAt:new Date(),publicationConsentVersion:`publication-v1@${terms}`}});
    }
    await send(admin,'Нет профиля').expect(403);
+   await h.put(base+'/reaction').set('Authorization',auth(admin)).expect(403);
    expect(await db.studioWorkComment.count()).toBe(1);
 
    const beforeReplay=await db.studioWorkComment.count();
@@ -112,6 +115,31 @@ suite('studio work discussion HTTP API on disposable PostgreSQL 18', () => {
    expect(personal.items[0]).toMatchObject({id:root.id,replyCount:2,mine:true,version:1});
    const replies=comments+'/'+root.id+'/replies';
    expect((await h.get(replies).expect(200)).body.items.map((row:{body:string})=>row.body)).toEqual([replyData.body,'Спасибо, такой монтаж искал.']);
+   await h.put(base+'/reaction').set('Authorization',auth(reader)).expect(200);
+   await h.put(comments+'/'+root.id+'/reaction').set('Authorization',auth(reader)).expect(200);
+   await db.participant.update({where:{id:reader+'-participant'},data:{isPublic:false}});
+   const hidden=(await h.get(replies).expect(200)).body.items;
+   expect(hidden).toMatchObject([{authorParticipantId:reporter+'-participant',body:'Спасибо, такой монтаж искал.'}]);
+   expect(hidden[0].replyToAuthor).toBeUndefined();
+   expect(JSON.stringify(hidden)).not.toContain(replyData.body);
+   expect((await h.get(base+'/discussion').expect(200)).body).toMatchObject({likes:0,items:[{id:root.id,likes:0,replyCount:1}]});
+   await h.put(comments+'/'+reply.id+'/reaction').set('Authorization',auth(owner)).expect(404);
+   await send(reporter,'Нет публичного адресата',reply.id).expect(404);
+   expect((await db.studioWorkComment.findUniqueOrThrow({where:{id:reply.id}})).body).toBe(replyData.body);
+   await db.participant.update({where:{id:reader+'-participant'},data:{isPublic:true}});
+   expect((await h.get(replies).expect(200)).body.items).toHaveLength(2);
+   expect((await h.get(base+'/discussion').expect(200)).body.likes).toBe(1);
+   await h.delete(base+'/reaction').set('Authorization',auth(reader)).expect(200);
+   await h.delete(comments+'/'+root.id+'/reaction').set('Authorization',auth(reader)).expect(200);
+   // A closed root author hides the complete branch, even public replies;
+   // reopening restores the same IDs without touching the stored history.
+   await db.participant.update({where:{id:owner+'-participant'},data:{isPublic:false}});
+   expect((await h.get(base+'/discussion').expect(200)).body.items).toEqual([]);
+   await h.get(replies).expect(404);
+   await h.put(comments+'/'+reply.id+'/reaction').set('Authorization',auth(reporter)).expect(404);
+   expect(await db.studioWorkComment.count()).toBe(3);
+   await db.participant.update({where:{id:owner+'-participant'},data:{isPublic:true}});
+   expect((await h.get(replies).expect(200)).body.items).toHaveLength(2);
    for(const vote of [base+'/reaction',comments+'/'+reply.id+'/reaction']){
     for(let i=0;i<2;i++) expect((await h.put(vote).set('Authorization',auth(owner)).expect(200)).body).toEqual({liked:true,likes:1});
     expect((await h.delete(vote).set('Authorization',auth(owner)).expect(200)).body).toEqual({liked:false,likes:0});
