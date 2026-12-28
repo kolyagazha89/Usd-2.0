@@ -19,7 +19,7 @@ const env={...deliveryEnv(),USD_CDEK_LIVE_SHIPMENTS_ENABLED:'true',USD_YK_LIVE_E
  USD_YK_LIVE_SHOP_ID:'123456',USD_YK_LIVE_SECRET:'live_fixtureOnlySecret123',USD_YK_LIVE_FISCAL_PROVIDER:'yoo_receipt',
  USD_YK_LIVE_TAX_SYSTEM_CODE:'1',USD_YK_LIVE_POLICY_VERSION:'fixture-approved-v1',USD_YK_LIVE_DELIVERY_VAT_CODE:'2',
  USD_MARKET_PAYMENT_SNAPSHOT_KEY:Buffer.alloc(32,7).toString('base64url'),USD_MARKET_ACCEPTED_CONTRACT:commercialAcceptanceContract,
- USD_MARKET_ACCEPTED_MERCHANT_POLICY:'fixture-approved-v1',USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED:'true',USD_MARKET_COMMERCIAL_REFUND_ENABLED:'true',USD_MARKET_COMMERCIAL_RECOVERY_ENABLED:'true',USD_MARKET_LIVE_PARTIAL_RETURN_POLICY_VERSION:'fixture-approved-v1',USD_CDEK_LIVE_REFUSAL_REFUND_POLICY_VERSION:'fixture-approved-v1',USD_CDEK_LIVE_CLIENT_RETURN_POLICY_VERSION:'fixture-approved-v1',USD_CDEK_LIVE_CLIENT_RETURN_TARIFF:'139',USD_MARKET_COMMERCIAL_CDEK_TRACKING_ENABLED:'true',
+ USD_MARKET_ACCEPTED_MERCHANT_POLICY:'fixture-approved-v1',USD_MARKET_ACCEPTED_EXTERNAL_REFUND_EVIDENCE_REF:'fixture-reader-accepted',USD_MARKET_ACCEPTED_EXTERNAL_REFUND_LEDGER_REF:'fixture-ledger-accepted',USD_MARKET_EXTERNAL_REFUND_LEDGER_POLICY_VERSION:'fixture-approved-v1',USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED:'true',USD_MARKET_COMMERCIAL_REFUND_ENABLED:'true',USD_MARKET_COMMERCIAL_RECOVERY_ENABLED:'true',USD_MARKET_LIVE_PARTIAL_RETURN_POLICY_VERSION:'fixture-approved-v1',USD_CDEK_LIVE_REFUSAL_REFUND_POLICY_VERSION:'fixture-approved-v1',USD_CDEK_LIVE_CLIENT_RETURN_POLICY_VERSION:'fixture-approved-v1',USD_CDEK_LIVE_CLIENT_RETURN_TARIFF:'139',USD_MARKET_COMMERCIAL_CDEK_TRACKING_ENABLED:'true',
  USD_VENUE_LAN_MODE:'false',USD_MARKET_SANDBOX_CHECKOUT_ENABLED:'false',USD_SYNTHETIC_CANDIDATE:'false',USD_MARKET_SYNTHETIC_OFFLINE_ENABLED:'false',
  USD_MARKET_SYNTHETIC_PICKUP_PROOF_ENABLED:'false',USD_MARKET_SYNTHETIC_TRANSFER_DOCUMENTS_ENABLED:'false',USD_CDEK_ORDER_PREVIEW:'false'};
 Object.assign(process.env,env);
@@ -72,7 +72,7 @@ try{
  await db.marketProduct.update({where:{id:p.id},data:{title:'Changed documentary facts'}});await unavailable(artwork);await unavailable(bluePhoto);
  await db.marketProduct.update({where:{id:p.id},data:{title:'Fixture published item'}});
  // Stock-only prep, CMS pause, CDEK/policy admission withdrawal, historic commerce with stock off and synthetic isolation cannot leak media.
- for(const flags of [{USD_MARKET_ACCEPTED_CONTRACT:''},{USD_MARKET_STOCK_OPERATIONS_ENABLED:'false'},{USD_CDEK_LIVE_SHIPMENTS_ENABLED:'false'},{USD_SYNTHETIC_CANDIDATE:'true'}]){
+ for(const flags of [{USD_MARKET_ACCEPTED_CONTRACT:'usd-commercial-v1'},{USD_MARKET_ACCEPTED_EXTERNAL_REFUND_EVIDENCE_REF:''},{USD_MARKET_ACCEPTED_EXTERNAL_REFUND_LEDGER_REF:''},{USD_MARKET_ACCEPTED_EXTERNAL_REFUND_LEDGER_REF:env.USD_MARKET_ACCEPTED_EXTERNAL_REFUND_EVIDENCE_REF},{USD_MARKET_EXTERNAL_REFUND_LEDGER_POLICY_VERSION:'obsolete'},{USD_MARKET_STOCK_OPERATIONS_ENABLED:'false'},{USD_CDEK_LIVE_SHIPMENTS_ENABLED:'false'},{USD_SYNTHETIC_CANDIDATE:'true'}]){
   Object.assign(process.env,flags);await unavailable(artwork);await unavailable(bluePhoto);Object.assign(process.env,env);
  }
  await db.siteSettings.update({where:{id:'default'},data:{market:{...policy,storefrontPaused:true}}});await unavailable(artwork);await unavailable(bluePhoto);

@@ -5,6 +5,7 @@ import {PrismaService} from '../prisma/prisma.service';
 import {commercialCdekDraftConfigured} from './delivery/commercial-delivery-draft';
 import {commercialConfigurationReport} from './market-commercial-config';
 import {hasCommercialOperatorAcceptance} from './market-commercial-launch-authority';
+import {externalRefundLedgerState} from './market-external-refund-config';
 import {MarketCommercialCatalogService} from './market-commercial-catalog.service';
 import {warehouseAdmin} from './market-stock-access';
 
@@ -20,6 +21,7 @@ export class MarketCommercialReadinessController{
   return {merchantConfigured:report.merchantConfigured&&report.paymentSnapshotKeyConfigured&&report.deliveryVatConfigured,
    deliveryConfigured:report.deliveryConfigured&&report.deliveryEnabled&&commercialCdekDraftConfigured(process.env)&&process.env.USD_MARKET_COMMERCIAL_CDEK_TRACKING_ENABLED==='true',
    fulfillmentConfigured:process.env.USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED==='true'&&process.env.USD_MARKET_COMMERCIAL_REFUND_ENABLED==='true'&&process.env.USD_MARKET_COMMERCIAL_RECOVERY_ENABLED==='true',
+   externalRefundLedgerState:externalRefundLedgerState(process.env),
    acceptedContract:hasCommercialOperatorAcceptance(process.env),storefrontOpen:(await this.catalog.status()).storefrontOpen,externalVerified:false as const};
  }
 }

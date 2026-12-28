@@ -5,11 +5,12 @@ import {commercialCdekContract,commercialCdekReturnTariff} from './delivery/comm
 import {marketPilotEnabled} from './market-reservation.service';
 import {readMarketStorefront,type MarketStorefront} from './market-storefront-policy';
 import {commercialAdmissionAllowed,commercialConfigurationReport,readLiveMerchantConfig,readLiveDeliveryVatCode} from './market-commercial-config';
+import {externalFullRefundLedgerConfigured} from './market-external-refund-config';
 import type {CommercialLaunchAuthority} from './market-commercial-checkout.service';
 
 // A protocol-version pin, separate from the signed exact SHA release gate. Change when
 // payment/fiscal/delivery/marking acceptance semantics change, not on unrelated UI releases.
-export const commercialAcceptanceContract='usd-commercial-v1';
+export const commercialAcceptanceContract='usd-commercial-v2';
 type Env=Readonly<Record<string,string|undefined>>;
 const paused=()=>new ServiceUnavailableException('Коммерческий магазин пока закрыт.');
 /** The operator-provisioned acceptance values can be installed only after real merchant,
@@ -20,6 +21,7 @@ export function hasCommercialOperatorAcceptance(env:Env){
  return !!config&&report.admissionFlags&&report.merchantConfigured&&report.paymentSnapshotKeyConfigured&&report.deliveryConfigured&&report.deliveryEnabled&&readLiveDeliveryVatCode(env)!==null&&commercialCdekDraftConfigured(env)&&!!carrier&&env.USD_MARKET_ACCEPTED_CDEK_CONTRACT===carrier.revision&&
   env.USD_MARKET_LIVE_PARTIAL_RETURN_POLICY_VERSION===config.policyVersion&&env.USD_CDEK_LIVE_REFUSAL_REFUND_POLICY_VERSION===config.policyVersion&&env.USD_CDEK_LIVE_CLIENT_RETURN_POLICY_VERSION===config.policyVersion&&commercialCdekReturnTariff(env)!==null&&env.USD_MARKET_COMMERCIAL_CDEK_TRACKING_ENABLED==='true'&&
   env.USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED==='true'&&env.USD_MARKET_COMMERCIAL_REFUND_ENABLED==='true'&&env.USD_MARKET_COMMERCIAL_RECOVERY_ENABLED==='true'&&
+  externalFullRefundLedgerConfigured(env)&&
   env.USD_MARKET_ACCEPTED_CONTRACT===commercialAcceptanceContract&&env.USD_MARKET_ACCEPTED_MERCHANT_POLICY===config.policyVersion;
 }
 // A menu hint only; never authorizes checkout. The exact same predicate is rechecked

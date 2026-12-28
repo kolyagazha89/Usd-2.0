@@ -17,7 +17,7 @@ const env={...deliveryEnv(),USD_CDEK_LIVE_SHIPMENTS_ENABLED:'true',USD_YK_LIVE_E
  USD_YK_LIVE_SHOP_ID:'123456',USD_YK_LIVE_SECRET:'live_fixtureOnlySecret123',USD_YK_LIVE_FISCAL_PROVIDER:'yoo_receipt',
  USD_YK_LIVE_TAX_SYSTEM_CODE:'1',USD_YK_LIVE_POLICY_VERSION:'fixture-approved-v1',USD_YK_LIVE_DELIVERY_VAT_CODE:'2',
  USD_MARKET_PAYMENT_SNAPSHOT_KEY:Buffer.alloc(32,7).toString('base64url'),USD_MARKET_ACCEPTED_CONTRACT:commercialAcceptanceContract,
- USD_MARKET_ACCEPTED_MERCHANT_POLICY:'fixture-approved-v1',USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED:'true',USD_MARKET_COMMERCIAL_REFUND_ENABLED:'true',USD_MARKET_COMMERCIAL_RECOVERY_ENABLED:'true',USD_MARKET_LIVE_PARTIAL_RETURN_POLICY_VERSION:'fixture-approved-v1',USD_CDEK_LIVE_REFUSAL_REFUND_POLICY_VERSION:'fixture-approved-v1',USD_CDEK_LIVE_CLIENT_RETURN_POLICY_VERSION:'fixture-approved-v1',USD_CDEK_LIVE_CLIENT_RETURN_TARIFF:'139',USD_MARKET_COMMERCIAL_CDEK_TRACKING_ENABLED:'true',USD_VENUE_LAN_MODE:'false',USD_MARKET_SANDBOX_CHECKOUT_ENABLED:'false',USD_SYNTHETIC_CANDIDATE:'false'};
+ USD_MARKET_ACCEPTED_MERCHANT_POLICY:'fixture-approved-v1',USD_MARKET_ACCEPTED_EXTERNAL_REFUND_EVIDENCE_REF:'fixture-reader-accepted',USD_MARKET_ACCEPTED_EXTERNAL_REFUND_LEDGER_REF:'fixture-ledger-accepted',USD_MARKET_EXTERNAL_REFUND_LEDGER_POLICY_VERSION:'fixture-approved-v1',USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED:'true',USD_MARKET_COMMERCIAL_REFUND_ENABLED:'true',USD_MARKET_COMMERCIAL_RECOVERY_ENABLED:'true',USD_MARKET_LIVE_PARTIAL_RETURN_POLICY_VERSION:'fixture-approved-v1',USD_CDEK_LIVE_REFUSAL_REFUND_POLICY_VERSION:'fixture-approved-v1',USD_CDEK_LIVE_CLIENT_RETURN_POLICY_VERSION:'fixture-approved-v1',USD_CDEK_LIVE_CLIENT_RETURN_TARIFF:'139',USD_MARKET_COMMERCIAL_CDEK_TRACKING_ENABLED:'true',USD_VENUE_LAN_MODE:'false',USD_MARKET_SANDBOX_CHECKOUT_ENABLED:'false',USD_SYNTHETIC_CANDIDATE:'false'};
 Object.assign(process.env,env);
 const require=createRequire(new URL('../backend/package.json',import.meta.url));
 const {PrismaPg}=require('@prisma/adapter-pg');const db=new PrismaClient({adapter:new PrismaPg({connectionString:url.href})});
@@ -128,11 +128,20 @@ try{
  assert.equal((await service.receivingOptions(buyer,basket)).localOptions.some(option=>option.method==='EVENT'),false);
  assert.deepEqual(await counters(),start);
  console.log('PASS whole-basket stock/price/size, exact event, measured CDEK package with server origin/tariffs/key, no private address or inventory/movement/hold mutation.');
- const unacceptedEnv={...env,USD_MARKET_ACCEPTED_CONTRACT:'no'};
- const unaccepted=new MarketCommercialCatalogService(db,new MarketCommercialLaunchAuthority(db,unacceptedEnv),unacceptedEnv);
- assert.equal((await unaccepted.status()).enabled,false);assert.equal((await unaccepted.catalog()).enabled,false);
- assert.deepEqual(await unaccepted.points(),[]);await assert.rejects(unaccepted.product(accent.product.id),status(404));
- await assert.rejects(unaccepted.receivingOptions(buyer,basket),status(503));
+ for(const flags of [
+  {USD_MARKET_ACCEPTED_CONTRACT:'usd-commercial-v1'},
+  {USD_MARKET_ACCEPTED_EXTERNAL_REFUND_EVIDENCE_REF:undefined},
+  {USD_MARKET_ACCEPTED_EXTERNAL_REFUND_LEDGER_REF:undefined},
+  {USD_MARKET_ACCEPTED_EXTERNAL_REFUND_LEDGER_REF:env.USD_MARKET_ACCEPTED_EXTERNAL_REFUND_EVIDENCE_REF},
+  {USD_MARKET_EXTERNAL_REFUND_LEDGER_POLICY_VERSION:'obsolete'},
+ ]){
+  const unacceptedEnv={...env,...flags};
+  const unaccepted=new MarketCommercialCatalogService(db,new MarketCommercialLaunchAuthority(db,unacceptedEnv),unacceptedEnv);
+  assert.equal((await unaccepted.status()).enabled,false);assert.equal((await unaccepted.catalog()).enabled,false);
+  assert.deepEqual(await unaccepted.points(),[]);await assert.rejects(unaccepted.product(accent.product.id),status(404));
+  await assert.rejects(unaccepted.receivingOptions(buyer,basket),status(503));
+ }
+ assert.deepEqual(await counters(),start,'setup rejection must not change existing inventory, orders or movements');
  await db.siteSettings.update({where:{id:'default'},data:{market:{...basePolicy,storefrontPaused:true}}});
  assert.equal((await service.status()).enabled,false);
  assert.deepEqual(await service.points(),[]);assert.equal((await service.catalog()).enabled,false);

@@ -7,8 +7,8 @@ import {PrismaService} from '../prisma/prisma.service';
 import {marketConnectionUsesUtc} from './market-connection-clock';
 import {assertCommercialSnapshotOrder,openCommercialPayment} from './market-commercial-payment-snapshot';
 import {assertCommercialMarkingEligibility,assertOrdinaryStockHasNoMarkedUnits,markingSkuSelect,currentMarkingDecision} from './market-marking-policy';
-import {realStockEnabled} from './market-stock-access';
-import {commercialHistoryAllowed,readLiveMerchantConfig} from './market-commercial-config';
+import {externalRefundHistoryAllowed as historyBoundary,readExternalRefundEvidenceConfig as configuredEvidence,readExternalRefundLedgerConfig as configuredLedger} from './market-external-refund-config';
+export {externalFullRefundEvidenceConfigured,externalFullRefundLedgerConfigured} from './market-external-refund-config';
 import {sameLiveMerchantPolicyForEvidence} from './provider-live/yookassa-live';
 import {YooKassaExternalFullRefundReader,type ExternalPinnedReceipt,type ExternalRefundScope,type ExternalRefundObservation} from './provider-live/yookassa-external-full-refund';
 
@@ -23,7 +23,6 @@ const hidden=()=>new NotFoundException('Возврат не найден.');
 const review=()=>new ConflictException('Нужна точная сверка выдачи, оплаты и фактического приёма в карантин.');
 const unavailable=()=>new ServiceUnavailableException('Независимая сверка возврата пока не подключена.');
 type Env=Readonly<Record<string,string|undefined>>;
-function historyBoundary(env:Env=process.env){return commercialHistoryAllowed(env)&&realStockEnabled(env)&&env.USD_MARKET_COMMERCIAL_REFUND_ENABLED==='true';}
 export function externalAdjudicationRequestKey(value:unknown){
  if(typeof value!=='string'||!uuid4.test(value))throw new BadRequestException('Некорректный номер операции.');return value.toLowerCase();
 }
@@ -31,20 +30,6 @@ export function parseExternalAdjudication(input:unknown){
  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==1||!Object.hasOwn(input,'requestKey'))throw new BadRequestException('Некорректные данные операции.');
  return {requestKey:externalAdjudicationRequestKey((input as {requestKey:unknown}).requestKey)};
 }
-function configuredEvidence(env:Env){
- const reference=env.USD_MARKET_ACCEPTED_EXTERNAL_REFUND_EVIDENCE_REF,merchant=readLiveMerchantConfig(env);
- if(!historyBoundary(env)||!isRef(reference)||!merchant)return null;
- return {reference,merchant};
-}
-// Redacted no-I/O eligibility prerequisite. It does NOT prove that external cash/fiscal evidence exists.
-export function externalFullRefundEvidenceConfigured(env:Env=process.env){return configuredEvidence(env)!==null;}
-function configuredLedger(env:Env=process.env){
- const approved=configuredEvidence(env),ledgerRef=env.USD_MARKET_ACCEPTED_EXTERNAL_REFUND_LEDGER_REF;
- if(!approved||!isRef(ledgerRef)||ledgerRef===approved.reference||env.USD_MARKET_EXTERNAL_REFUND_LEDGER_POLICY_VERSION!==approved.merchant.policyVersion)return null;
- return {...approved,ledgerRef};
-}
-// Separate documented action authority. The read-only evidence flag never authorizes ledger writes.
-export function externalFullRefundLedgerConfigured(env:Env=process.env){return configuredLedger(env)!==null;}
 const serverEvidenceReader=()=>{
  const enabled=configuredEvidence(process.env);
  return enabled?new YooKassaExternalFullRefundReader({...enabled,protocol:'USD_EXTERNAL_POST_ISSUE_RETURN_EVIDENCE_V1',tender:'cashless'}):undefined;
