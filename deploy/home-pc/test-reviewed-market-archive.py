@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Archive-only scope contracts, no Docker or production data."""
 import hashlib
+import subprocess
+import json
 import io
 import runpy
 import tempfile
@@ -114,6 +116,18 @@ class Scope(unittest.TestCase):
                 rehearsal(io.BytesIO(self.data),io.BytesIO(self.manifest),p,self.plan,profile)
         self.assertFalse(any('/app/node_modules/.bin/prisma' in e for e in events))
         self.assertTrue(any(e[:2]==('volume','rm') for e in events))
+    def test_smoke_exit_codes_identify_only_fixed_failure_not_response_body(self):
+        # The real inline Node probe runs with mocked fetch; no Docker or data.
+        setup="const routes=JSON.parse(process.argv[1]);const wrong=process.argv[3];global.fetch=async(url)=>{const path=new URL(url).pathname;if(wrong==='fetch:'+path)throw Error('private response body');return {status:wrong===path?500:(routes[path]??200),json:async()=>path==='/market/status'?{enabled:false,sandbox:false,storefrontOpen:wrong==='market'}:{revision:wrong==='release'?'wrong':process.argv[2]},body:{cancel:async()=>{}}}};"
+        for wrong,code in (('',0),('/studios/public',41),('fetch:/market/orders/me',36),('market',60),('release',62)):
+            result=subprocess.run(['node','-e',setup+a['SMOKE_JS'],json.dumps(a['SMOKE']),'a'*40,wrong],capture_output=True,timeout=10)
+            self.assertEqual(result.returncode,code,(wrong,result.stderr));self.assertEqual(result.stdout+result.stderr,b'')
+    def test_readiness_diagnostic_uses_only_fixed_exit_codes(self):
+        wait=a['wait_ready']
+        for code,expected in ((46,'MARKET_ORDERS_AUTH_HTTP_MISMATCH'),(99,'CONTAINER_EXEC_FAILED')):
+            with patch.dict(wait.__globals__,{'cmd':lambda *args,**kw:(_ for _ in ()).throw(subprocess.CalledProcessError(code,['private']))}),patch.object(wait.__globals__['time'],'monotonic',side_effect=(0,0,121)),patch.object(wait.__globals__['time'],'sleep'):
+                with self.assertRaisesRegex(a['Block'],'LAB_SERVICE_NOT_READY_'+expected):
+                    wait('fixture',[],diagnostics=a['SMOKE_EXIT_CODES'])
     def test_root_boundary_refuses_local_execution(self):
         with self.assertRaisesRegex(a['Block'],'ROOT_REVIEWED_INSTALL_REQUIRED'):a['main'](['probe'])
 

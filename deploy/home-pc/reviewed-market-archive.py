@@ -15,6 +15,7 @@ import shutil
 import runpy
 
 INSTALL=Path('/usr/local/libexec/usd-reviewed-market-lab')
+DIAGNOSTIC_INSTALL=INSTALL/'diagnostic-rehearse.py'
 LAB_ROOT=Path('/var/lib/usd841-lab')
 ROOT=LAB_ROOT/'reviewed-market'
 DOCKER=('/usr/bin/docker','--host','unix:///run/lab.sock')
@@ -33,7 +34,14 @@ IMAGE=re.compile(r'sha256:[0-9a-f]{64}')
 ENV={'PATH':'/usr/bin:/bin','HOME':'/root','LANG':'C','LC_ALL':'C','OPENSSL_CONF':'/dev/null'}
 SMOKE={'/':200,'/studios/public':200,'/studios/public/cities':200,
        '/studio-social/feed':200,'/studio-social/feed/me':401,'/market/status':200,'/market/orders/me':401,'/admin/system-health':401}
-SMOKE_JS="""(async()=>{const routes=JSON.parse(process.argv[1]);const expected=process.argv[2];for(const [path,status] of Object.entries(routes)){const r=await fetch('http://127.0.0.1:3000'+path,{signal:AbortSignal.timeout(5000),redirect:'manual'});if(r.status!==status)process.exit(1);if(path==='/market/status'){const x=await r.json();if(x.enabled!==false||x.sandbox!==false||x.storefrontOpen!==false||x.commercial===true||x.stockOperations===true||x.offline===true)process.exit(1)}else await r.body?.cancel()}const r=await fetch('http://127.0.0.1:3000/release',{signal:AbortSignal.timeout(5000),redirect:'manual'});if(r.status!==200||(await r.json()).revision!==expected)process.exit(1)})().catch(()=>process.exit(1))"""
+SMOKE_JS="""(async()=>{const routes=JSON.parse(process.argv[1]);const expected=process.argv[2];let i=0;for(const [path,status] of Object.entries(routes)){let r;try{r=await fetch('http://127.0.0.1:3000'+path,{signal:AbortSignal.timeout(5000),redirect:'manual'})}catch{process.exit(30+i)}if(r.status!==status)process.exit(40+i);if(path==='/market/status'){let x;try{x=await r.json()}catch{process.exit(60)}if(x.enabled!==false||x.sandbox!==false||x.storefrontOpen!==false||x.commercial===true||x.stockOperations===true||x.offline===true)process.exit(60)}else await r.body?.cancel();i++}let r;try{r=await fetch('http://127.0.0.1:3000/release',{signal:AbortSignal.timeout(5000),redirect:'manual'})}catch{process.exit(61)}if(r.status!==200||(await r.json()).revision!==expected)process.exit(62)})().catch(()=>process.exit(63))"""
+# The synthetic app probe never returns response bodies, routes with parameters,
+# user records, env or logs. Fixed exit codes identify just failing probe stage.
+SMOKE_ROUTE_CODES=('ROOT','STUDIOS','STUDIO_CITIES','STUDIO_FEED','STUDIO_FEED_AUTH','MARKET_STATUS','MARKET_ORDERS_AUTH','ADMIN_HEALTH_AUTH')
+SMOKE_EXIT_CODES={**{30+i:name+'_FETCH_FAILED' for i,name in enumerate(SMOKE_ROUTE_CODES)},
+                  **{40+i:name+'_HTTP_MISMATCH' for i,name in enumerate(SMOKE_ROUTE_CODES)},
+                  60:'MARKET_DORMANCY_FAILED',61:'RELEASE_FETCH_FAILED',62:'RELEASE_REVISION_MISMATCH',63:'PROBE_FAILED'}
+
 
 class Block(RuntimeError): pass
 def require(x,reason):
@@ -203,14 +211,16 @@ def readiness(root,archive):
     available=next(int(line.split()[1])*1024 for line in Path('/proc/meminfo').read_text().splitlines() if line.startswith('MemAvailable:'))
     require(available>=1536*1024**2 and shutil.disk_usage(root).free>6*kb+2*1024**3,'LAB_CAPACITY_INSUFFICIENT')
 
-def wait_ready(container,probe,seconds=120):
-    deadline=time.monotonic()+seconds
+def wait_ready(container,probe,seconds=120,diagnostics=None):
+    deadline=time.monotonic()+seconds;last=None
     while time.monotonic()<deadline:
         try:
             cmd('exec',container,*probe,timeout=10)
             return
-        except (subprocess.CalledProcessError,subprocess.TimeoutExpired):time.sleep(2)
-    raise Block('LAB_SERVICE_NOT_READY')
+        except subprocess.CalledProcessError as exc:
+            last=(diagnostics or {}).get(exc.returncode,'CONTAINER_EXEC_FAILED');time.sleep(2)
+        except subprocess.TimeoutExpired:last='PROBE_TIMEOUT';time.sleep(2)
+    raise Block('LAB_SERVICE_NOT_READY'+('_'+last if diagnostics is not None and last else ''))
 
 def smoke_api(image,network,dburl,name,revision):
     # No production env file, no public ports/host mounts, no credentials,
@@ -238,7 +248,7 @@ def smoke_api(image,network,dburl,name,revision):
     try:
         cmd('run','-d','--pull','never','--name',name,'--network',network,'--memory=896m','--memory-swap=896m',
             '--cap-drop=ALL','--security-opt=no-new-privileges','--log-driver=none',*flags,image,'node','dist/main.js')
-        wait_ready(name,['node','-e',SMOKE_JS,json.dumps(SMOKE),revision])
+        wait_ready(name,['node','-e',SMOKE_JS,json.dumps(SMOKE),revision],diagnostics=SMOKE_EXIT_CODES)
     finally:
         # Cleanup failure blocks proof; existence checked with exact name.
         if cmd('ps','-a','--filter','name=^/'+name+'$','--format','{{.Names}}',capture=True).strip():
@@ -331,7 +341,11 @@ def rehearse(archive,media,permit,plan,profile,tar=None):
     return outcome
 
 def main(argv):
-    require(os.geteuid()==0 and sys.flags.isolated==1 and Path(__file__)==INSTALL/'reviewed-market-archive.py','ROOT_REVIEWED_INSTALL_REQUIRED')
+    diagnostic_only=Path(__file__)==DIAGNOSTIC_INSTALL
+    require(os.geteuid()==0 and sys.flags.isolated==1 and (diagnostic_only or Path(__file__)==INSTALL/'reviewed-market-archive.py'),'ROOT_REVIEWED_INSTALL_REQUIRED')
+    # Separate diagnostic executable cannot load images or amend installed
+    # controller package. It runs only the exact existing archive-only permit.
+    if diagnostic_only:require(len(argv)==2 and argv[0]=='rehearse','DIAGNOSTIC_ONLY_REHEARSAL_REQUIRED')
     require(argv==['probe'] or (len(argv)==6 and argv[0] in ('image-check','image-load') and len(set(argv[1:]))==5 and all(IMAGE.fullmatch(x) for x in argv[1:])) or (len(argv)==2 and argv[0] in ('preflight','rehearse') and re.fullmatch(r'[a-f0-9]{32}',argv[1])),'USAGE: probe | image-check|image-load FIVE_IDS | preflight|rehearse NONCE')
     require(not any(k.startswith(('DOCKER_','COMPOSE_','LD_','PYTHON','OPENSSL_')) for k in os.environ),'UNTRUSTED_CONTEXT')
     root_file(Path(__file__),1024*1024)
