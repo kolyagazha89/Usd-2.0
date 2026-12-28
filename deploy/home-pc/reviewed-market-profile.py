@@ -110,12 +110,78 @@ LOGICAL_COLUMNS_SQL="""SELECT json_agg(json_build_object('table',c.relname,'kind
  LEFT JOIN pg_namespace cn ON cn.oid=co.collnamespace
  WHERE n.nspname='public' AND c.relkind IN ('r','p') AND a.attnum>0 AND NOT a.attisdropped"""
 
+# PostgreSQL 18 pg_dump/pg_restore can reparse an implicit varchar[] -> text[]
+# coercion as per-element varchar -> text instead. Only the thirteen observed,
+# migration-pinned checks below may use this equivalence; no generic cast,
+# whitespace, expression or constraint-name normalization is allowed.
+# The same exact column metadata and constraint flags are independently checked.
+REVIEWED_VARCHAR_CHECKS={
+ ('GarageCommentReplyReport','GarageCommentReplyReport_decision_check'):('decision',16,False,('DISMISS','HIDE')),
+ ('GarageCommentReplyReport','GarageCommentReplyReport_reason_check'):('reason',16,True,('SPAM','ABUSE','OTHER')),
+ ('GarageCommentReplyReport','GarageCommentReplyReport_state_check'):('state',16,True,('OPEN','CLOSED')),
+ ('MarketTransferOperation','MarketTransferOperation_kind_check'):('kind',16,True,('DISPATCH','RECEIVE','RETURN')),
+ ('ProfileLinkRequest','ProfileLinkRequest_status_check'):('status',16,True,('PENDING','APPROVED','REJECTED','CONFLICT')),
+ ('StudioCommentReport','StudioCommentReport_decision_check'):('decision',7,False,('DISMISS','HIDE')),
+ ('StudioCommentReport','StudioCommentReport_reason_check'):('reason',5,True,('SPAM','ABUSE','OTHER')),
+ ('StudioCommentReport','StudioCommentReport_state_check'):('state',6,True,('OPEN','CLOSED')),
+ ('StudioWorkComment','StudioWorkComment_state_check'):('state',8,True,('VISIBLE','REMOVED','HIDDEN')),
+ ('TeamMembership','TeamMembership_status_check'):('status',16,True,('PENDING','APPROVED','REJECTED','LEFT')),
+ ('TeamPost','TeamPost_kind_check'):('kind',16,True,('NEWS','ACHIEVEMENT')),
+ ('TeamPost','TeamPost_status_check'):('status',16,True,('DRAFT','IN_REVIEW','PUBLISHED')),
+ ('VenueReturnReview','VenueReturnReview_status_check'):('status',16,True,('PENDING','DEFERRED','APPROVED','APPLIED')),
+}
+REVIEWED_CHECK_SQL="""SELECT coalesce(json_agg(json_build_object('table',c.relname,'name',con.conname,
+'pretty',pg_get_constraintdef(con.oid,true),'plain',pg_get_constraintdef(con.oid,false),
+'expr',pg_get_expr(con.conbin,con.conrelid,false),'type',con.contype,
+'validated',con.convalidated,'enforced',con.conenforced,'noinherit',con.connoinherit,
+'local',con.conislocal,'inherit_count',con.coninhcount,'parent',con.conparentid::text,
+'columns',(SELECT json_agg(a.attname ORDER BY k.ordinality) FROM unnest(con.conkey) WITH ORDINALITY AS k(num,ordinality)
+ JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum=k.num)) ORDER BY c.relname,con.conname),'[]')
+FROM pg_constraint con JOIN pg_class c ON c.oid=con.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+WHERE n.nspname='public' AND (c.relname,con.conname) IN ("""+','.join("('%s','%s')"%pair for pair in REVIEWED_VARCHAR_CHECKS)+")"
+
+def check_forms(column,members):
+    # Both pretty and plain forms are generated from closed, reviewed literals;
+    # every byte, literal order, cast, equality, ANY and parenthesis must match.
+    literals=', '.join("'"+m+"'::character varying" for m in members)
+    text_literals=', '.join("'"+m+"'::character varying::text" for m in members)
+    plain_text_literals=', '.join("('"+m+"'::character varying)::text" for m in members)
+    source_plain='CHECK ((('+column+')::text = ANY ((ARRAY['+literals+'])::text[])))'
+    restored_plain='CHECK ((('+column+')::text = ANY (ARRAY['+plain_text_literals+'])))'
+    return (
+        ('CHECK ('+column+'::text = ANY (ARRAY['+literals+']::text[]))',source_plain,source_plain[7:-1]),
+        ('CHECK ('+column+'::text = ANY (ARRAY['+text_literals+']))',restored_plain,restored_plain[7:-1]),
+    )
+
+def logical_constraints(columns,constraints,details):
+    current=rows_by_name(constraints);actual=rows_by_name(details);columnmap=rows_by_name(columns)
+    require(set(actual)==set(REVIEWED_VARCHAR_CHECKS) and set(REVIEWED_VARCHAR_CHECKS)<=set(current),
+            'Reviewed logical CHECK set missing or changed')
+    normalized={}
+    for pair,(column,length,notnull,members) in REVIEWED_VARCHAR_CHECKS.items():
+        row=current[pair];d=actual[pair];col=columnmap.get((pair[0],column))
+        require(col=={'table':pair[0],'kind':'r','name':column,'type':f'character varying({length})',
+                      'notnull':notnull,'generated':'','identity':'','collation':'pg_catalog.default'},
+                'Reviewed logical CHECK column metadata changed')
+        require(set(row)=={'table','name','definition','validated'} and row['validated'] is True
+                and set(d)=={'table','name','pretty','plain','expr','type','validated','enforced','noinherit','local','inherit_count','parent','columns'}
+                and d['type']=='c' and d['validated'] is True and d['enforced'] is True and d['noinherit'] is False
+                and d['local'] is True and type(d['inherit_count']) is int and d['inherit_count']==0 and d['parent']=='0'
+                and d['columns']==[column] and d['pretty']==row['definition'],
+                'Reviewed logical CHECK metadata changed')
+        require((d['pretty'],d['plain'],d['expr']) in check_forms(column,members),
+                'Unreviewed logical CHECK expression')
+        normalized[pair]={**row,'definition':{'kind':'pg18-varchar-text-membership-v1','column':column,'members':list(members)}}
+    # All other constraints, and original array order, remain byte-exact. No
+    # mutation of baseline; verify_after still compares raw in-cluster DDL.
+    return [normalized.get((r['table'],r['name']),r) for r in constraints]
+
 def logical_receipt(db,baseline):
     columns=db.json(LOGICAL_COLUMNS_SQL)
     require(isinstance(columns,list) and len(columns)==sum(len(t['columns']) for t in baseline['baseline']['tables'].values()),
             'Incomplete logical column projection')
     return canonical_hash({'columns':columns,'history':baseline['history'],
-        'hashes':baseline['baseline']['hashes'],'constraints':baseline['constraints'],'triggers':baseline['triggers']})
+        'hashes':baseline['baseline']['hashes'],'constraints':logical_constraints(columns,baseline['constraints'],db.json(REVIEWED_CHECK_SQL)),'triggers':baseline['triggers']})
 
 
 def verify_after(db,baseline,old,new):
