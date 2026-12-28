@@ -48,6 +48,7 @@ jobs:
         run: |
           python3 deploy/home-pc/test-second-disk-db-backup.py -v
           python3 deploy/home-pc/test-second-disk-media-backup.py -v
+          sudo python3 -B deploy/home-pc/test-local-media-retention.py -v
           python3 deploy/home-pc/test-safe-schema-migration.py -v
           python3 -I -B deploy/home-pc/test-rehearse-schema-data-check.py -v
           python3 deploy/home-pc/test-schema-mutation-intent.py -v
