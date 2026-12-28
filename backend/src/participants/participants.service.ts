@@ -19,6 +19,7 @@ import { RegistrationCountry } from '../generated/prisma/enums';
 import { isValidInternationalPhone, isValidRegistrationPlate } from './profile-validation';
 import {queryPublicDirectory,type DirectoryQuery} from './public-directory';
 import { assertVehicleCatalogSelection } from './vehicle-catalog-validation';
+import { publicOwnedStudios } from './public-studio-ownership';
 
 const publicDirectorySelect = {
         id: true,
@@ -333,6 +334,7 @@ export class ParticipantsService {
           publicationConsentVersion: true,
           publicationRestrictions: true,
           mergeAsSource: { select: { targetId: true } },
+          user: {select: {isActive:true,studioApplications:{where:{state:'ACCEPTED',partnerId:{not:null}},take:1,select:{id:true}}}},
           disqualifications: {where: {status: 'ACTIVE'}, select: {scope: true, stageId: true, seasonId: true}},
 
           cars: {
@@ -575,12 +577,15 @@ export class ParticipantsService {
 
     const { mergeAsSource: _mergedAlias, publicationConsent: _c,
       publicationConsentAt: _at, publicationConsentVersion: _v,
-      publicationRestrictions: _restrictions, disqualifications, ...publicParticipant } = participant!;
+      publicationRestrictions: _restrictions, disqualifications, user, ...publicParticipant } = participant!;
+    const ownedStudios = user?.isActive && user.studioApplications.length
+      ? await publicOwnedStudios(this.prisma, canonicalId) : [];
     const showCars = mayPublish(participant, 'car', version);
     const showCarPhotos = mayPublish(participant, 'carPhoto', version);
     const sportAwardsVisible = mayPublish(participant, 'results', version);
     return {
       ...publicParticipant,
+      ownedStudios,
       sportAwardsVisible,
       team: mayPublish(participant, 'team', version) ? participant!.team : null,
       city: mayPublish(participant, 'city', version) ? participant!.city : null,

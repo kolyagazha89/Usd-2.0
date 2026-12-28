@@ -218,7 +218,10 @@ try{
    check('external project link stays distinct and on the same destination',await domainLink.count()===1&&await domainLink.getAttribute('href')===projectUrl&&await domainLink.getAttribute('target')==='_blank');
    // The discussion mounts lazily; its explicitly settled UI is stronger than
    // a page-level networkidle event from before that SPA transition.
-   await page.getByRole('region',{name:'Обсуждение'}).getByText('Комментариев пока нет. Можно начать обсуждение.',{exact:true}).waitFor();
+   const guestDiscussion=page.getByRole('region',{name:'Обсуждение'});
+   await guestDiscussion.getByText('Комментариев пока нет.',{exact:true}).waitFor();
+   check('guest can sign in but cannot compose a comment',await guestDiscussion.getByRole('link',{name:/Войти и оценить/}).isVisible()
+     &&await guestDiscussion.getByRole('form',{name:'Новый комментарий'}).count()===0);
    check('reader does not overflow',await fit());
    await capture('reader');
    await revisit(page,base+catalogue);await countLocator(area,4).waitFor();
