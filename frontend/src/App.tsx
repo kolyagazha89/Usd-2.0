@@ -11,6 +11,7 @@ import {VENUE_ADMIN_HOME, venueEntryPath} from './admin/venue-admin-mode';
 import {clearAuthSession, login, logout, refresh, getPublicSiteAsset, type User} from './api';
 import {isVenueLan} from './venue-runtime';
 import PublicSite from './PublicSite';
+import PwaInstallHint from './pwa/PwaInstallHint';
 import {onMarketHost} from './market/MarketSportLink';
 import {isMarketPath,shopHostPath,shopLoginDestination} from './market/market-origin';
 const MarketPage=lazy(()=>import('./market/MarketPage'));
@@ -52,6 +53,7 @@ function initialInstalledPath():string {
  }
  return current;
 }
+function withInstallHint(path:string,loggedIn:boolean,content:ReactNode){return <>{content}<PwaInstallHint path={path} loggedIn={loggedIn}/></>;}
 function bootRoute(path:string,content:ReactNode){
  return <Suspense fallback={<RouteBootSkeleton path={path}/>}>{content}</Suspense>;
 }
@@ -162,14 +164,14 @@ export default function App(){
  const writerIdentity=user??retainedAccount;
  if(writerTarget&&writerIdentity)return bootRoute(path,<JournalWriterPage target={writerTarget} user={writerIdentity}
   sessionExpired={!user} close={closeJournalWriter} seed={writerSeed?.path===path&&writerSeed.account===writerIdentity.id?writerSeed.input:undefined}/>);
- if(!user){if(/^\/participant(?:\/|\?|$)/.test(path))return <RouteBootSkeleton path={path}/>;if(path.startsWith('/login')||path.startsWith('/admin'))return bootRoute('/login',<LoginScreen onLogin={async(e,p)=>{const loggedInUser=await login(e,p);setUser(loggedInUser);const next=new URLSearchParams(path.split('?')[1]??'').get('next');go(accountLanding(loggedInUser,next,path.startsWith('/admin')))}}/>);return <PublicSite path={path} go={go} user={user}/>;}
+ if(!user){if(/^\/participant(?:\/|\?|$)/.test(path))return <RouteBootSkeleton path={path}/>;if(path.startsWith('/login')||path.startsWith('/admin'))return bootRoute('/login',<LoginScreen onLogin={async(e,p)=>{const loggedInUser=await login(e,p);setUser(loggedInUser);const next=new URLSearchParams(path.split('?')[1]??'').get('next');go(accountLanding(loggedInUser,next,path.startsWith('/admin')))}}/>);return withInstallHint(path,!!user,<PublicSite path={path} go={go} user={user}/>);}
  if(/^\/participant(?:\/|\?|$)/.test(path)||(path.startsWith('/admin')&&!hasAdminPanelAccess(user))){
   const memberPath=path.startsWith('/admin')?'/participant':path;
-  return bootRoute(memberPath,<ParticipantPortal key={user.id} user={user} path={memberPath} go={go} journalNotice={writerNotice?.path===memberPath&&writerNotice.account===user.id?writerNotice.text:undefined} onUserChange={setUser} onLogout={async()=>{const signingOut=logout();setUser(null);await signingOut}}/>);
+  return withInstallHint(memberPath,true,bootRoute(memberPath,<ParticipantPortal key={user.id} user={user} path={memberPath} go={go} journalNotice={writerNotice?.path===memberPath&&writerNotice.account===user.id?writerNotice.text:undefined} onUserChange={setUser} onLogout={async()=>{const signingOut=logout();setUser(null);await signingOut}}/>));
  }
  // Public routes must remain public even when an ADMIN or custom-role session is active.
  // Otherwise "/" falls through to the admin shell and renders the generic "section is being prepared" page.
- if(!path.startsWith('/admin')){if(path==='/login')return <RouteBootSkeleton path={path}/>;return <PublicSite path={path} go={go} user={user}/>;}
+ if(!path.startsWith('/admin')){if(path==='/login')return <RouteBootSkeleton path={path}/>;return withInstallHint(path,!!user,<PublicSite path={path} go={go} user={user}/>);}
  return bootRoute(path,<StaffPortal user={user} path={path} go={go} mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} onLogout={async()=>{
   if(!allowJudgingExit()){setMobileOpen(false);return}
   await logout();setUser(null);commitRoute('/');
