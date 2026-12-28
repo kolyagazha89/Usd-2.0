@@ -17,7 +17,13 @@ const id='c702b471-3323-4635-be91-fb31a6e2aff2',outside='ee372739-1755-43e0-8d7f
 const location={...scope,stageName:'Тестовый этап',warehouseName:'Точка у сцены'};
 await mkdir(join(root,'node_modules','.cache'),{recursive:true});
 const temp=await mkdtemp(join(await realpath(join(root,'node_modules','.cache')),'usd-event-pickup-'));
-let browser,server;
+const evidence=process.env.USD_QA_ARTIFACT_DIR?resolve(process.env.USD_QA_ARTIFACT_DIR):null;
+const events=[];
+const remember=(event,details)=>{
+ events.push({time:new Date().toISOString(),event,details});
+ if(events.length>200)events.shift();
+};
+let browser,server,currentWidth,closingBrowser=false;
 try{
  await writeFile(join(temp,'index.html'),'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><div id=root></div><script type=module src="./fixture.tsx"></script>');
  await writeFile(join(temp,'fixture.tsx'),`
@@ -44,7 +50,9 @@ try{
   build:{rollupOptions:{input:join(temp,'index.html')}}});
  const dist=join(temp,'dist');
  server=createServer(async(req,res)=>{
-  const path=resolve(dist,'.'+new URL(req.url,'http://127.0.0.1').pathname);
+  const url=new URL(req.url,'http://127.0.0.1');
+  const path=resolve(dist,'.'+url.pathname);
+  res.on('finish',()=>remember('loopback response',{method:req.method,path:url.pathname,status:res.statusCode}));
   if(!path.startsWith(dist+sep)&&path!==dist){res.writeHead(404).end();return}
   try{
    const file=path===dist?join(dist,'index.html'):path;
@@ -53,9 +61,15 @@ try{
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const origin='http://127.0.0.1:'+server.address().port,engine=process.env.USD_QA_BROWSER??'chromium';
+ if(evidence)await mkdir(evidence,{recursive:true});
  browser=await ({chromium,webkit})[engine].launch(getBrowserLaunchOptions());
+ browser.on('disconnected',()=>{if(!closingBrowser)console.error(engine,currentWidth,'browser disconnected unexpectedly')});
  for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Number)){
+  currentWidth=width;events.length=0;
   const context=await browser.newContext({viewport:{width,height:820},serviceWorkers:'block'}),forbidden=[],errors=[];
+  let tracing=false;
+  try{
+  if(evidence){await context.tracing.start({screenshots:true,snapshots:true,sources:false});tracing=true;}
   let active='',eligible=true,replacements=0,issued=0,readback=0,preview=0,mode='success',ready=false,scopeAllowed=true;
   let expires=Date.now()+60_000,last={},throttle='',throttleSeen=0,releaseThrottle;
   const gate=()=>({started:Promise.withResolvers(),reply:Promise.withResolvers()});
@@ -151,7 +165,10 @@ try{
    Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text}},configurable:true});
   });
   const spectator=await context.newPage(),athlete=spectator,desk=spectator;
-  desk.on('pageerror',error=>errors.push(String(error)));
+  desk.on('pageerror',error=>{errors.push(String(error));remember('page error',String(error))});
+  desk.on('crash',()=>remember('page crashed',{}));
+  desk.on('framenavigated',frame=>{if(frame===desk.mainFrame())remember('navigation',frame.url())});
+  desk.on('requestfailed',request=>remember('request failed',{method:request.method(),path:new URL(request.url()).pathname,error:request.failure()?.errorText}));
   await spectator.goto(origin);
   const old=await spectator.getByRole('img',{name:'USD ID для получения заказа'}).evaluate(el=>new XMLSerializer().serializeToString(el));
   assert.equal(await spectator.getByRole('img',{name:'Постоянный USD ID'}).count(),0);
@@ -325,12 +342,23 @@ try{
   await liveAthlete.waitFor();assert.equal(await athlete.locator('svg[role=img]').count(),1);
   assert.equal(await readCode(liveAthlete),origin+'/usd-id/'+'f'.repeat(48)+'#market-pickup='+d);
   const sportsBeforeLan=sportsReads,mintsBeforeLan=replacements;
+  remember('checkpoint','athlete to LAN navigation');
   await athlete.goto(origin+'/?athlete&lan');
   await athlete.getByText('На площадке покажите сохранённый USD ID или откройте офлайн-пропуск регистрации.').waitFor();
   assert.equal(await athlete.locator('svg[role=img]').count(),0);
   assert.deepEqual([sportsReads,replacements],[sportsBeforeLan,mintsBeforeLan],'LAN never calls either online identity or handoff mint');
   assert.deepEqual(forbidden,[]);assert.deepEqual(errors,[]);
   console.log(engine,width,'spectator and athlete USD ID; failed/late sports ID stays hidden, fresh sports QR survives delayed pickup/old identity response; public static/old/expired QR rejected; camera denial; late desk reads discarded across background/identity changes; confirmed stock write reconciled once; scoped explicit partial issue, no PIN, lost write readback, preserved on same-proof 429, cleared on scope/route/logout OK');
-  await context.close();
+  if(tracing){await context.tracing.stop();tracing=false;}
+  }catch(error){
+   console.error(engine,width,'pickup QA failed',error);
+   console.error(JSON.stringify(events,null,2));
+   if(evidence){
+    const prefix=join(evidence,`${engine}-${width}`);
+    await writeFile(`${prefix}-events.json`,JSON.stringify(events,null,2)).catch(e=>console.error('Could not save event log',e));
+    if(tracing)await context.tracing.stop({path:`${prefix}-trace.zip`}).catch(e=>console.error('Could not save browser trace (browser may have crashed)',e));
+   }
+   throw error;
+  }finally{await context.close();}
  }
-}finally{await browser?.close();if(server)await new Promise(r=>server.close(r));await rm(temp,{recursive:true,force:true})}
+}finally{closingBrowser=true;await browser?.close();if(server)await new Promise(r=>server.close(r));await rm(temp,{recursive:true,force:true})}

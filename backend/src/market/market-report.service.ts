@@ -55,9 +55,11 @@ const operationLabels={
  LOT_RECEIVE:'Приход партии',CYCLE_COUNT:'Сверка инвентаризации',COURIER_SEND:'Передача в доставку',
  OFFLINE_ISSUE:'Выдача с автономного терминала',
 } satisfies Record<MarketMovementKind,string>;
+const writeoffKind={id:'WRITE_OFF',label:'Списание со склада'} as const;
 const movementSelect={
  id:true,kind:true,createdAt:true,reason:true,onHandDelta:true,reservedDelta:true,quarantineDelta:true,
  onHandAfter:true,reservedAfter:true,actor:{select:{name:true}},transferOperationLine:{select:{operationId:true,documentId:true}},
+ writeoffLine:{select:{documentId:true,title:true,variant:true,skuCode:true,document:{select:{actorLabel:true,warehouseName:true}}}},
  inventory:{select:{warehouse:{select:{name:true}},sku:{select:{code:true,variant:true,product:{select:{title:true}}}}}},
 } satisfies Prisma.MarketStockMovementSelect;
 type Movement=Prisma.MarketStockMovementGetPayload<{select:typeof movementSelect}>;
@@ -67,17 +69,22 @@ function journalFilter(input:MovementFilter){
  const range=settlementRange(input.from,input.to),warehouse=input.warehouse?marketKey(input.warehouse):null;
  if(input.sku!==undefined&&(typeof input.sku!=='string'||!/^[A-Z0-9][A-Z0-9_-]{0,63}$/.test(input.sku)))
   throw new BadRequestException('Укажите точный артикул варианта.');
- if(input.kind!==undefined&&(typeof input.kind!=='string'||!Object.hasOwn(operationLabels,input.kind)))
+ if(input.kind!==undefined&&(typeof input.kind!=='string'||input.kind!==writeoffKind.id&&!Object.hasOwn(operationLabels,input.kind)))
   throw new BadRequestException('Выберите тип движения.');
  const where:Prisma.MarketStockMovementWhereInput={
   createdAt:{gte:range.start,lt:range.stop},
   ...(warehouse||input.sku?{inventory:{...(warehouse?{warehouseId:warehouse}:{}),...(input.sku?{sku:{code:input.sku}}:{})}}:{}),
-  ...(input.kind?{kind:input.kind as MarketMovementKind}:{}),
+  ...(input.kind===writeoffKind.id?{writeoffLine:{isNot:null}}:
+   input.kind==='ADJUSTMENT'?{kind:input.kind,writeoffLine:{is:null}}:
+    input.kind?{kind:input.kind as MarketMovementKind}:{}),
  };
  return {where,from:range.from,to:range.to};
 }
 const latest:Prisma.MarketStockMovementOrderByWithRelationInput[]=[{createdAt:'desc'},{id:'desc'}];
-function publicMovement({inventory,actor,kind,transferOperationLine,...row}:Movement){
+function publicMovement({inventory,actor,kind,transferOperationLine,writeoffLine,...row}:Movement){
+ if(writeoffLine)return {...row,kind:writeoffKind.id,label:writeoffKind.label,warehouse:writeoffLine.document.warehouseName,
+  title:writeoffLine.title,variant:writeoffLine.variant,code:writeoffLine.skuCode,operator:writeoffLine.document.actorLabel,
+  writeoffDocumentId:writeoffLine.documentId};
  return {...row,kind,label:operationLabels[kind],warehouse:inventory.warehouse.name,code:inventory.sku.code,
   variant:inventory.sku.variant,title:inventory.sku.product.title,
   ...(transferOperationLine?{transferDocumentId:transferOperationLine.documentId,transferOperationId:transferOperationLine.operationId}:{}),
@@ -112,7 +119,7 @@ export class MarketReportService{
   warehouseAdmin(actor,mode);const {where,from,to}=journalFilter(input),page=marketPage(input.page);
   const items=await this.db.marketStockMovement.findMany({where,select:movementSelect,orderBy:latest,take:pageSize+1,skip:page*pageSize});
   return {from,to,items:items.slice(0,pageSize).map(publicMovement),hasMore:items.length>pageSize&&page<99,
-   kinds:Object.entries(operationLabels).map(([id,label])=>({id,label})),timeZone:'Europe/Moscow',simulation:mode==='sandbox'};
+   kinds:[...Object.entries(operationLabels).map(([id,label])=>({id,label})),...(mode==='stock'?[writeoffKind]:[])],timeZone:'Europe/Moscow',simulation:mode==='sandbox'};
  }
  async journalExport(actor:Actor,input:MovementFilter,mode:WarehouseMode='sandbox'){
   warehouseAdmin(actor,mode);const {where,from,to}=journalFilter(input);

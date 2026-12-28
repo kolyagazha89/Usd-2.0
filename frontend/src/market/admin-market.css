@@ -29,9 +29,58 @@
  .usd-market-label-paper{display:flex;flex-wrap:wrap;align-content:flex-start;align-items:flex-start;gap:2mm;background:#fff;color:#000}
  .usd-market-label-card{break-inside:avoid;width:58mm;min-height:44mm;print-color-adjust:exact}
 }
-.usd-market-areas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr));gap:8px;min-width:0}
-.usd-market-areas button{min-width:0;white-space:normal;overflow-wrap:anywhere}
-.usd-market-area-tabs{padding:9px;border:1px solid #dfe5ec;border-radius:10px;min-width:0}
+.usd-market-admin .usd-market-basic-editor[hidden]{display:none}
+.usd-market-workspace-bar,.usd-market-catalog-heading,.usd-market-product-head,.usd-market-product-context,.usd-market-draft-status{
+ display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.45rem 1rem;min-width:0;
+}
+.usd-market-mode{display:flex;flex-wrap:wrap;gap:.3rem .6rem;align-items:baseline;color:#4b5c6e;font-size:.88rem}
+.usd-market-mode strong{color:#192637}
+.usd-market-admin :is(.usd-market-areas,.usd-market-area-tabs){display:flex;flex-wrap:wrap;gap:.1rem .45rem;min-width:0}
+.usd-market-areas{border-bottom:1px solid #dfe5ec}
+.usd-market-admin :is(.usd-market-text-action,.usd-market-areas button,.usd-market-area-tabs button,.usd-market-sku-more summary){
+ display:inline-flex;align-items:center;justify-content:flex-start;gap:.35rem;min-height:44px;min-width:0;max-width:100%;
+ padding:.45rem .65rem;border:1px solid transparent;border-radius:8px;
+ background:transparent;color:#405267;font:inherit;font-weight:650;line-height:1.28;text-align:start;
+ white-space:normal;overflow-wrap:anywhere;box-shadow:none;cursor:pointer;
+}
+.usd-market-admin :is(.usd-market-text-action,.usd-market-areas button,.usd-market-area-tabs button,.usd-market-sku-more summary):hover:not(:disabled){
+ background:#edf1f5;color:#182638;
+}
+.usd-market-admin :is(.usd-market-text-action,.usd-market-areas button,.usd-market-area-tabs button,.usd-market-sku-more summary):focus-visible{
+ outline:2px solid #a51737;outline-offset:1px;
+}
+.usd-market-admin .usd-market-areas button{border-radius:8px 8px 0 0}
+.usd-market-admin .usd-market-areas button[aria-pressed=true]{color:#172438;border-bottom:2px solid #ac1939}
+.usd-market-admin .usd-market-area-tabs button[aria-pressed=true],
+.usd-market-admin .usd-market-text-action:is([aria-expanded=true],[aria-pressed=true]){
+ background:#e9eef3;color:#172438;border-color:#dbe3eb;
+}
+.usd-market-admin :is(.usd-market-text-action,.usd-market-areas button,.usd-market-area-tabs button):disabled{opacity:.55;cursor:not-allowed}
+.usd-market-text-action svg,.usd-market-sku-more summary svg{flex:none}
+.usd-market-draft-status{padding:0 .7rem;border-inline-start:2px solid #af6812;background:#fff7e8;border-radius:4px}
+.usd-market-product-context{justify-content:flex-start}
+.usd-market-catalog-list{display:grid;min-width:0}
+.usd-market-catalog-list article{
+ display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:.3rem .65rem;align-items:center;
+ padding:.8rem 0;border-top:1px solid #e0e6ed;min-width:0;
+}
+.usd-market-catalog-list article>div,.usd-market-product-head>div{min-width:0}
+.usd-market-catalog-list article h3{margin:0 0 .2rem;font-size:1rem}
+.usd-market-catalog-list article small,.usd-market-product-head small,.usd-market-admin .usd-market-variant-empty{color:#4b5c6e}
+.usd-market-admin .usd-market-product-detail>article{border:0;border-radius:0;padding:0;gap:.8rem}
+.usd-market-product-head{padding-bottom:.5rem}
+.usd-market-product-tools,.usd-market-variant-tools,.usd-market-product-variants-heading{
+ display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .55rem;min-width:0;
+}
+.usd-market-product-tools{border-top:1px solid #e0e6ed;border-bottom:1px solid #e0e6ed}
+.usd-market-product-variants-heading{justify-content:space-between;gap:.35rem .7rem;margin-top:.25rem}
+.usd-market-variant-tools .primary-button{white-space:normal}
+@media(max-width:430px){
+ .usd-market-admin :is(.usd-market-text-action,.usd-market-areas button,.usd-market-area-tabs button,.usd-market-sku-more summary){padding-inline:.43rem}
+ .usd-market-catalog-list article{grid-template-columns:minmax(0,1fr) max-content}
+ .usd-market-catalog-list article button{justify-self:end;min-width:44px}
+ .usd-market-catalog-action-object{display:none}
+}
 .usd-market-order-board-info{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:10px;margin:0}
 .usd-market-order-board-info>div{min-width:0;padding:10px;border:1px solid #dfe5ec;border-radius:8px;overflow-wrap:anywhere}
 .usd-market-order-board-info dd{margin:4px 0;font-weight:650}
@@ -97,22 +146,24 @@
 .usd-market-file-action:focus-within{outline:2px solid #ac1434;outline-offset:3px}
 .usd-market-color-editor small{overflow-wrap:anywhere}
 .usd-market-admin-list .usd-market-sku-list{list-style:none;padding:0}
-.usd-market-sku-list div{display:grid;gap:.22rem}
+.usd-market-sku-list li>div:first-child{display:grid;gap:.22rem}
 .usd-market-sku-list small{color:#4b5c6e}
 .usd-market-admin-list .usd-market-sku-list li{
- display:grid;grid-template-columns:minmax(0,1fr) repeat(4,auto);align-items:center;
- gap:.6rem;padding:.75rem 0;border-top:1px solid #dfe5ec;font-variant-numeric:tabular-nums;
+ display:grid;grid-template-columns:minmax(0,1fr) auto minmax(12rem,max-content);align-items:start;
+ gap:.25rem .65rem;padding:.65rem 0;border-top:1px solid #dfe5ec;font-variant-numeric:tabular-nums;
 }
-.usd-market-sku-list li>span{white-space:nowrap;justify-self:end}
+.usd-market-sku-list li>span{white-space:nowrap;justify-self:end;padding-block:.3rem}
+.usd-market-sku-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:start;gap:0 .3rem;min-width:0}
+.usd-market-sku-more{min-width:0;max-width:100%}
+.usd-market-sku-more summary{list-style:none}
+.usd-market-sku-more summary::-webkit-details-marker{display:none}
+.usd-market-sku-more[open] summary svg{transform:rotate(180deg)}
+.usd-market-sku-more>div{display:grid;background:#f3f5f8;border-radius:8px;padding-inline:.15rem}
 .usd-market-admin-list .usd-market-sku-list button{margin:0;min-width:0;white-space:normal}
-@media(max-width:1050px){
- .usd-market-admin-list .usd-market-sku-list li{grid-template-columns:repeat(2,minmax(0,1fr))}
- .usd-market-sku-list li button:last-child:nth-child(5){grid-column:1/-1}
+@media(max-width:850px){
+ .usd-market-admin-list .usd-market-sku-list li{grid-template-columns:minmax(0,1fr) auto}
+ .usd-market-sku-actions{grid-column:1/-1;justify-content:flex-start}
 }
-@media(max-width:359px){
- .usd-market-sku-list li button{grid-column:1/-1}
-}
-
 /* A receipt is one document, not a series of independent stock forms. */
 .usd-market-receipt{display:grid;min-width:0;gap:1.35rem}
 .usd-market-receipt-form{padding:clamp(.65rem,2vw,1.25rem);gap:1rem}
@@ -153,3 +204,61 @@
 .usd-market-article-override[open] summary::before{transform:rotate(135deg)}
 @media(min-width:360px) and (max-width:767px){.usd-market-run-auto>label:last-child{grid-column:1/-1}}
 @media(min-width:768px){.usd-market-run-fields.usd-market-run-auto{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+.usd-provider-setup{max-width:48rem;margin-block:1.5rem;overflow-wrap:anywhere}
+.usd-provider-setup>section{margin-block:1.25rem}
+.usd-provider-setup dl{margin:0}
+.usd-provider-setup dl>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:.5rem 1rem;border-bottom:1px solid currentColor;border-color:color-mix(in srgb,currentColor 16%,transparent);padding:.65rem 0}
+.usd-provider-setup dd{margin:0}.usd-provider-setup dd small{display:block;margin-top:.25rem}
+@media(max-width:520px){.usd-provider-setup dl>div{grid-template-columns:1fr;gap:.2rem}.usd-provider-setup dt{font-weight:600}}
+
+/* Financial test details: one compact hierarchy, no redundant cards or payment affordance. */
+.usd-market-post-issue{display:grid;gap:.65rem;min-width:0;max-width:42rem;padding:1rem 0;border-top:1px solid #dfe5ec;overflow-wrap:anywhere;}
+.usd-market-post-issue-head,.usd-market-post-issue-amount{display:flex;align-items:center;justify-content:space-between;gap:.4rem 1rem;flex-wrap:wrap;min-width:0}
+.usd-market-post-issue-head h4{margin:0;font-size:1.04rem;line-height:1.3}
+.usd-market-post-issue-head small,.usd-market-intent-muted{color:#4b5c6e;font-size:.86rem;line-height:1.5}
+.usd-market-post-issue-status{font-weight:650;line-height:1.45}
+.usd-market-post-issue-amount strong{font-size:1.45rem;font-weight:720;font-variant-numeric:tabular-nums;}
+.usd-market-post-issue-form,.usd-market-post-issue-actions{display:grid;gap:.5rem;min-width:0;justify-items:start}
+.usd-market-post-issue .usd-market-post-issue-confirm{display:flex;align-items:center;gap:.6rem;min-height:44px;font-weight:600;}
+.usd-market-post-issue-confirm input[type=checkbox]{flex-shrink:0;width:20px;height:20px;}
+.usd-market-post-issue :is(button,input){max-width:100%;min-width:0}
+.usd-market-post-issue button{white-space:normal;overflow-wrap:anywhere;text-align:center}
+@media (max-width:599px){.usd-market-post-issue-form button,.usd-market-post-issue-actions button{width:100%;}}
+
+.usd-market-cdek-handover{display:grid;gap:.75rem;min-width:0;border-top:1px solid #dfe5ec;padding-top:1rem;margin-top:.25rem}
+.usd-market-cdek-handover h5{font-size:.875rem;font-weight:700;margin:0;color:#152435}
+.usd-market-cdek-handover p,.usd-market-cdek-handover small{margin:0;line-height:1.5}
+.usd-market-carrier-tools .usd-market-cdek-handover .primary-button{justify-self:stretch}
+
+.usd-market-split-intents{display:grid;gap:.65rem;min-width:0;scroll-margin-block:96px;max-width:42rem;padding:1rem 0;border-top:1px solid #dfe5ec;overflow-wrap:anywhere}
+.usd-market-split-list legend{font-size:.875rem;font-weight:650;margin-bottom:.3rem;color:#4b5c6e}
+.usd-market-admin-form .usd-market-split-list{display:grid;gap:0;min-width:0}
+.usd-market-admin-form .usd-market-split-option{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:.6rem;align-items:center;min-height:54px;padding:.65rem .15rem;border-bottom:1px solid #dfe5ec;cursor:pointer}
+.usd-market-split-option input{width:18px;height:18px;margin:0}
+.usd-market-split-option small{display:block;color:#4b5c6e;font-weight:400;font-size:.81rem;line-height:1.35;margin-top:.25rem}
+.usd-market-split-option:has(input:checked){background:#f4f6f9}
+.usd-market-split-option>strong{font-variant-numeric:tabular-nums;white-space:nowrap}
+.usd-market-split-intents .usd-market-post-issue{padding-top:.75rem}
+@media (max-width:359px){.usd-market-admin-form .usd-market-split-option{grid-template-columns:20px minmax(0,1fr);}.usd-market-split-option>strong{grid-column:2}}
+.usd-market-readiness{border-top:1px solid #dfe5ec;padding-top:5px;width:100%;min-width:0}
+.usd-market-readiness summary{display:flex;justify-content:space-between;align-items:center;min-height:44px;list-style:none;color:#334155;font-weight:650;cursor:pointer}
+.usd-market-readiness summary::-webkit-details-marker{display:none}
+.usd-market-readiness[open] summary svg{transform:rotate(180deg)}
+.usd-market-readiness-body{display:grid;gap:8px;min-width:0;padding:7px 0}
+.usd-market-readiness-body dl{margin:0;display:grid;gap:6px;max-width:520px}
+.usd-market-readiness-body dl>div{display:flex;justify-content:space-between;align-items:center;gap:8px;min-width:0;border-bottom:1px solid #e5e9ef;padding:5px 0}
+.usd-market-readiness-body dt{font-weight:600;min-width:0}
+.usd-market-readiness-body dd{display:flex;align-items:center;gap:5px;margin:0;font-size:12px;color:#42566e;text-align:right}
+.usd-market-readiness-body dd svg{flex:none}
+.usd-market-readiness-body small{color:#4b5c6e;font-size:12px;line-height:1.45}
+.usd-market-readiness-body button{justify-self:start}
+
+/* Keep the exact SKU and warehouse visible while the operator verifies stock. */
+.usd-market-count-target{display:grid;gap:.22rem;min-width:0;overflow-wrap:anywhere;line-height:1.35}
+.usd-market-count-target small{color:#4b5c6e;font-size:.81rem}
+@media(max-width:520px){
+ .usd-market-count-form .usd-market-stock-summary{display:grid;grid-template-columns:1fr;gap:0;border-top:1px solid #dfe5ec}
+ .usd-market-count-form .usd-market-stock-summary>div{display:flex;align-items:baseline;justify-content:space-between;gap:.6rem;padding:.45rem 0;border:0;border-bottom:1px solid #dfe5ec;border-radius:0}
+ .usd-market-count-form .usd-market-stock-summary dd{margin:0;flex:none;font-variant-numeric:tabular-nums}
+}

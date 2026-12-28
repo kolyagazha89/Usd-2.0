@@ -1,0 +1,27 @@
+.usd-market-classification{grid-column:1/-1;width:100%;min-width:0;border-top:1px solid var(--border, #dfe5ec);padding:10px 0 0;margin-top:3px}
+.usd-market-classification summary{display:flex;align-items:center;gap:8px;list-style:none;cursor:pointer;font-size:13px;font-weight:600;min-height:36px;color:inherit}
+.usd-market-classification summary::-webkit-details-marker{display:none}
+.usd-market-classification-chevron{margin-left:auto;transition:transform .15s ease}
+.usd-market-classification[open] .usd-market-classification-chevron{transform:rotate(180deg)}
+.usd-market-classification-content{display:grid;gap:10px;padding:2px 0 10px;min-width:0}
+.usd-market-classification-note{display:flex;align-items:flex-start;gap:7px;line-height:1.45;margin:0;font-size:13px;color:var(--text-secondary,#4b5c6e)}
+.usd-market-classification-note svg{flex:none;color:var(--success,#267244)}
+.usd-market-classification-step{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid var(--border,#dfe5ec);padding:8px 0;min-width:0}
+.usd-market-classification-step div{min-width:0;display:grid;gap:4px}
+.usd-market-classification-step small,.usd-market-classification-content>small,.usd-market-classification-form small{font-size:12px;color:var(--text-secondary,#4b5c6e);line-height:1.45;overflow-wrap:anywhere}
+.usd-market-classification-step button{flex:none;min-height:36px;font-size:12px;padding:6px 12px}
+.usd-market-classification-form{display:grid;gap:12px;min-width:0;padding:4px 0 14px}
+.usd-market-classification-form label{display:grid;gap:5px;font-size:13px;min-width:0}
+.usd-market-classification-form input,.usd-market-classification-form select{min-width:0;width:100%;box-sizing:border-box;font-size:16px;min-height:42px}
+.usd-market-classification-form .primary-button{justify-self:start;max-width:100%;min-height:42px}
+.usd-market-classification-codes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.usd-market-classification-error{color:var(--danger,#ac1434);font-size:13px;overflow-wrap:anywhere}
+@media(max-width:430px){.usd-market-classification-codes{grid-template-columns:1fr}.usd-market-classification-form .primary-button{justify-self:stretch}.usd-market-classification-step{align-items:flex-start}}
+/* Match the admin team's existing white/red surface, including its compact touch controls. */
+.usd-market-classification :is(input,select){border:1px solid var(--border,#cbd5e1);border-radius:8px;padding:8px 11px;background:var(--surface,#fff);color:var(--text,#152435);font-family:inherit}
+.usd-market-classification :is(input,select):focus-visible,.usd-market-classification summary:focus-visible{outline:2px solid #ac1434;outline-offset:2px}
+.usd-market-classification .primary-button,.usd-market-classification .secondary-button{border-radius:8px;font:inherit;font-weight:650;cursor:pointer;min-height:44px;padding:10px 15px;line-height:1.2}
+.usd-market-classification .primary-button{background:#ac1434;border:1px solid #ac1434;color:#fff}
+.usd-market-classification .secondary-button{background:transparent;border:1px solid var(--border,#d8dfe6);color:var(--text,#27384b)}
+.usd-market-classification :is(.primary-button,.secondary-button):disabled{cursor:default;opacity:.5}
+.usd-market-product-detail:has(.usd-market-classification[open]) .usd-market-variant-tools .primary-button{background:transparent;border-color:var(--border,#d8dfe6);color:var(--text,#27384b)}

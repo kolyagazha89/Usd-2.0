@@ -38,7 +38,10 @@ test('inspection scan-QR action is beside on-site registration, not in the remot
  assert.doesNotMatch(code,/action=\{!scanOpen\?<button/,'QR must not be a header action');
  const primary=await read('EventOperationsPrimaryActions.tsx');
  assert.match(code,/EventOperationsPrimaryActions onCreate=\{\(\)=>setRegisterOpen\(true\)\} onScan=\{onScanQr\}/);
- assert.match(primary,/aria-label="Сканировать QR"/);
+ assert.match(primary,/scanLabel='Сканировать QR'/);
+ assert.match(primary,/aria-label=\{scanLabel\} title=\{scanLabel\}/);
+ assert.match(code,/scanLabel=\{commercialScan\?'Сканировать USD ID':undefined\}/);
+ assert.match(code,/onVenuePickup=\{!commercial&&scope/,'commercial inspection must not add a duplicate pickup scanner');
  assert.match(primary,/createLabel='Регистрация на месте'/);
 
 });

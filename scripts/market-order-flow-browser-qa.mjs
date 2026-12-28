@@ -50,7 +50,7 @@ try{
    if(p==='/market/admin')return route.fulfill({json:{products:[],points:[point],hasMore:false}});
    const prefix='/market/admin/sandbox/';
    if(p===prefix+'order-board')return route.fulfill({json:{total:1,hasMore:false,events:[],eventSummary:null,items:[{
-    id:orderId,warehouse:point.name,createdAt,state:'TEST_PAID',grossMinor:180000,expiresAt:null,
+    id:orderId,providerOrder:false,cdekOrder:false,warehouse:point.name,createdAt,state:'TEST_PAID',grossMinor:180000,expiresAt:null,
     method:'COURIER',pointLabel:'Учебный город',fulfillment:{status:steps[shipping],handed:shipping===3?1:0,total:1},
     returns:{pending:shipping===3&&returns<2?1:0,posted:returns===2?1:0,denied:0},items,
    }]}});

@@ -1,0 +1,133 @@
+.usd-shipping-profile {
+  min-inline-size: 0;
+  max-inline-size: 46rem;
+}
+.usd-shipping-profile h3 {
+  margin: 0 0 0.25rem;
+}
+.usd-shipping-profile .usd-shipping-caption {
+  margin: 0 0 1rem;
+  overflow-wrap: anywhere;
+}
+.usd-shipping-profile fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.usd-shipping-profile legend {
+  margin-bottom: 0.35rem;
+  font-weight: 600;
+}
+.usd-shipping-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+.usd-shipping-modes label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+.usd-shipping-profile .usd-shipping-modes input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+}
+.usd-shipping-grid {
+  margin-top: 0.75rem;
+  display: grid;
+  gap: 0.8rem 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+}
+.usd-shipping-grid label {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.usd-shipping-grid input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+
+/* The stock screen uses the shared staff stylesheet. Keep its radius/type but do
+   not inherit full-width, 44px-high INPUT rules for the radio glyph itself. */
+.usd-shipping-profile .usd-market-admin-form {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  gap: 0.85rem;
+}
+.usd-shipping-profile .usd-shipping-caption {
+  font-size: 0.9rem;
+  color: var(--muted, #5d6269);
+}
+.usd-shipping-profile .usd-shipping-modes label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  font-weight: 500;
+  gap: 0.45rem;
+}
+.usd-shipping-profile .usd-shipping-modes input[type="radio"] {
+  flex: 0 0 1rem;
+  width: 1rem;
+  height: 1rem;
+  min-height: 1rem;
+  accent-color: var(--red, #e21d2f);
+}
+.usd-shipping-profile .usd-shipping-grid input {
+  border: 1px solid var(--line, #d9dcdf);
+  border-radius: 0.45rem;
+  background: var(--panel, #fff);
+  color: inherit;
+  padding: 0 0.65rem;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.usd-shipping-profile .usd-market-admin-form > button {
+  justify-self: start;
+  max-width: 100%;
+  margin: 0;
+}
+.usd-shipping-profile .usd-market-admin-form > button:disabled {
+  cursor: default;
+  background: var(--line, #d9dcdf);
+  color: var(--muted, #5d6269);
+  opacity: 1;
+}
+.usd-shipping-recovery {
+  display: grid;
+  gap: 0.65rem;
+}
+.usd-shipping-recovery p {
+  overflow-wrap: anywhere;
+}
+.usd-shipping-recovery button {
+  justify-self: start;
+  max-width: 100%;
+  min-height: 44px;
+}
+.usd-shipping-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: center;
+}
+.usd-shipping-actions button {
+  min-height: 44px;
+  margin: 0;
+  max-width: 100%;
+}
+.usd-shipping-actions .primary-button:disabled {
+  cursor: default;
+  background: var(--line, #d9dcdf);
+  color: var(--muted, #5d6269);
+  opacity: 1;
+}

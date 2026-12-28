@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type {Prisma} from '../src/generated/prisma/client';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { RecordsService } from '../src/records/records.service';
 import { ResultsRankingService } from '../src/results/results-ranking.service';
@@ -795,5 +796,73 @@ integration('permanent admin deletion on isolated PostgreSQL', () => {
     expect(await db.user.count({where:{id:participant.id}})).toBe(Number(survived));
     expect(await db.studioApplication.count({where:{id,state:'ACCEPTED'}})).toBe(Number(survived));
   });
+
+  async function commercialCustodyFixture(){
+    const tag=randomUUID(),buyer=await db.user.create({data:{email:tag+'@market-delete.invalid',passwordHash:'unused',role:'PARTICIPANT',emailVerifiedAt:new Date()}});
+    const season=await db.season.create({data:{year:10000+Math.floor(Math.random()*100000000),name:'Market deletion '+tag}});
+    const stage=await db.stage.create({data:{seasonId:season.id,stageNumber:1,name:'Этап выдачи '+tag,date:new Date(),status:'PUBLISHED'}});
+    const warehouse=await db.marketWarehouse.create({data:{name:'Synthetic custody '+tag,isActive:true}});
+    const product=await db.marketProduct.create({data:{title:'Synthetic custody product',category:'ACCESSORIES',isActive:true}});
+    const sku=await db.marketSku.create({data:{productId:product.id,code:'CUSTODY-'+tag.toUpperCase(),variant:'Standard',priceMinor:10000,isActive:true}});
+    const inventory=await db.marketInventory.create({data:{skuId:sku.id,warehouseId:warehouse.id,onHand:2,reserved:0}});
+    // The test directly creates one synthetic ledger projection under the same
+    // admission locks used by commercial reserve, with no external payment.
+    async function reserve(tx:Prisma.TransactionClient){
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('usd-site-settings'))`;
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id=${buyer.id} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM "Stage" WHERE id=${stage.id} FOR SHARE`;
+      const stock=await tx.marketInventory.update({where:{id:inventory.id},data:{reserved:{increment:1}}});
+      const order=await tx.marketCommercialOrder.create({data:{ownerId:buyer.id,warehouseId:warehouse.id,warehouseLabel:warehouse.name,receivingMethod:'EVENT',stageId:stage.id,
+        locationLabel:stage.name,requestKey:randomUUID(),requestDigest:'0'.repeat(64),state:'HELD',goodsMinor:10000,feeMinor:0,totalMinor:10000,
+        expiresAt:new Date(Date.now()+60_000),lines:{create:{inventoryId:inventory.id,skuCode:sku.code,title:product.title,variant:sku.variant,priceMinor:10000,quantity:1,subtotalMinor:10000}}},select:{id:true,lines:{select:{id:true}}}});
+      const movement=await tx.marketStockMovement.create({data:{inventoryId:inventory.id,actorUserId:buyer.id,kind:'RESERVE',reason:'Synthetic isolated reserve',reservedDelta:1,onHandAfter:stock.onHand,reservedAfter:stock.reserved}});
+      await tx.marketCommercialStockLink.create({data:{lineId:order.lines[0].id,kind:'RESERVE',movementId:movement.id}});
+      return {orderId:order.id,lineId:order.lines[0].id,movementId:movement.id};
+    }
+    async function preserved(order:{orderId:string;lineId:string;movementId:string}){
+      expect(await db.user.count({where:{id:buyer.id}})).toBe(1);
+      expect(await db.stage.count({where:{id:stage.id}})).toBe(1);
+      expect(await db.marketCommercialOrder.findUnique({where:{id:order.orderId}})).toMatchObject({ownerId:buyer.id,stageId:stage.id,state:'HELD'});
+      expect(await db.marketCommercialStockLink.findFirst({where:{lineId:order.lineId,movementId:order.movementId}})).not.toBeNull();
+      expect(await db.marketInventory.findUnique({where:{id:inventory.id}})).toMatchObject({onHand:2,reserved:1});
+    }
+    return {buyer,stage,reserve,preserved};
+  }
+  it('protects commercial order owner and event references in preview and stale confirmation without changing the ledger',async()=>{
+    const x=await commercialCustodyFixture();
+    const userPreview=await service.preview('user',x.buyer.id,request),stagePreview=await service.preview('stage',x.stage.id,request);
+    const order=await db.$transaction(x.reserve);
+    for(const [kind,id,preview] of [['user',x.buyer.id,userPreview],['stage',x.stage.id,stagePreview]] as const){
+      await expect(service.preview(kind,id,request)).rejects.toThrow('коммерческих заказов');
+      await expect(service.remove(kind,id,{confirmation:preview.label,fingerprint:preview.fingerprint},request)).rejects.toThrow('коммерческих заказов');
+    }
+    await x.preserved(order);
+  },30000);
+
+  it.each(['user','stage'] as const)('commercial reserve committing while serializable %s deletion waits cannot strand ownership or event custody',async kind=>{
+    const x=await commercialCustodyFixture(),id=kind==='user'?x.buyer.id:x.stage.id;
+    const preview=await service.preview(kind,id,request);
+    let signalReady!:()=>void,release!:()=>void;
+    const ready=new Promise<void>(r=>signalReady=r),held=new Promise<void>(r=>release=r);
+    const writer=db.$transaction(async tx=>{const order=await x.reserve(tx);signalReady();await held;return order;},{isolationLevel:'ReadCommitted',timeout:20000});
+    await Promise.race([ready,writer.then(()=>{throw Error('Reserve did not hold the admission lock');})]);
+    // Deletion performs its first advisory lock in SERIALIZABLE before the
+    // commercial writer commits. Its snapshot therefore cannot see the order.
+    const removal=service.remove(kind,id,{confirmation:preview.label,fingerprint:preview.fingerprint},request)
+      .then(result=>({result}),error=>({error}));
+    try{
+      let waiting=false;
+      for(let i=0;i<200;i++){
+        const [row]=await db.$queryRaw<{count:number}[]>`SELECT count(*)::int AS count FROM pg_stat_activity WHERE wait_event_type='Lock' AND wait_event='advisory'
+          AND query LIKE '%pg_advisory_xact_lock(hashtext(''usd-site-settings''))%'`;
+        if(row.count>0){waiting=true;break;}
+        await new Promise(r=>setTimeout(r,10));
+      }
+      expect(waiting).toBe(true);
+    }finally{release();}
+    const order=await writer,outcome=await removal;
+    expect(outcome).toHaveProperty('error.message',expect.stringContaining('коммерческих заказов'));
+    await x.preserved(order);
+  },30000);
 
 });

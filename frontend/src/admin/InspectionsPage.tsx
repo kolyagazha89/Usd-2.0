@@ -2,6 +2,9 @@ import {VenueEntryPanel,type AdditionalCarVisit,type VenueVisit} from './VenueEn
 import type {VenueEntryCode} from './venue-entry-code';
 import {useMarketStatus} from '../market/market-status';
 import {useEventPickupContext} from '../market/MarketEventPickupDesk';
+import {usePublicResource} from '../public/use-public-resource';
+import {commercialOrdersPath} from '../market/market-commercial-operator-actions-model';
+import type {PickupContext} from '../market/market-pickup-proof-model';
 import {isVenueLan} from '../venue-runtime';
 import {OperationDetailHeader,OperationFacts} from './OperationDetailCard';
 import {InspectionQrScanner} from './InspectionQrScanner';
@@ -240,13 +243,21 @@ export function InspectionsPage({user,go,PageFrame,Empty,LoadingPage,SearchableS
  const onlineEntry=!readOnly&&!isVenueLan()&&hasDayPermission(user,'inspections','view');
  const market=useMarketStatus(onlineEntry);
  const pickupOn=onlineEntry&&!market.loading&&!market.failed&&market.data?.enabled===true&&market.data.sandbox===true&&market.data.eventPickupProof===true;
- const desk=useEventPickupContext(pickupOn);
- const scope=pickupOn&&!desk.denied&&desk.data?.stageId===stageId?desk.data:undefined;
+ const sandboxDesk=useEventPickupContext(pickupOn);
+ const commercial=onlineEntry&&user.role==='ADMIN'&&!market.loading&&!market.failed&&market.data?.stockOperations===true&&market.data.sandbox!==true;
+ const commercialDesk=usePublicResource<PickupContext>(commercial?commercialOrdersPath+'/pickup/context?stageId='+encodeURIComponent(stageId):'');
+ const desk=commercial?commercialDesk:sandboxDesk;
+ const scope=commercial?(commercialDesk.data?.stageId===stageId&&typeof commercialDesk.data?.warehouseId==='string'&&commercialDesk.data.warehouseId?commercialDesk.data:undefined):pickupOn&&!sandboxDesk.denied&&sandboxDesk.data?.stageId===stageId?sandboxDesk.data:undefined;
  const canRegister=hasDayPermission(user,'registrations','create');
  const seq=useRef(0),[visit,setVisit]=useState<VenueVisit|null>(null);
  const [walkInIdentity,setWalkInIdentity]=useState('');
  const clearVisit=()=>{seq.current++;setVisit(null);setWalkInIdentity('')};
- const acceptCode=(code:VenueEntryCode)=>{if(!scope||desk.failed||desk.loading)return;setVisit({id:++seq.current,code});setScanOpen(false)};
+ const acceptCode=(code:VenueEntryCode)=>{
+  if(!scope||desk.failed||desk.loading)return;
+  const scopedCode=commercial?{sportsToken:code.sportsToken,commercialProof:code.commercialProof}:{sportsToken:code.sportsToken,proof:code.proof};
+  if(!scopedCode.sportsToken&&!scopedCode.proof&&!scopedCode.commercialProof)return false;
+  setVisit({id:++seq.current,code:scopedCode});closeScanner();return true;
+ };
  useEffect(()=>{const clear=()=>{clearVisit();setScanOpen(false)};
   window.addEventListener('usd:auth-context-changed',clear);return()=>window.removeEventListener('usd:auth-context-changed',clear);
  },[]);
@@ -276,7 +287,8 @@ export function InspectionsPage({user,go,PageFrame,Empty,LoadingPage,SearchableS
  return <PageFrame className="event-ops-page" title="Инспекция въезда" subtitle="Допуск участников этапа" showHelp={false}>
   {stageError&&<p className="form-error" role="alert">{stageError}</p>}
   {scanOpen&&isVenueLan()&&loadingStages?<LoadingPage small/>:scanOpen ? <InspectionQrScanner onUnregistered={!readOnly&&canRegister?id=>{closeScanner();setWalkInIdentity(id)}:undefined} onVenueCode={scope&&!desk.loading&&!desk.failed?acceptCode:undefined} stageId={!isVenueLan()&&new URLSearchParams(location.search).has('usdId')?'':stageId} initialUsdId={new URLSearchParams(location.search).get('usdId')??''} onClose={closeScanner} onScan={(nextStageId,registrationId)=>{setScanOpen(false);go('/admin/inspections?stageId='+encodeURIComponent(nextStageId)+'&registrationId='+encodeURIComponent(registrationId))}}/> : visit&&scope?<VenueEntryPanel key={visit.id} visit={visit} scope={scope} scopeBlocked={desk.failed||desk.loading}
-   onConsume={id=>setVisit(prev=>prev?.id===id&&prev.code.proof?{...prev,code:{sportsToken:prev.code.sportsToken}}:prev)}
+   commercialOperatorId={commercial?user.id:undefined}
+   onConsume={id=>setVisit(prev=>prev?.id===id&&(prev.code.proof||prev.code.commercialProof)?{...prev,code:{sportsToken:prev.code.sportsToken}}:prev)}
    onClose={clearVisit} onScan={()=>{clearVisit();setScanOpen(true)}} onRecheck={desk.retry} canRegister={canRegister&&!readOnly} canReadGarage={hasDayPermission(user,'participants','view')}
    renderRegistration={(participantId,done,back,additional)=><InspectionRegistrationModal additional={additional} stageId={stageId} actorId={user.id} initialParticipantId={participantId}
     onClose={back} onSaved={async id=>{if(id)done(id)}} SearchableSelect={SearchableSelect} displayCarName={displayCarName} LoadingPage={LoadingPage} enumLabel={enumLabel}/>}
@@ -286,11 +298,11 @@ export function InspectionsPage({user,go,PageFrame,Empty,LoadingPage,SearchableS
     onClose={clearVisit} onSaved={async id=>{if(id){clearVisit();go('/admin/inspections?stageId='+encodeURIComponent(stageId)+'&registrationId='+encodeURIComponent(id))}}}
     SearchableSelect={SearchableSelect} displayCarName={displayCarName} LoadingPage={LoadingPage} enumLabel={enumLabel}/>:<>
   {!stageId&&stageControls()}
-  {loadingStages?<LoadingPage small/>:stageId?<EntryInspection stageControls={stageControls} key={stageId} stageId={stageId} stageName={selectedStage?.name} onScanQr={()=>setScanOpen(true)} onVenuePickup={scope&&!desk.failed&&!desk.loading?()=>setScanOpen(true):undefined} go={go} user={user} readOnly={readOnly} Empty={Empty} LoadingPage={LoadingPage} SearchableSelect={SearchableSelect} displayCarName={displayCarName} enumLabel={enumLabel}/>:<div className="panel"><Empty text="Выберите этап"/><button type="button" className="secondary-button compact" onClick={()=>setScanOpen(true)}><ScanQrCode size={15}/>Сканировать QR</button></div>}
+  {loadingStages?<LoadingPage small/>:stageId?<EntryInspection stageControls={stageControls} key={stageId} stageId={stageId} stageName={selectedStage?.name} onScanQr={()=>setScanOpen(true)} commercialScan={commercial&&Boolean(scope)&&!desk.failed&&!desk.loading} onVenuePickup={!commercial&&scope&&!desk.failed&&!desk.loading?()=>setScanOpen(true):undefined} go={go} user={user} readOnly={readOnly} Empty={Empty} LoadingPage={LoadingPage} SearchableSelect={SearchableSelect} displayCarName={displayCarName} enumLabel={enumLabel}/>:<div className="panel"><Empty text="Выберите этап"/><button type="button" className="secondary-button compact" onClick={()=>setScanOpen(true)}><ScanQrCode size={15}/>Сканировать QR</button></div>}
   </>}
  </PageFrame>
 }
-function EntryInspection({visitorRegistrationId,onVisitorBack,onVenuePickup,stageControls,stageId,stageName,onScanQr,go,user,readOnly,Empty,LoadingPage,SearchableSelect,displayCarName,enumLabel}:{visitorRegistrationId?:string;onVisitorBack?:()=>void;onVenuePickup?:()=>void;stageControls:(extra?:React.ReactNode)=>React.ReactNode;stageId:string;stageName?:string;onScanQr:()=>void;go:(path:string)=>void;user:User;readOnly:boolean;Empty:React.ComponentType<any>;LoadingPage:React.ComponentType<any>;SearchableSelect:React.ComponentType<any>;displayCarName:(car:any,fallback?:string)=>string;enumLabel:(v:any)=>string}){
+function EntryInspection({visitorRegistrationId,onVisitorBack,onVenuePickup,commercialScan,stageControls,stageId,stageName,onScanQr,go,user,readOnly,Empty,LoadingPage,SearchableSelect,displayCarName,enumLabel}:{visitorRegistrationId?:string;onVisitorBack?:()=>void;onVenuePickup?:()=>void;commercialScan?:boolean;stageControls:(extra?:React.ReactNode)=>React.ReactNode;stageId:string;stageName?:string;onScanQr:()=>void;go:(path:string)=>void;user:User;readOnly:boolean;Empty:React.ComponentType<any>;LoadingPage:React.ComponentType<any>;SearchableSelect:React.ComponentType<any>;displayCarName:(car:any,fallback?:string)=>string;enumLabel:(v:any)=>string}){
  const initialRegistrationId=visitorRegistrationId??(()=>{try{return new URLSearchParams(location.search).get('registrationId')??''}catch{return ''}})();
  const[rows,setRows]=useState<any[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[search,setSearch]=useViewState('inspections:'+stageId+':search',''),[filter,setFilter]=useViewState<'ALL'|'PASSED'|'FAILED'|'PENDING'|'NOT_PASSED'>('inspections:'+stageId+':status','ALL'),[registerOpen,setRegisterOpen]=useState(()=>!initialRegistrationId&&canOpenWalkInRegistration(location.search,readOnly)),[selectedRegistrationId,setSelectedRegistrationId]=useState(initialRegistrationId),[initialSelectionHandled,setInitialSelectionHandled]=useState(false),[confirmPassAll,setConfirmPassAll]=useState(false),[confirmFailAll,setConfirmFailAll]=useState(false),[failAllReason,setFailAllReason]=useState('');
   const expandInspectionRows=(items:any[])=>items.map((registration:any)=>({
@@ -359,7 +371,7 @@ function EntryInspection({visitorRegistrationId,onVisitorBack,onVenuePickup,stag
     <div className="inspection-search-panel">
      <div className="event-ops-primary-row">
    <div className="search-box" role="search"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} aria-label="Поиск участников инспекции" type="search" placeholder="Номер, ФИО или госномер" title="Номер целиком: 1, 001 или №001; также ФИО, автомобиль и класс"/>{search&&<button className="event-ops-clear" type="button" onClick={()=>setSearch("")} aria-label="Очистить поиск"><span className="event-ops-clear-label">Очистить</span><span className="event-ops-clear-mark" aria-hidden="true">×</span></button>}</div>
-     <EventOperationsPrimaryActions onCreate={()=>setRegisterOpen(true)} onScan={onScanQr} createDisabled={readOnly||loading||!hasDayPermission(user,'registrations','create')} scanDisabled={loading}/>
+     <EventOperationsPrimaryActions onCreate={()=>setRegisterOpen(true)} onScan={onScanQr} scanLabel={commercialScan?'Сканировать USD ID':undefined} createDisabled={readOnly||loading||!hasDayPermission(user,'registrations','create')} scanDisabled={loading}/>
    {onVenuePickup&&<button type="button" className="secondary-button venue-entry-open" onClick={onVenuePickup}>Выдача на этапе</button>}
      </div>
      <p className="event-ops-filter-count" role="status">Найдено {filtered.length} из {rows.length}{selectedFilter!=='ALL'&&' · Фильтр: '+(selectedFilter==='PASSED'?'прошли':selectedFilter==='FAILED'?'не прошли':'ожидают')}</p>

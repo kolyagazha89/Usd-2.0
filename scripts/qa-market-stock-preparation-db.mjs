@@ -100,6 +100,60 @@ try{
  assert.equal((await ctrl.countSheet(req,from.id,skuId)).stock.reserved,0);
  assert.equal(await db.marketStockMovement.count({where:{kind:'RELEASE'}}),2);
  assert.equal((await snapshot()).stock.onHand,5);assert.equal(await db.marketOrder.count(),2);
+ // A label cannot silently refer to different merchandise after warehouse use.
+ const usedEdit={code:'PREP-A',variant:'Белый M',barcode:null,priceMinor:150000,isActive:true};
+ const beforeEdit=await snapshot();
+ const identityLocked=e=>e.getStatus?.()===409&&e.getResponse?.().code==='MARKET_SKU_IDENTITY_LOCKED';
+ await assert.rejects(cat.editSku(admin,skuId,{...usedEdit,variant:'Белый XL'}),identityLocked);
+ await cat.editSku(admin,skuId,{...usedEdit,variant:'белый   Ｍ',priceMinor:151000});
+ assert.equal((await cat.lookupSku(admin,'sku','PREP-A')).sku.priceMinor,151000);
+ assert.deepEqual(await snapshot(),beforeEdit,'SKU edit must not change reserve, journal or inventory version');
+
+ const race=await cat.addSku(admin,productId,{code:'PREP-RACE',variant:'Чёрный · M',color:'Чёрный',size:'M',priceMinor:150000,isActive:true});
+ const raceCsv='SKU;Вариант;Штрихкод;Цена_коп;Активен\nPREP-NEW;Белый S;;150000;1\nPREP-RACE;Чёрный · XL;;150000;1';
+ const racePreview=await ctrl.previewVariantCsv(req,productId,{csv:raceCsv});
+ assert.equal(racePreview.summary.update,1);
+ let announce,release;
+ const receiptWritten=new Promise(resolve=>{announce=resolve});
+ const commitReceipt=new Promise(resolve=>{release=resolve});
+ const heldReceiver=new MarketReceivingService({$transaction:(run,options)=>db.$transaction(async tx=>{
+  const result=await run(tx);
+  announce();
+  await commitReceipt;
+  return result;
+ },options)});
+ const receiving=heldReceiver.receiveDocument(admin,{...doc,batchCode:'СТ-RACE',requestKey:randomUUID(),
+  lines:[{skuId:race.id,quantity:8,unitCostMinor:60000}]},'stock');
+ let importResult;
+ try{
+  await Promise.race([receiptWritten,receiving.then(()=>{throw Error('receipt committed before race was armed')})]);
+  importResult=ctrl.commitVariantCsv(req,productId,{csv:raceCsv,revision:racePreview.revision}).then(value=>({value}),error=>({error}));
+  let blocked=false;
+  for(let tries=0;tries<100;tries++){
+   const [probe]=await db.$queryRaw`SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+    WHERE pid<>pg_backend_pid() AND datname=current_database() AND wait_event_type='Lock'
+    AND query LIKE '%FROM "MarketSku"%' AND query LIKE '%FOR UPDATE%') AS blocked`;
+   if(probe.blocked){blocked=true;break;}
+   await new Promise(resolve=>setTimeout(resolve,20));
+  }
+  assert.ok(blocked,'SKU import must wait for the real first-receipt transaction');
+ }finally{
+  release();
+  await receiving;
+ }
+ const importOutcome=await importResult;
+ assert.ok(identityLocked(importOutcome.error),'stale preview cannot rename a just-received SKU');
+ assert.equal((await ctrl.previewVariantCsv(req,productId,{csv:raceCsv})).summary.conflicts,1);
+ assert.equal(await db.marketSku.count({where:{code:'PREP-NEW'}}),0,'conflicting import must be fully atomic');
+ assert.equal((await cat.lookupSku(admin,'sku',race.code)).sku.size,'M');
+ assert.equal((await ctrl.countSheet(req,from.id,race.id)).stock.onHand,8);
+ await assert.rejects(cat.editSku(admin,race.id,{code:race.code,variant:'Чёрный · XL',color:'Чёрный',size:'XL',priceMinor:150000,isActive:true}),identityLocked);
+ const priceCsv='SKU;Вариант;Штрихкод;Цена_коп;Активен\nPREP-RACE;Чёрный · M;;155000;1';
+ const pricePreview=await ctrl.previewVariantCsv(req,productId,{csv:priceCsv});
+ assert.equal(pricePreview.summary.update,1);
+ await ctrl.commitVariantCsv(req,productId,{csv:priceCsv,revision:pricePreview.revision});
+ assert.equal((await cat.lookupSku(admin,'sku',race.code)).sku.priceMinor,155000);
+ console.log('PASS: used SKU identity survives edit, count, transfer and concurrent first receipt + CSV; valid display/price updates remain available.');
  process.env.USD_SYNTHETIC_CANDIDATE='true';process.env.USD_MARKET_SANDBOX_CHECKOUT_ENABLED='true';process.env.USD_MARKET_PILOT_ENABLED='true';
  await assert.rejects(ctrl.receiptQueue(req),status(404));await assert.rejects(receipt.queue(admin),status(404));assert.throws(requireMarketSandbox,status(404));
  assert.deepEqual(await cat.catalog(),{enabled:false,items:[],hasMore:false});await assert.rejects(svc.reserve(buyer.user,order(randomUUID())),status(409));

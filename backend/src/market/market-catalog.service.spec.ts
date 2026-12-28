@@ -106,3 +106,15 @@ test('admin can discover dormant settings for a renamed SKU color',async()=>{
   {color:'Blue',swatchHex:null,photoAssetId:'original-photo',dormant:true},
  ]}]});
 });
+
+test('catalogue thumbnail uses a public eligible color photo only when no cover is set',async()=>{
+ const {findMany,catalog}=fixture();
+ const row={id:'tee',coverUpload:null,variants:[{color:'Чёрный',size:'M',inventory:[]}],colorMedia:[
+  {colorKey:'белый',displayColor:'Белый',swatchHex:null,photoUpload:{targetId:'dormant-white'}},
+  {colorKey:'чёрный',displayColor:'Чёрный',swatchHex:null,photoUpload:{targetId:'black-photo'}},
+ ]};
+ findMany.mockResolvedValue([row,{...row,id:'other',coverUpload:{targetId:'explicit-cover'}},{...row,id:'hidden-color',variants:[{color:'Красный',size:'M',inventory:[]}]}]);
+ const result=await catalog();
+ expect(result.items.map(x=>[x.coverAssetId,x.thumbnailAssetId])).toEqual([[null,'black-photo'],['explicit-cover','explicit-cover'],[null,null]]);
+ expect(result.items.every(x=>!Object.hasOwn(x,'colorMedia'))).toBe(true);
+});

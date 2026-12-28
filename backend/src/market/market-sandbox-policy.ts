@@ -14,6 +14,11 @@ export function marketSandboxEnabled(env:Record<string,string|undefined>=process
   env.USD_SYNTHETIC_CANDIDATE==='true'&&env.USD_VENUE_LAN_MODE!=='true';
 }
 
+// A synthetic image may otherwise use production NODE_ENV; provider tools never may.
+export function isolatedOnboarding(env:Record<string,string|undefined>=process.env) {
+ return marketSandboxEnabled(env)&&env.NODE_ENV!=='production';
+}
+
 // The synthetic desk only grants access and generates codes for its pinned
 // stage. An independently configured CMS stage must not create unusable holds.
 export function sandboxStageAvailable(stageId:string|null|undefined,env:Record<string,string|undefined>=process.env):stageId is string{

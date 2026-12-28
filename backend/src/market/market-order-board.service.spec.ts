@@ -40,7 +40,7 @@ test('event summary counts no unrelated delivery or shared warehouse, clamps abs
  const result=await list({event:'another-stage'});
  expect(result.eventSummary).toEqual({paidOrders:0,unissuedOrders:0,orderedUnits:0,issuedUnits:0,remainingUnits:0});
  expect(tx.marketOrder.findMany).toHaveBeenCalledWith(expect.objectContaining({
-  where:{checkout:{method:'EVENT',eventId:'another-stage'}},
+  where:{OR:[{checkout:{method:'EVENT',eventId:'another-stage'}},{checkout:null,receivingMethod:'EVENT',receivingStageId:'another-stage'}]},
  }));
 });
 test('no unissued report without a stage or with contradictory filters; role unchanged',async()=>{
@@ -50,4 +50,12 @@ test('no unissued report without a stage or with contradictory filters; role unc
  await expect(list({event:'stage-1',state:'HELD',unissued:'1'})).rejects.toBeInstanceOf(BadRequestException);
  await expect(list({event:'stage-1'},{sub:'judge',role:'JUDGE'} as any)).rejects.toBeInstanceOf(ForbiddenException);
  expect(db.$transaction).not.toHaveBeenCalled();
+});
+
+test('reserved pickup remains visible with frozen receiving method before checkout is created',async()=>{
+ const {tx,list}=fixture();
+ tx.marketOrder.findMany.mockResolvedValueOnce([{...order,state:'HELD',checkout:null,receivingMethod:'PICKUP',receivingStageId:null}]);
+ const result=await list({method:'PICKUP',state:'HELD'});
+ expect(result.items[0]).toMatchObject({method:'PICKUP',pointLabel:'Общая точка',fulfillment:{status:'NOT_READY'}});
+ expect(tx.marketOrder.findMany).toHaveBeenCalledWith(expect.objectContaining({where:{state:'HELD',OR:[{checkout:{method:'PICKUP'}},{checkout:null,receivingMethod:'PICKUP'}]}}));
 });

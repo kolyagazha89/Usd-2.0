@@ -1,3 +1,4 @@
+import {handoffEvidence,handoffPlan,providerHandoffAllowed} from './provider-sandbox/provider-test-handoff';
 import {ConflictException,HttpException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
@@ -19,8 +20,8 @@ const activeProofWindow=Prisma.sql`"createdAt" <= clock_timestamp()
  AND "expiresAt" > "createdAt"
  AND "expiresAt" - "createdAt" <= (${pickupProofLifetimeMs}::double precision * INTERVAL '1 millisecond')`;
 const stockSelection={
- id:true,warehouseId:true,totalMinor:true,currency:true,
- checkout:{select:{locationLabel:true,goodsMinor:true,totalMinor:true,feeMinor:true,currency:true,events:{
+ ...handoffEvidence, id:true,warehouseId:true,totalMinor:true,currency:true,
+ checkout:{select:{...handoffPlan,locationLabel:true,goodsMinor:true,feeMinor:true,events:{
   where:{outcome:'APPROVED' as const},take:1,orderBy:{createdAt:'asc' as const},select:{totalMinor:true,currency:true},
  }}},
  lines:{select:{id:true,inventoryId:true,title:true,variant:true,quantity:true,issuedQuantity:true,inventory:{select:{skuId:true}}},orderBy:{id:'asc' as const}},
@@ -28,7 +29,7 @@ const stockSelection={
 type Order=Prisma.MarketOrderGetPayload<{select:typeof stockSelection}>;
 const verifiedPayment=(order:Order)=>{
  const checkout=order.checkout,event=checkout?.events[0];
- return order.currency==='RUB'&&order.totalMinor>0&&!!checkout&&!!event&&checkout.currency===order.currency&&
+ return providerHandoffAllowed(order)&&order.currency==='RUB'&&order.totalMinor>0&&!!checkout&&!!event&&checkout.currency===order.currency&&
   checkout.feeMinor===0&&checkout.goodsMinor===order.totalMinor&&checkout.totalMinor===order.totalMinor&&
   event.totalMinor===order.totalMinor&&event.currency===order.currency;
 };

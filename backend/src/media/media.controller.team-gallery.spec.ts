@@ -32,3 +32,22 @@ describe('team gallery HTTP cache boundary',()=>{
   });
 
 });
+
+
+describe('live delegated media upload permission boundary',()=>{
+ it.each([
+  [{media:['view']},false], [{media:['create']},true], [{media:['*']},true],
+  [{media:{create:true}},true], [{media:{create:'*'}},true], [{media:{create:false}},false],
+  [null,false], [{siteSettings:['create']},false],
+ ] as const)('uses the current media.create permission for upload completion %j', async (permissions,allowed)=>{
+  const service:any={prepare:jest.fn(),complete:jest.fn(),uploadThroughApi:jest.fn()};
+  const controller=new MediaController(service);
+  const req:any={user:{sub:'staff',role:'PARTICIPANT',customRoleId:'role-id',customRole:{permissions}},headers:{'content-type':'image/png'},body:Buffer.from([137,80,78,71])};
+  await controller.prepare(req,{targetType:MediaTargetType.SITE_ASSET,targetId:'site-banner',contentType:'image/png'} as any);
+  await controller.complete(req,{uploadToken:'token'});
+  await controller.uploadThroughApi(req,'token');
+  expect(service.prepare).toHaveBeenCalledWith('staff','PARTICIPANT',MediaTargetType.SITE_ASSET,'site-banner','image/png',allowed);
+  expect(service.complete).toHaveBeenCalledWith('staff','PARTICIPANT','token',allowed);
+  expect(service.uploadThroughApi).toHaveBeenCalledWith('staff','PARTICIPANT','token',req.body,'image/png',allowed);
+ });
+});

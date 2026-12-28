@@ -49,3 +49,26 @@ export function pickupRemintCooldown(error:unknown):{retryMs:number;activeExpire
  return {retryMs:typeof retry==='number'&&Number.isFinite(retry)?Math.min(5_000,Math.max(1,retry)):5_000,
   activeExpiresAt:'activeExpiresAt' in body&&typeof body.activeExpiresAt==='string'?body.activeExpiresAt:null};
 }
+
+// Commercial and simulation proofs are deliberately distinguishable. An old/paper
+// sports URL can still open the registration, but can never authorize a handover.
+const commercialPrefix='USD-MARKET-LIVE-PICKUP:';
+export type CommercialPickupCode={proof:string;sportsToken?:string};
+export function readCommercialPickupQr(raw:string,origin:string):CommercialPickupCode|null{
+ const value=raw.trim();
+ if(value.length>256)return null;
+ if(value.startsWith(commercialPrefix)){
+  const proof=value.slice(commercialPrefix.length);
+  return token.test(proof)?{proof}:null;
+ }
+ try{
+  const url=new URL(value);
+  if(url.origin!==origin||url.username||url.password||url.search||!sportsId.test(url.pathname))return null;
+  const match=/^#market-live-pickup=([A-Za-z0-9_-]{43})$/.exec(url.hash);
+  return match?{proof:match[1],sportsToken:url.pathname.slice('/usd-id/'.length)}:null;
+ }catch{return null}
+}
+export function makeCommercialPickupQr(value:string,sportsUrl=''):string|null{
+ if(!token.test(value))return null;
+ return sportsUrl?sportsUrl+'#market-live-pickup='+value:commercialPrefix+value;
+}

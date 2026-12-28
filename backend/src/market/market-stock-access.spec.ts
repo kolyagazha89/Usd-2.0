@@ -1,5 +1,6 @@
-import {customerStorefrontPaused} from './market-storefront-policy';
+import {commercialModePresent,customerStorefrontPaused} from './market-storefront-policy';
 import {realStockEnabled,warehouseAdmin} from './market-stock-access';
+import {jest} from '@jest/globals';
 import {marketSandboxEnabled} from './market-sandbox-policy';
 describe('real stock is independent of the public/sandbox shopper',()=>{
  it('never opens the buyer storefront during preparation, including mixed modes',()=>{
@@ -8,6 +9,19 @@ describe('real stock is independent of the public/sandbox shopper',()=>{
   expect(customerStorefrontPaused({storefrontPaused:false},{...flags,USD_SYNTHETIC_CANDIDATE:'true'})).toBe(true);
   expect(customerStorefrontPaused({storefrontPaused:true},{})).toBe(true);
   expect(customerStorefrontPaused({storefrontPaused:false},{})).toBe(false);
+ });
+ it('never remounts old store for a real deployment with historical orders, even if sales/stock flags withdrawn',async()=>{
+  const db={marketCommercialOrder:{findFirst:jest.fn<any>().mockResolvedValue(null)}};
+  const env={NODE_ENV:'production'};
+  expect(await commercialModePresent(db as any,env)).toBe(false);
+  expect(db.marketCommercialOrder.findFirst).toHaveBeenCalledWith({select:{id:true}});
+  db.marketCommercialOrder.findFirst.mockResolvedValueOnce({id:'ignored'});
+  expect(await commercialModePresent(db as any,env)).toBe(true);
+  db.marketCommercialOrder.findFirst.mockClear();
+  expect(await commercialModePresent(db as any,{...env,USD_MARKET_ACCEPTED_CONTRACT:'previous-contract'})).toBe(true);
+  expect(customerStorefrontPaused({storefrontPaused:false},{...env,USD_MARKET_ACCEPTED_CONTRACT:'previous-contract'})).toBe(true);
+  expect(await commercialModePresent(db as any,{...env,USD_SYNTHETIC_CANDIDATE:'true'})).toBe(false);
+  expect(db.marketCommercialOrder.findFirst).not.toHaveBeenCalled();
  });
  it('must explicitly opt in on an ordinary non-LAN host and fail closed on ambiguity',()=>{
   const flags={USD_MARKET_STOCK_OPERATIONS_ENABLED:'true'};

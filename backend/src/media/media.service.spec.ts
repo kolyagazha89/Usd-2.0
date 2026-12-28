@@ -35,6 +35,53 @@ describe('MediaService media library', () => {
     jest.restoreAllMocks();
   });
 
+  it.each(['legal-document-privacyPolicy-existing', 'rules-draft-existing'])(
+    'blocks delegated signed-view access to protected document %s', async targetId => {
+      prisma.mediaUpload.findFirst.mockResolvedValue({objectKey:'private-document',contentType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+      await expect(service.getSignedViewUrl('staff','PARTICIPANT',MediaTargetType.SITE_ASSET,targetId,true))
+        .rejects.toBeInstanceOf(ForbiddenException);
+      expect(prisma.mediaUpload.findFirst).not.toHaveBeenCalled();
+      await expect(service.getSignedViewUrl('admin','ADMIN',MediaTargetType.SITE_ASSET,targetId))
+        .resolves.toMatchObject({success:true});
+    });
+
+  it.each(['legal-document-privacyPolicy-existing', 'rules-draft-existing'])(
+    'requires a fresh target ID for document replacement %s', async targetId => {
+      prisma.mediaUpload.findFirst.mockResolvedValue({id:'completed-document'});
+      await expect(service.prepare('admin','ADMIN',MediaTargetType.SITE_ASSET,targetId,'application/vnd.openxmlformats-officedocument.wordprocessingml.document'))
+        .rejects.toBeInstanceOf(ConflictException);
+      await expect(service.prepare('staff','PARTICIPANT',MediaTargetType.SITE_ASSET,targetId,'application/vnd.openxmlformats-officedocument.wordprocessingml.document',true))
+        .rejects.toBeInstanceOf(ConflictException);
+      prisma.mediaUpload.findFirst.mockResolvedValue(null);
+      prisma.mediaUpload.create=jest.fn().mockResolvedValue({});
+      (service as any).objectUrl=jest.fn(()=> 'https://storage.example/file');
+      await expect(service.prepare('admin','ADMIN',MediaTargetType.SITE_ASSET,targetId+'-next','application/vnd.openxmlformats-officedocument.wordprocessingml.document'))
+        .resolves.toMatchObject({uploadToken:expect.any(String)});
+      expect(prisma.mediaUpload.create).toHaveBeenCalledTimes(1);
+    });
+
+  it('rejects a second staging token for the same document inside the completion lock', async () => {
+    const targetId='legal-document-privacyPolicy-existing';
+    const contentType='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    (service as any).findUpload=jest.fn(async()=>({id:'pending-id',userId:'admin',targetType:MediaTargetType.SITE_ASSET,targetId,contentType,completedAt:null,expiresAt:new Date(Date.now()+60_000),objectKey:'staging-key'}));
+    (service as any).headObject=jest.fn(async()=>({size:4,contentType}));
+    (service as any).readStagedUpload=jest.fn(async()=>Buffer.from('DOCX'));
+    (service as any).validateDocxSignature=jest.fn();
+    (service as any).objectUrl=jest.fn(()=> 'https://storage.example/file');
+    prisma.mediaUpload.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({id:'winner'});
+    prisma.mediaUpload.updateMany=jest.fn();
+    await expect(service.complete('admin','ADMIN','valid-token')).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.$executeRaw).toHaveBeenCalled();
+    expect(prisma.mediaUpload.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('does not complete a generic site upload after delegated create permission is revoked', async () => {
+    (service as any).findUpload=jest.fn(async()=>({id:'pending-id',userId:'staff',targetType:MediaTargetType.SITE_ASSET,targetId:'site-banner',contentType:'image/png',completedAt:null,expiresAt:new Date(Date.now()+60_000),objectKey:'staging-key'}));
+    await expect(service.complete('staff','PARTICIPANT','valid-token',false)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.uploadThroughApi('staff','PARTICIPANT','valid-token',Buffer.from([137,80,78,71]),'image/png',false)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
   it('blocks direct access to a legal DOCX until it is attached and approved', async () => {
     const targetId = 'legal-document-privacyPolicy-random-id';
     prisma.siteSettings.findUnique.mockResolvedValue({
@@ -372,6 +419,27 @@ describe('MediaService media library', () => {
       .rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('prevents a commander from replacing an uploaded team gallery slot in DRAFT',async()=>{
+    prisma.teamPost.findUnique.mockResolvedValue({status:'DRAFT',team:{isActive:true,commanderUserId:'commander-1'}});
+    prisma.mediaUpload.findFirst.mockResolvedValue({id:'already-uploaded'});
+    await expect(service.prepare('commander-1','PARTICIPANT',MediaTargetType.SITE_ASSET,teamImage,'image/png'))
+      .rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('rejects a second completion for an already-reviewed team slot even if it passed the DRAFT precheck',async()=>{
+    prisma.teamPost.findUnique.mockResolvedValue({status:'DRAFT',team:{isActive:true,commanderUserId:'commander-1'}});
+    (service as any).findUpload=jest.fn(async()=>({id:'second',userId:'commander-1',targetType:MediaTargetType.SITE_ASSET,targetId:teamImage,contentType:'image/png',completedAt:null,expiresAt:new Date(Date.now()+60_000),objectKey:'second-staging'}));
+    (service as any).headObject=jest.fn(async()=>({size:4,contentType:'image/png'}));
+    (service as any).readStagedUpload=jest.fn(async()=>Buffer.from([137,80,78,71]));
+    (service as any).validateImageSignature=jest.fn();
+    (service as any).objectUrl=jest.fn(()=> 'https://storage.example/file');
+    prisma.mediaUpload.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({id:'first-approved'});
+    prisma.mediaUpload.updateMany=jest.fn();
+    await expect(service.complete('commander-1','PARTICIPANT','second-token')).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.$executeRaw).toHaveBeenCalled();
+    expect(prisma.mediaUpload.updateMany).not.toHaveBeenCalled();
+  });
+
   it('never issues non-revocable signed S3 links for moderated photos', async()=>{
     prisma.teamPost.findFirst.mockResolvedValue({images:[teamImage]});
     await expect(service.getSignedPublicMediaUrl(MediaTargetType.SITE_ASSET,teamImage))
@@ -517,6 +585,16 @@ describe('MediaService media library', () => {
     prisma.mediaUpload.findFirst.mockResolvedValue({objectKey:'not-docx'});
     (service as any).readStoredMedia=jest.fn(async()=>Buffer.from('hello, not a zip'));
     await expect(service.getSiteAssetBuffer('legal-document-test')).rejects.toThrow();
+  });
+
+  it('bounds storage HEAD and staging PUT and sanitizes transport failures',async()=>{
+    global.fetch=jest.fn(async()=>{throw new Error('private-storage/signed?secret');}) as typeof fetch;
+    await expect((service as any).headObject('staging')).rejects.toMatchObject({status:503,message:'Временная ошибка проверки файла в хранилище'});
+    expect(global.fetch).toHaveBeenCalledWith('https://storage.example/signed',expect.objectContaining({method:'HEAD',signal:expect.any(AbortSignal)}));
+    (service as any).findUpload=jest.fn(async()=>({id:'pending-id',userId:'admin',targetType:MediaTargetType.CAR_PHOTO,targetId:'car-1',contentType:'image/png',completedAt:null,expiresAt:new Date(Date.now()+60_000),objectKey:'staging-key'}));
+    await expect(service.uploadThroughApi('admin','ADMIN','valid-token',Buffer.from([137,80,78,71]),'image/png')).rejects.toMatchObject({status:503,message:'Хранилище временно не приняло файл'});
+    expect(global.fetch).toHaveBeenCalledWith('https://storage.example/signed',expect.objectContaining({method:'PUT',signal:expect.any(AbortSignal)}));
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it('does not return internal storage responses to an upload client', async () => {

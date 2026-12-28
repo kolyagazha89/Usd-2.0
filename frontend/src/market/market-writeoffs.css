@@ -1,0 +1,23 @@
+.usd-writeoffs,.usd-writeoff-detail,.usd-writeoff-lookup,.usd-writeoff-recovery{display:grid;min-width:0;gap:.8rem}
+.usd-writeoff-heading,.usd-writeoff-form footer,.usd-writeoff-actions{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:.6rem}
+.usd-writeoff-actions{justify-content:flex-start}
+.usd-writeoff-actions .primary-button,.usd-writeoff-heading .primary-button,.usd-writeoff-back{display:inline-flex;align-items:center;justify-content:center;gap:.45rem}
+.usd-writeoff-heading h2{margin:0}
+.usd-writeoff-form-header{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:.65rem}
+.usd-writeoff-form :is(label,input,select),.usd-writeoff-lookup>*{min-width:0}
+.usd-writeoff-form footer{padding-top:.7rem;border-top:1px solid #dfe5ec}
+.usd-writeoffs small,.usd-writeoff-detail small,.usd-writeoff-detail dt{color:#4b5c6e}
+.usd-writeoff-detail dl{display:grid;gap:.55rem;margin:0}
+.usd-writeoff-detail dl>div{display:grid;grid-template-columns:minmax(5rem,9rem) minmax(0,1fr);gap:.5rem}
+.usd-writeoff-detail dd{margin:0;overflow-wrap:anywhere}
+.usd-writeoff-back{justify-self:start}
+.usd-writeoff-recovery{border-block-end:1px solid #dfe5ec;padding-block:.3rem .9rem}
+.usd-writeoff-lines,.usd-writeoff-register{margin:0;padding:0;list-style:none}
+.usd-writeoff-lines>li,.usd-writeoff-register>li{display:grid;align-items:center;min-width:0;gap:.55rem;border-top:1px solid #dfe5ec;padding:.7rem 0;overflow-wrap:anywhere}
+.usd-writeoff-lines>li{grid-template-columns:minmax(0,1fr) minmax(6.6rem,9rem) 44px}
+.usd-writeoff-register>li{grid-template-columns:minmax(0,1fr) auto}
+.usd-writeoff-register li>div:last-child{text-align:end}
+.usd-writeoff-lines small,.usd-writeoff-register small{display:block}
+.usd-writeoff-lines .usd-writeoff-remove{display:grid;place-items:center;align-self:end;width:44px;padding:0;margin:0}
+@media (max-width:640px){.usd-writeoff-form-header{grid-template-columns:minmax(0,1fr)}.usd-writeoff-lines>li{grid-template-columns:minmax(0,1fr) 44px}.usd-writeoff-lines>li>div{grid-column:1/-1}.usd-writeoff-form footer{align-items:flex-start;flex-direction:column}}
+@media (max-width:395px){.usd-writeoff-register>li{grid-template-columns:minmax(0,1fr)}.usd-writeoff-register li>div:last-child{text-align:start}.usd-writeoff-register button{justify-self:start}}
