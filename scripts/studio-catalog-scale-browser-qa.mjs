@@ -65,8 +65,11 @@ try{for(const width of getCandidateQaOptions().widths){
  // A deep page beyond the former 200 cap is one direct page, not 10 sequential fetches.
  await page.goto(base+catalog+'&page=10');await found(263).waitFor();assert.equal(await cards().count(),23);await cards().first().getByText(target.name,{exact:true}).waitFor();assert.equal(requests.list.at(-1).page,10);assert.equal(requests.list.length,4);await capture('last-page');
  const targetLink=area().getByRole('link',{name:'Открыть карточку: '+target.name});await targetLink.click();await main.getByRole('article',{name:'Карточка студии'}).waitFor();assert.equal(requests.details.at(-1),target.id);assert.equal(requests.list.length,4);
- const workLink=main.getByRole('link',{name:/Проект 240/}).first();await workLink.click();await main.getByRole('heading',{name:'Проект 240',exact:true}).waitFor();assert.deepEqual(requests.work.at(-1),[target.id,workId]);assert.equal(requests.details.length,1);assert.equal(requests.list.length,4);assert.match(await main.getByRole('link',{name:'Все работы студии',exact:true}).getAttribute('href'),/page=10&studio=/);
- await page.goto(base+`/usd-pro/${target.id}/works/${workId}`);await main.getByRole('heading',{name:'Проект 240',exact:true}).waitFor();assert.equal(requests.work.length,2);assert.equal(requests.details.length,1);assert.equal(requests.list.length,4);assert.equal(await main.getByRole('link',{name:'Все работы студии',exact:true}).getAttribute('href'),catalog+'&studio='+target.id);
+ // The lazy canonical discussion mounts after the article heading; settle its exact request before measuring legacy ACL traffic.
+ const canonicalDiscussion='/studio-discussions/studios/'+encodeURIComponent(target.id)+'/works/'+encodeURIComponent(workId)+'/discussion';
+ const awaitCanonicalDiscussion=()=>page.waitForResponse(response=>new URL(response.url()).pathname===canonicalDiscussion&&response.status()===200);
+ const workLink=main.getByRole('link',{name:/Проект 240/}).first();await Promise.all([awaitCanonicalDiscussion(),workLink.click()]);await main.getByRole('heading',{name:'Проект 240',exact:true}).waitFor();assert.deepEqual(requests.work.at(-1),[target.id,workId]);assert.equal(requests.details.length,1);assert.equal(requests.list.length,4);assert.match(await main.getByRole('link',{name:'Все работы студии',exact:true}).getAttribute('href'),/page=10&studio=/);
+ await Promise.all([awaitCanonicalDiscussion(),page.goto(base+`/usd-pro/${target.id}/works/${workId}`)]);await main.getByRole('heading',{name:'Проект 240',exact:true}).waitFor();assert.equal(requests.work.length,2);assert.equal(requests.details.length,1);assert.equal(requests.list.length,4);assert.equal(await main.getByRole('link',{name:'Все работы студии',exact:true}).getAttribute('href'),catalog+'&studio='+target.id);
  if(localized){
   for(const [index,id] of legacyIds.entries()){
    const before=[requests.list.length,requests.discussion.length],title='Проект '+(241+index),profile=catalog+'&studio='+encodeURIComponent(id),direct='/usd-pro?'+new URLSearchParams({view:'studios',studio:id,work:'project-1'});
@@ -74,7 +77,7 @@ try{for(const width of getCandidateQaOptions().widths){
    const link=main.getByRole('link',{name:'Открыть работу: '+title,exact:true});assert.equal(await link.getAttribute('href'),direct);await link.click();await main.getByRole('heading',{name:title,exact:true}).waitFor();assert.deepEqual(requests.work.at(-1),[id,'project-1']);
    assert.equal(await main.getByRole('link',{name:'Все работы студии',exact:true}).getAttribute('href'),profile);
    await page.goto(base+direct);await main.getByRole('heading',{name:title,exact:true}).waitFor();assert.deepEqual(requests.work.at(-1),[id,'project-1']);
-   await main.getByRole('link',{name:'Все работы студии',exact:true}).click();await main.getByRole('article',{name:'Карточка студии'}).waitFor();assert.equal(requests.details.at(-1),id);assert.deepEqual([requests.list.length,requests.discussion.length],before,'legacy work must never fan out catalogue or broaden discussion ACL');
+   await main.getByRole('link',{name:'Все работы студии',exact:true}).click();await main.getByRole('article',{name:'Карточка студии'}).waitFor();assert.equal(requests.details.at(-1),id);assert.deepEqual([requests.list.length,requests.discussion.length],before,'legacy work must never fan out catalogue or broaden discussion ACL: '+JSON.stringify(requests.discussion));
    const reads=[requests.list.length,requests.details.length,requests.work.length];await page.goto(base+direct+'&studio=other');await main.getByRole('alert').filter({hasText:'Не удалось проверить публикацию студий.'}).waitFor();assert.deepEqual([requests.list.length,requests.details.length,requests.work.length],reads,'ambiguous legacy query must not fall through to any read');
   }
  }
@@ -104,6 +107,7 @@ try{for(const width of getCandidateQaOptions().widths){
  // Explicit malformed protocol is not legacy; a valid old compact response without marker is.
  markerInvalid=true;await page.goto(base+catalog);await main.getByRole('alert').filter({hasText:'Не удалось проверить публикацию студий.'}).waitFor();assert.ok(requests.settings.every(view=>view==='compact'));markerInvalid=false;newer=false;
  const beforeLegacy=requests.list.length;await page.goto(base+catalog);await found(3).waitFor();assert.equal(await cards().count(),3);assert.equal(requests.list.length,beforeLegacy);assert.equal(requests.settings.at(-1),'site');
+ assert.ok(requests.discussion.every(path=>path===canonicalDiscussion),'only canonical work may request discussion: '+JSON.stringify(requests.discussion));
  console.log(`${engine} ${width}: 263 studios/24-card pages, exact search and cities >100, direct profile/project, bounded API-only reads, stale/error/disabled/owner-hide protection, private application, partner page and old-server fallback${localized?', distinct regional labels':''}.`);
  }finally{await ctx.close()}
 }}finally{await browser.close();await new Promise(r=>server.close(r))}
