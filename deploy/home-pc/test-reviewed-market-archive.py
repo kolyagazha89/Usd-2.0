@@ -95,7 +95,7 @@ class Scope(unittest.TestCase):
         def refuse_api(*args):raise a['Block']('old app probe failed')
         events.clear()
         with patch.dict(rehearsal.__globals__,{'cmd':command,'wait_ready':lambda *a:None,'smoke_api':refuse_api}):
-            with self.assertRaisesRegex(a['Block'],'old app probe failed'):
+            with self.assertRaisesRegex(a['Block'],'OLD_API_BASELINE_SMOKE_CHECK_FAILED'):
                 rehearsal(io.BytesIO(self.data),io.BytesIO(self.manifest),self.permit,self.plan,profile)
         self.assertFalse(any('/app/node_modules/.bin/prisma' in e for e in events));self.assertTrue(any(e[:2]==('volume','rm') for e in events))
     def test_v2_source_mismatch_fails_before_migration(self):

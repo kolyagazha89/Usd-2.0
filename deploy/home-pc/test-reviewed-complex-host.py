@@ -127,6 +127,69 @@ class Lifecycle(unittest.TestCase):
         with self.assertRaises(h['Refused']):h['renewed_permit'](previous,dict(done,phase='RECOVERY_REQUIRED'),previous['nonce'],'f'*32,PLAN,PROFILE,100)
         with self.assertRaises(h['Refused']):h['renewed_permit'](p,dict(done,nonce=p['nonce']),p['nonce'],'0'*32,PLAN,PROFILE,100)
         with self.assertRaises(h['Refused']):h['renewed_permit'](previous,done,previous['nonce'],'f'*32,PLAN,PROFILE,4500)
+    def test_exact_pre_sql_recovery_preserves_original_and_immutable_permit(self):
+        old=PROFILE;new=(PROFILE[0],PROFILE[1],'9'*64);helper='7'*64;p=permit();folder=self.root/'attempt';folder.mkdir()
+        (folder/'backup').mkdir();(folder/'backup'/'postgres.dump').write_bytes(b'preserve this pair')
+        baseline={'actual':'baseline'};self.g.start(p,PLAN,baseline);self.g.phase('RECOVERY_REQUIRED')
+        original=self.g.path.read_bytes();spent=(self.root/('spent-'+p['nonce']+'.json')).read_bytes()
+        a=SimpleNamespace(recovery_baseline=lambda:baseline)
+        with patch.dict(h['recover_pre_sql'].__globals__,{'read_file':lambda path,*args:path.read_bytes()}):
+            result=h['recover_pre_sql'](a,PLAN,p,old,helper,self.g,folder,lambda:True,clock=lambda:100)
+        self.assertEqual(result,'ABORTED_SAFE');self.assertFalse(self.g.path.exists())
+        self.assertEqual((folder/'pre-sql-original-guard.json').read_bytes(),original)
+        self.assertEqual((self.root/('spent-'+p['nonce']+'.json')).read_bytes(),spent)
+        self.assertEqual((folder/'backup'/'postgres.dump').read_bytes(),b'preserve this pair')
+        done=json.loads((self.root/('finished-'+p['nonce']+'.json')).read_text())
+        self.assertEqual(done['phase'],'ABORTED_SAFE')
+        retry=h['renewed_permit'](p,done,p['nonce'],'f'*32,PLAN,old,100)
+        self.assertEqual(retry['package_sha'],old[2]);self.assertEqual(retry['expires'],p['expires']);self.assertEqual(retry['retry_count'],1)
+        with self.assertRaises(h['Refused']):h['renewed_permit'](retry,done,'f'*32,'0'*32,PLAN,new,100)
+        with self.assertRaises(h['Refused']):h['renewed_permit'](p,done,p['nonce'],'f'*32,PLAN,old,4500)
+        with self.assertRaises(h['Refused']):h['renewed_permit'](p,done,p['nonce'],'f'*32,PLAN,new,100)
+    def test_pre_sql_recovery_negative_matrix_never_clears_guard(self):
+        for i,bad in enumerate(('evidence','runtime','oldenv','newenv','log','phase','spent','baseline','authority','verify','noncanonical','extra','finished','renewed')):
+            with self.subTest(bad=bad):
+                folder=self.root/bad;folder.mkdir();g=h['Guard'](folder/'guard',folder);p=permit(f'{i:032x}')
+                before={'a':1};g.start(p,PLAN,before);g.phase('RECOVERY_REQUIRED')
+                if bad=='evidence':g.phase('RECOVERY_REQUIRED',evidence_sha='f'*64)
+                elif bad in ('runtime','oldenv','newenv','log'):
+                    path={'runtime':'runtime.env','oldenv':'old.env','newenv':'new.env','log':'migration.log'}[bad];(folder/path).symlink_to(folder/'missing')
+                elif bad=='phase':g.phase('APPLYING')
+                elif bad=='spent':(folder/('spent-'+p['nonce']+'.json')).write_text('{}')
+                elif bad=='baseline':before={'a':2}
+                elif bad=='authority':p=dict(p,authority='other')
+                elif bad=='noncanonical':g.path.write_bytes(g.path.read_bytes()+b'\n')
+                elif bad=='extra':g.phase('RECOVERY_REQUIRED',unknown='SOMETHING')
+                elif bad in ('finished','renewed'):(folder/(bad+'-'+p['nonce']+'.json')).write_text('{}')
+                oldbytes=g.path.read_bytes();a=SimpleNamespace(recovery_baseline=lambda:before)
+                with patch.dict(h['recover_pre_sql'].__globals__,{'read_file':lambda path,*args:path.read_bytes()}):
+                    with self.assertRaises(h['Refused']):h['recover_pre_sql'](a,PLAN,p,PROFILE,'7'*64,g,folder,lambda:bad!='verify',clock=lambda:100)
+                self.assertEqual(g.path.read_bytes(),oldbytes);self.assertFalse((folder/'pre-sql-recovery.json').exists())
+    def test_historical_recovery_may_close_expired_but_not_renew(self):
+        p=permit();folder=self.root/'attempt';folder.mkdir();baseline={'a':1}
+        self.g.start(p,PLAN,baseline);self.g.phase('RECOVERY_REQUIRED')
+        with patch.dict(h['recover_pre_sql'].__globals__,{'read_file':lambda path,*args:path.read_bytes()}):
+            h['recover_pre_sql'](SimpleNamespace(recovery_baseline=lambda:baseline),PLAN,p,PROFILE,'7'*64,self.g,folder,lambda:True,clock=lambda:6000)
+        done=json.loads((self.root/('finished-'+p['nonce']+'.json')).read_text())
+        with self.assertRaises(h['Refused']):h['renewed_permit'](p,done,p['nonce'],'f'*32,PLAN,PROFILE,6000)
+    def test_legacy_package_is_exact_and_shared_code_cannot_drift(self):
+        old=h['LEGACY_FILES'];package=dict(old)
+        self.assertEqual(h['legacy_scope'](PROFILE,package)[2],h['digest'](old))
+        for key in ('reviewed-complex-host.py','lab/reviewed-market-archive.py','reviewed-market-profile.py','lab/rehearse-schema-data-check.py'):
+            with self.assertRaises(h['Refused']):h['legacy_scope'](PROFILE,dict(package,**{key:'f'*64}))
+    def test_original_and_resume_codes_are_distinct_and_sanitized(self):
+        a=Adapter()
+        a.backup_and_rehearse=lambda deadline:(_ for _ in ()).throw(h['Refused']('ARCHIVE_RESTORE_FAILED'))
+        a.resume_original=lambda:(_ for _ in ()).throw(h['Refused']('APP_HEALTH_PUBLIC_PRERELEASE_FAILED'))
+        with self.assertRaisesRegex(h['Refused'],'PRE_SQL_ARCHIVE_RESTORE_FAILED__RESUME_APP_HEALTH_PUBLIC_PRERELEASE_FAILED'):self.run_window(a)
+        entry=json.loads(self.g.path.read_text());self.assertEqual(entry['failure_code'],'ARCHIVE_RESTORE_FAILED');self.assertEqual(entry['resume_code'],'APP_HEALTH_PUBLIC_PRERELEASE_FAILED')
+        self.assertEqual(h['safe_reason'](h['Refused']('secret url and output')),'UNCLASSIFIED_FAILURE')
+
+    def test_lab_diagnostic_vocabulary_never_emits_arbitrary_stderr(self):
+        for raw in (b'SECRET_TOKEN\n',b'POSTGRES_RESTORE_SECRET_TOKEN\n',b'LAB_SERVICE_NOT_READY\nsecret url',b'bad error'):
+            self.assertEqual(h['lab_reason'](raw),'LAB_SUBPROCESS_FAILED')
+        self.assertEqual(h['lab_reason'](b'POSTGRES_RESTORE_COMMAND_FAILED\n'),'LAB_POSTGRES_RESTORE_COMMAND_FAILED')
+        self.assertEqual(h['lab_reason'](b'CLEANUP_REQUIRED_AFTER_OLD_API_MIGRATED_SMOKE\n'),'LAB_CLEANUP_REQUIRED_AFTER_OLD_API_MIGRATED_SMOKE')
     def test_nsenter_pid_default_fork_and_explicit_command_boundary(self):
         args=h['lab_command']('12345','probe')
         self.assertEqual(args[:8],('/usr/bin/nsenter','--target','12345','--mount','--net','--pid','--','/usr/bin/env'))

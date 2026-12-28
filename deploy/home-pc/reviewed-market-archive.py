@@ -269,45 +269,53 @@ def rehearse(archive,media,permit,plan,profile,tar=None):
     require(not cmd('volume','ls','--filter','name=^'+volume+'$','--format','{{.Name}}',capture=True).strip(),'LAB_NAME_COLLISION')
     for name in (db,api,migration,frontend):
         require(not cmd('ps','-a','--filter','name=^/'+name+'$','--format','{{.Names}}',capture=True).strip(),'LAB_NAME_COLLISION')
+    stage='NETWORK_CREATE'
+    failed=None
     try:
         cmd('network','create','--internal','--label','usd.migration.disposable=true',network);created.append(('network',network))
-        cmd('volume','create','--label','usd.migration.disposable=true',volume);created.append(('volume',volume))
+        stage='VOLUME_CREATE';cmd('volume','create','--label','usd.migration.disposable=true',volume);created.append(('volume',volume))
         created.append(('container',db))
-        cmd('run','-d','--pull','never','--name',db,'--network',network,'--network-alias',db,
+        stage='POSTGRES_START';cmd('run','-d','--pull','never','--name',db,'--network',network,'--network-alias',db,
             '--memory=512m','--memory-swap=512m','--log-driver=none','--security-opt=no-new-privileges',
             '--mount',f'type=volume,source={volume},target=/var/lib/postgresql',
             '-e','POSTGRES_USER=usd','-e','POSTGRES_DB=usd','-e','POSTGRES_PASSWORD='+password,
             '--label','usd.migration.disposable=true',permit['images']['postgres'])
-        wait_ready(db,['pg_isready','-h','127.0.0.1','-U','usd','-d','usd'])
+        stage='POSTGRES_READY';wait_ready(db,['pg_isready','-h','127.0.0.1','-U','usd','-d','usd'])
         # Existing trusted helper checks exact isolated network and sole DB peer,
         # container label, mount, volume; no production name is accepted.
         def checked_db():return profile['CHECK']['DisposableDatabase'](db,command=DOCKER)
-        d=checked_db()
+        stage='POSTGRES_IDENTITY';d=checked_db()
         require(d.json("SELECT to_json(current_setting('server_version_num'))").startswith('18'),'NOT_PG18')
         archive.seek(0)
-        cmd('exec','-i',db,'pg_restore','--exit-on-error','--no-owner','--no-acl','-U','usd','-d','usd',stdin=archive,timeout=1800)
-        baseline=profile['capture_before'](checked_db(),before,after)
+        stage='POSTGRES_RESTORE';cmd('exec','-i',db,'pg_restore','--exit-on-error','--no-owner','--no-acl','-U','usd','-d','usd',stdin=archive,timeout=1800)
+        stage='SOURCE_BASELINE';baseline=profile['capture_before'](checked_db(),before,after)
         source_verified=False
         if permit['version']==2:
-            require(profile['logical_receipt'](checked_db(),baseline)==permit['source_sha'],'SOURCE_TO_RESTORED_LOGICAL_PROOF_MISMATCH')
+            stage='SOURCE_LOGICAL_RECEIPT';require(profile['logical_receipt'](checked_db(),baseline)==permit['source_sha'],'SOURCE_TO_RESTORED_LOGICAL_PROOF_MISMATCH')
             source_verified=True
-        smoke_api(permit['images']['old_api'],network,dburl,api,plan['old']['commit'])
-        require(profile['capture_before'](checked_db(),before,after)==baseline,'OLD_API_CHANGED_BASELINE')
+        stage='OLD_API_BASELINE_SMOKE';smoke_api(permit['images']['old_api'],network,dburl,api,plan['old']['commit'])
+        stage='OLD_API_BASELINE_CHECK';require(profile['capture_before'](checked_db(),before,after)==baseline,'OLD_API_CHANGED_BASELINE')
         created.append(('container',migration))
-        cmd('run','--rm','--pull','never','--name',migration,'--network',network,'--memory=512m','--memory-swap=512m',
+        stage='MIGRATE_RESTORE';cmd('run','--rm','--pull','never','--name',migration,'--network',network,'--memory=512m','--memory-swap=512m',
             '--cap-drop=ALL','--security-opt=no-new-privileges','--log-driver=none',
             '-e','DATABASE_URL='+dburl,'--entrypoint','/app/node_modules/.bin/prisma',permit['images']['new_api'],
             'migrate','deploy','--config','/app/prisma7.config.ts',timeout=1800)
-        result=profile['verify_after'](checked_db(),baseline,before,after)
+        stage='MIGRATED_SEMANTICS';result=profile['verify_after'](checked_db(),baseline,before,after)
         for key in ('new_api','old_api'):
-            smoke_api(permit['images'][key],network,dburl,api,plan['new' if key.startswith('new') else 'old']['commit'])
-            require(profile['verify_after'](checked_db(),baseline,before,after)==result,'API_CHANGED_MIGRATED_BASELINE')
-        for key in ('new_frontend','old_frontend'):smoke_frontend(permit['images'][key],frontend,plan['new' if key.startswith('new') else 'old']['commit'])
-        media_bytes=check_pair(archive,media,permit,tar)
+            stage=key.upper()+'_MIGRATED_SMOKE';smoke_api(permit['images'][key],network,dburl,api,plan['new' if key.startswith('new') else 'old']['commit'])
+            stage=key.upper()+'_MIGRATED_CHECK';require(profile['verify_after'](checked_db(),baseline,before,after)==result,'API_CHANGED_MIGRATED_BASELINE')
+        for key in ('new_frontend','old_frontend'):
+            stage=key.upper()+'_STATIC_SMOKE';smoke_frontend(permit['images'][key],frontend,plan['new' if key.startswith('new') else 'old']['commit'])
+        stage='PAIR_REVERIFY';media_bytes=check_pair(archive,media,permit,tar)
         outcome={'outcome':'ARCHIVE_REHEARSAL_ONLY_NO_ADMISSION','plan_sha':digest(plan),
                  'archive_sha':permit['archive_sha'],'media_sha':permit['media_sha'],'media_manifest_sha':permit['media_manifest_sha'],
                  'source_verified':source_verified,'source_sha':permit.get('source_sha'),'semantic':result,'unauthenticated_routes':SMOKE,'static_frontend_readiness':True,'live_apply_allowed':False,
                  'media_bytes_verified':media_bytes,'media_restore_verified':False,'image_signature_verified':False,'authenticated_acl_verified':False}
+    except BaseException as exc:
+        # Never pass Docker args, database output or raw exceptions to the host.
+        inner=str(exc) if isinstance(exc,Block) and re.fullmatch(r'[A-Z][A-Z0-9_]{2,100}',str(exc)) else 'TIMEOUT' if isinstance(exc,subprocess.TimeoutExpired) else 'COMMAND_FAILED' if isinstance(exc,subprocess.CalledProcessError) else 'CHECK_FAILED'
+        failed=stage+'_'+inner
+        raise Block(failed) from None
     finally:
         # Named resources have random names; remove only objects from this
         # invocation. Failed cleanup is never represented as success.
@@ -319,7 +327,7 @@ def rehearse(archive,media,permit,plan,profile,tar=None):
                         cmd('rm','-f','-v',name)
                 else:cmd(kind,'rm',name)
             except Exception:failures.append(name)
-        require(not failures,'LAB_CLEANUP_REQUIRED')
+        require(not failures,('CLEANUP_REQUIRED_AFTER_'+stage) if failed else 'LAB_CLEANUP_REQUIRED')
     return outcome
 
 def main(argv):
