@@ -26,6 +26,7 @@ import time
 from urllib.parse import urlsplit, unquote, parse_qsl
 
 INSTALL=Path('/usr/local/libexec/usd-reviewed-complex-host')
+RECOVERY_INSTALL=Path('/usr/local/libexec/usd-reviewed-complex-recover.py')
 STATE=Path('/var/lib/usd-deployer')
 GUARD=STATE/'schema-mutation-intent.json' # blocks ordinary protocol3 path, even SIGKILL
 PIN=STATE/'schema-pin'
@@ -55,6 +56,52 @@ IMAGE=re.compile(r'sha256:[0-9a-f]{64}'); IDENT=re.compile(r'[A-Za-z_][A-Za-z0-9
 ENV={'PATH':'/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin','HOME':'/root','LANG':'C','LC_ALL':'C','OPENSSL_CONF':'/dev/null','GIT_TERMINAL_PROMPT':'0'}
 DOCKER=('/usr/bin/docker','--host','unix:///var/run/docker.sock')
 STORAGE_MARGIN=2*1024**3
+# Exact independently reviewed #854 package, never caller-selected digests.
+# The separate recovery-only executable may not replace or reauthorize it.
+LEGACY_FILES={
+ 'reviewed-complex-host.py':'b6ad735051206d04e94fc45b834842c78e54252c4f3df1a8dec2f8f878418e0f',
+ 'lab/reviewed-market-archive.py':'87e67d94122941ff5919a15db4a2348d21f274d261c5abab164ea9aab48a1692',
+ 'reviewed-complex-plan.py':'38ad9e158f24f47eacea752e8f89e11c9305c67f13a7cd84c87e16ec2e43f7ec',
+ 'reviewed-market-profile.py':'7e92cb74bc5743d33b0d3ba619f3b412a4d0152da6eaa15a80dcf04faf2a5b4b',
+ 'rehearse-schema-data-check.py':'b2c373d1b11f5948deedeae13e7486a9be081c5b1a8ee2fe3e9c1cf8859310f8',
+}
+LEGACY_FILES.update({'lab/'+k:v for k,v in tuple(LEGACY_FILES.items()) if k in ('reviewed-complex-plan.py','reviewed-market-profile.py','rehearse-schema-data-check.py')})
+
+def legacy_scope(scope,package):
+    require(package==LEGACY_FILES,'EXACT_PREVIOUS_PACKAGE_CHANGED')
+    return (scope[0],scope[1],digest(LEGACY_FILES))
+
+# Fixed diagnostic vocabulary from the reviewed private adapter. Even a single
+# arbitrary uppercase stderr token is not accepted as a safe diagnostic.
+LAB_STAGES=('NETWORK_CREATE','VOLUME_CREATE','POSTGRES_START','POSTGRES_READY','POSTGRES_IDENTITY',
+ 'POSTGRES_RESTORE','SOURCE_BASELINE','SOURCE_LOGICAL_RECEIPT','OLD_API_BASELINE_SMOKE','OLD_API_BASELINE_CHECK',
+ 'MIGRATE_RESTORE','MIGRATED_SEMANTICS','NEW_API_MIGRATED_SMOKE','OLD_API_MIGRATED_SMOKE',
+ 'NEW_API_MIGRATED_CHECK','OLD_API_MIGRATED_CHECK','NEW_FRONTEND_STATIC_SMOKE','OLD_FRONTEND_STATIC_SMOKE','PAIR_REVERIFY')
+LAB_REASON_CODES=frozenset('''ARCHIVE_CHANGED ARCHIVE_CHANGED_OPEN ARCHIVE_HASH_INVALID ARCHIVE_IMAGE_SCOPE_INVALID
+ARCHIVE_IMAGE_TRANSITION_INVALID ARCHIVE_NONCE_MISMATCH ARCHIVE_NOT_PRIVATE ARCHIVE_PAIR_INVALID ARCHIVE_PERMIT_EXPIRED
+ARCHIVE_PERMIT_FIELDS ARCHIVE_SCOPE_MISMATCH ARCHIVE_SOURCE_PROOF_INVALID CANDIDATE_OCI_IDENTITY_MISMATCH
+CANDIDATE_REVISION_MISMATCH FRONTEND_REVISION_MISMATCH LAB_BUILTIN_NETWORK_INVALID LAB_CAPACITY_INSUFFICIENT
+LAB_CGROUP_MISMATCH LAB_CHECK_FAILED_NO_ADMISSION LAB_CLEANUP_REQUIRED LAB_CONTAINER_ALREADY_EXISTS LAB_DAEMON_FLAGS_MISMATCH
+LAB_DEFAULT_ROUTE_REFUSED LAB_DOCKER_STORAGE_OR_ID_INVALID LAB_IDENTITY_CHANGED LAB_NAMESPACE_NOT_PRIVATE_DAEMON
+LAB_NAME_COLLISION LAB_NETWORK_HAS_PEERS LAB_NETWORK_ID_INVALID LAB_RESOURCE_LIMIT_MISMATCH LAB_SERVICE_NOT_READY
+LAB_VOLUME_ALREADY_EXISTS NOT_PG18 NOT_POSTGRES_CUSTOM_ARCHIVE OLD_API_CHANGED_BASELINE OLD_IMAGE_IDENTITY_MISMATCH
+PAIRED_BACKUP_SHA_MISMATCH PAIR_MANIFEST_CONTENT_MISMATCH PAIR_MANIFEST_INVALID PAIR_MANIFEST_TOO_LARGE
+PG_IMAGE_NOT_OFFICIAL_PIN PINNED_LOCAL_IMAGE_MISSING PRIVATE_PLAN_REQUIRED PRODUCTION_PATH_VISIBLE ROOT_REVIEWED_INSTALL_REQUIRED
+RUSTFS_TAR_SHA_MISMATCH SOURCE_TO_RESTORED_LOGICAL_PROOF_MISMATCH API_CHANGED_MIGRATED_BASELINE UNREVIEWED_LAB_INTERFACE
+UNREVIEWED_LAB_NETWORK UNTRUSTED_CONTEXT UNTRUSTED_FILE UNTRUSTED_PARENT CHECK_FAILED COMMAND_FAILED TIMEOUT'''.split())
+def lab_reason(raw):
+    if not re.fullmatch(rb'[A-Z][A-Z0-9_]{2,100}\n',raw):return 'LAB_SUBPROCESS_FAILED'
+    code=raw.decode('ascii').strip()
+    if code in LAB_REASON_CODES or any(code=='CLEANUP_REQUIRED_AFTER_'+stage or code.startswith(stage+'_') and code[len(stage)+1:] in LAB_REASON_CODES for stage in LAB_STAGES):
+        return 'LAB_'+code
+    return 'LAB_SUBPROCESS_FAILED'
+
+def safe_reason(exc):
+    if isinstance(exc,Refused) and re.fullmatch(r'[A-Z][A-Z0-9_]{2,100}',str(exc)):return str(exc)
+    if isinstance(exc,subprocess.TimeoutExpired):return 'SUBPROCESS_TIMEOUT'
+    if isinstance(exc,subprocess.CalledProcessError):return 'SUBPROCESS_FAILED'
+    return 'UNCLASSIFIED_FAILURE'
+
 
 class Refused(RuntimeError): pass
 
@@ -125,12 +172,14 @@ def durable(path,data,replace=False):
         fsync_dir(path.parent)
     finally:Path(temp).unlink(missing_ok=True)
 
-def cmd(*args,timeout=60,stdin=None,out=None,pass_fds=(),check=True):
+def cmd(*args,timeout=60,stdin=None,out=None,pass_fds=(),check=True,safe_lab=False):
     # Never emit DB URLs, account records, raw inspect/backup output or private logs.
     # Kill the whole private process group on timeout, including the default PID-namespace nsenter fork
     # descendants; an actual Docker resource must still pass post-abort probe.
-    with subprocess.Popen(args,env=ENV,cwd='/',stdin=stdin if stdin is not None else subprocess.DEVNULL,
-       stdout=subprocess.PIPE if out is None else out,stderr=subprocess.DEVNULL,pass_fds=pass_fds,start_new_session=True) as proc:
+    with contextlib.ExitStack() as stack:
+        diagnostic=stack.enter_context(tempfile.TemporaryFile()) if safe_lab else None
+        proc=stack.enter_context(subprocess.Popen(args,env=ENV,cwd='/',stdin=stdin if stdin is not None else subprocess.DEVNULL,
+       stdout=subprocess.PIPE if out is None else out,stderr=diagnostic if diagnostic else subprocess.DEVNULL,pass_fds=pass_fds,start_new_session=True))
         try:stdout,_=proc.communicate(timeout=timeout)
         except BaseException:
             try:os.killpg(proc.pid,signal.SIGTERM)
@@ -141,7 +190,13 @@ def cmd(*args,timeout=60,stdin=None,out=None,pass_fds=(),check=True):
                 except ProcessLookupError:pass
                 proc.communicate()
             raise
-        if check and proc.returncode:raise subprocess.CalledProcessError(proc.returncode,args)
+        if check and proc.returncode:
+            if diagnostic:
+                diagnostic.seek(0);code=diagnostic.read(256)
+                # Private reviewed lab emits only a single sanitized code. Never
+                # copy arbitrary child stderr, Docker errors or process argv.
+                raise Refused(lab_reason(code))
+            raise subprocess.CalledProcessError(proc.returncode,args)
         return stdout if out is None else proc.returncode
 
 def dock(*args,**kw):return cmd(*DOCKER,*args,**kw)
@@ -201,15 +256,15 @@ def execute(adapter,plan,p,profile,guard,verify,*,clock=time.time,monotonic=time
         adapter.promote_pin();guard.phase('PIN_PROMOTED')
         adapter.release();guard.phase('APP_VERIFIED');guard.finish('RELEASED')
         return 'RELEASED'
-    except BaseException:
+    except BaseException as original:
         if not mutated and attempted:
             # Even partially successful quiescence needs restore of original app/media.
             try:adapter.resume_original()
-            except BaseException:
-                guard.phase('RECOVERY_REQUIRED');raise
+            except BaseException as resume:
+                guard.phase('RECOVERY_REQUIRED',failure_code=safe_reason(original),resume_code=safe_reason(resume));raise Refused('PRE_SQL_'+safe_reason(original)+'__RESUME_'+safe_reason(resume)) from None
             try:adapter.verify_abort()
-            except BaseException:
-                guard.phase('ABORTED_LAB_CLEANUP_REQUIRED');raise
+            except BaseException as cleanup:
+                guard.phase('ABORTED_LAB_CLEANUP_REQUIRED',failure_code=safe_reason(original),cleanup_code=safe_reason(cleanup));raise Refused('PRE_SQL_'+safe_reason(original)+'__CLEANUP_'+safe_reason(cleanup)) from None
             guard.finish('ABORTED_SAFE')
         else:
             # Once schema mutation is possible, never replay, clear guard, or
@@ -218,6 +273,46 @@ def execute(adapter,plan,p,profile,guard,verify,*,clock=time.time,monotonic=time
                 if schema_ok:adapter.rollback_compatible()
             finally:guard.phase('RECOVERY_REQUIRED')
         raise
+
+def recover_pre_sql(adapter,plan,p,scope,helper_sha,guard,folder,verify,*,clock=time.time):
+    # This operation NEVER calls quiesce/apply/resume/rollback or deletes archives.
+    # Durable evidence_sha is written before APPLYING; its absence is mandatory,
+    # even if a failed migration happens to leave a schema with familiar names.
+    raw=read_file(guard.path,4096,True);entry=json.loads(raw)
+    spentpath=guard.ledger/('spent-'+p['nonce']+'.json')
+    spentraw=read_file(spentpath,4096,True);spent=json.loads(spentraw)
+    require(type(entry) is dict and type(spent) is dict and type(entry.get('version')) is int and type(spent.get('version')) is int
+            and raw==canonical(entry) and spentraw==canonical(spent),'NONCANONICAL_RECOVERY_LEDGER')
+    expected={'version':1,'purpose':PURPOSE,'nonce':p['nonce'],'plan_sha':digest(plan),'old':plan['old']['commit'],'new':plan['new']['commit'],'baseline_sha':spent.get('baseline_sha'),'phase':'PREPARING'}
+    require(spent==expected and type(spent.get('baseline_sha')) is str and HEX.fullmatch(spent['baseline_sha']),'RECOVERY_SPENT_SCOPE_MISMATCH')
+    extras=set(entry)-set(expected)
+    require(extras<= {'failure_code','resume_code','cleanup_code'} and all(type(entry[k]) is str and re.fullmatch(r'[A-Z][A-Z0-9_]{2,100}',entry[k]) for k in extras)
+            and entry=={**expected,'phase':entry.get('phase'),**{k:entry[k] for k in extras}}
+            and entry.get('phase') in ('RECOVERY_REQUIRED','ABORTED_LAB_CLEANUP_REQUIRED'),'PRE_SQL_GUARD_PROOF_REQUIRED')
+    # Historical root approval can justify read-only recovery even after expiry.
+    # No renewal may use that historical clock; renewal always uses actual now.
+    require(type(p.get('approved_at')) is int and p['approved_at']<=int(clock()),'INVALID_HISTORICAL_OWNER_APPROVAL')
+    require(type(helper_sha) is str and HEX.fullmatch(helper_sha),'INVALID_RECOVERY_HELPER_IDENTITY')
+    permit_valid(p,plan,scope,p['nonce'],p['approved_at'])
+    require(p['retry_count']==0 and not os.path.lexists(guard.ledger/('finished-'+p['nonce']+'.json'))
+            and not os.path.lexists(guard.ledger/('renewed-'+p['nonce']+'.json')),'PRE_SQL_RECOVERY_SCOPE_CONSUMED')
+    def absent():
+        require(not any(os.path.lexists(folder/n) for n in ('evidence.json','migration.log','old.env','new.env','runtime.env')),'SQL_OR_RELEASE_ARTIFACT_PRESENT')
+    absent();require(verify() is True,'HOST_PERMIT_AUTHORITY_CHANGED')
+    baseline=adapter.recovery_baseline()
+    require(digest(baseline)==spent['baseline_sha'],'RECOVERY_BASELINE_CHANGED')
+    absent();require(verify() is True and read_file(guard.path,4096,True)==raw and read_file(spentpath,4096,True)==spentraw,'RECOVERY_LEDGER_CHANGED')
+    # Proof is hash-only, root-private, and retains original guard/spent bytes.
+    proof={'version':1,'purpose':PURPOSE,'nonce':p['nonce'],'plan_sha':digest(plan),'baseline_sha':spent['baseline_sha'],
+           'guard_sha':hashlib.sha256(raw).hexdigest(),'spent_sha':hashlib.sha256(spentraw).hexdigest(),
+           'original_package_sha':scope[2],'recovery_helper_sha':helper_sha,'verified_at':int(clock())}
+    durable(folder/'pre-sql-recovery.json',canonical(proof))
+    durable(folder/'pre-sql-original-guard.json',raw)
+    guard.entry=entry
+    guard.phase('ABORTED_SAFE',recovery_proof_sha=digest(proof),original_package_sha=scope[2],recovery_helper_sha=helper_sha)
+    guard.finish('ABORTED_SAFE')
+    return 'ABORTED_SAFE'
+
 
 class ReadOnlyDB:
     def __init__(self,db,helper):self.db=db;self.helper=helper
@@ -451,7 +546,7 @@ class UbuntuAdapter:
         f=Path('/usr/local/libexec')/name;root_file(f);return cmd(str(f),*args,timeout=120)
     def lab(self,*args,timeout=60):
         pid=verified_lab_pid()
-        return cmd(*lab_command(pid,*args),timeout=timeout)
+        return cmd(*lab_command(pid,*args),timeout=timeout,safe_lab=True)
     def load_lab_images(self):
         # Every ID derives from independently verified current candidate or
         # running rollback/PG image. The isolated adapter checks namespace
@@ -459,7 +554,7 @@ class UbuntuAdapter:
         ids=[*self.oldids.values(),*self.newids.values(),self.pgimage];require(len(set(ids))==5 and all(IMAGE.fullmatch(i) for i in ids),'LAB_IMAGE_IDS_INVALID')
         try:
             proof=obj(self.lab('image-check',*ids));require(proof['lab']==self.lab_id,'LAB_IDENTITY_CHANGED');return
-        except subprocess.CalledProcessError:pass
+        except (subprocess.CalledProcessError,Refused):pass
         initial=obj(self.lab('probe'));require(initial['lab']==self.lab_id,'LAB_IDENTITY_CHANGED')
         pid=verified_lab_pid()
         with subprocess.Popen([*DOCKER,'image','save',*ids],env=ENV,cwd='/',stdout=subprocess.PIPE,stderr=subprocess.DEVNULL) as export:
@@ -519,8 +614,8 @@ class UbuntuAdapter:
         if files:
             validate_pair_devices((self.backup,self.other),found,files=True)
             require(nearest_mount(self.backup,mounts)==Path('/') and nearest_mount(self.other,mounts)==HDD and not any(d in m.parents or m==d for d in (self.backup,self.other) for m in mounts),'PAIR_NESTED_MOUNT_MISMATCH')
-    def preflight(self):
-        require(not os.path.lexists(GUARD) and not os.path.lexists(STATE/'failed-release-sha'),'UNRESOLVED_RELEASE_GUARD')
+    def observe_baseline(self):
+        require(not os.path.lexists(STATE/'failed-release-sha'),'UNRESOLVED_RELEASE_GUARD')
         require(read_file(PIN,private=True).decode().strip()==self.plan['old']['prisma_tree'],'LIVE_SCHEMA_PIN_MISMATCH')
         api,front,db,media=container('usd-home','api'),container('usd-home','frontend'),container('usd-home','db'),container('usd-s3','rustfs')
         self.apiid,self.frontid,self.dbid,self.rustid=map(lambda c:c['Id'],(api,front,db,media))
@@ -555,11 +650,35 @@ class UbuntuAdapter:
         self.verify_devices()
         # Existing archive-only signer: key path is local root; a live permit is independent.
         root_file(ARCHIVE_KEY,True);archivepub=read_file(ARCHIVE_PUBLIC,512);require(self.planner['key_id'](cmd('/usr/bin/openssl','pkey','-in',str(ARCHIVE_KEY),'-pubout'))==self.planner['key_id'](archivepub),'ARCHIVE_SIGNER_KEY_MISMATCH');lab=obj(self.lab('probe'));require(lab['outcome']=='LAB_READINESS_NO_ADMISSION' and lab['live_apply_allowed'] is False and HEX.fullmatch(lab['lab']),'LAB_PROBE_REFUSED');self.lab_id=lab['lab']
+        return {'old':self.old,'new':self.new,'db':self.dbid,'identity':self.db_identity,'volume':self.volume,'images':self.oldids|{'new_'+k:v for k,v in self.newids.items()},'lab':self.lab_id,'retired_ollama_peer':self.ollama_peer,'schema':self.plan['old']['prisma_tree'],'env_sha':hashlib.sha256(self.env).hexdigest(),'compose':self.composedigests}
+    def preflight(self):
+        require(not os.path.lexists(GUARD),'UNRESOLVED_RELEASE_GUARD')
+        baseline=self.observe_baseline()
+        lab=obj(self.lab('probe'));require(lab['lab']==self.lab_id and lab['live_apply_allowed'] is False,'LAB_IDENTITY_CHANGED')
         db_bytes=self.db().json('SELECT to_json(pg_database_size(current_database()))')
         media_bytes=int(cmd('/usr/bin/du','--apparent-size','--bytes','--summarize',str(MEDIA),timeout=120).decode().split()[0])
         require(type(db_bytes) is int and db_bytes>0 and media_bytes>0 and shutil.disk_usage(HDD).free>db_bytes+media_bytes+STORAGE_MARGIN and shutil.disk_usage(STATE).free>db_bytes*3+media_bytes*2+STORAGE_MARGIN and lab['docker_free_bytes']>6*db_bytes+STORAGE_MARGIN,'INSUFFICIENT_FRESH_BACKUP_OR_LAB_SPACE')
         self.load_lab_images()
-        return {'old':self.old,'new':self.new,'db':self.dbid,'identity':self.db_identity,'volume':self.volume,'images':self.oldids|{'new_'+k:v for k,v in self.newids.items()},'lab':self.lab_id,'retired_ollama_peer':self.ollama_peer,'schema':self.plan['old']['prisma_tree'],'env_sha':hashlib.sha256(self.env).hexdigest(),'compose':self.composedigests}
+        return baseline
+    def recovery_baseline(self):
+        require(read_file(STATE/'deployed-sha',private=True).decode().strip()==self.old,'LIVE_DEPLOYED_SHA_MISMATCH')
+        require(not dock('ps','-a','--filter','name=^/usd-reviewed-migrate-'+self.nonce+'$','--format','{{.Names}}').strip(),'LIVE_MIGRATION_CONTAINER_EXISTS')
+        baseline=self.observe_baseline()
+        containers=(self.apiid,self.frontid,self.dbid,self.rustid)
+        for svc in ('api','frontend'):
+            proof=obj(self.helper('usd-verify-image-signature',svc,self.old))
+            repository='ghcr.io/kolyagazha89/usd-2.0-'+svc
+            require(type(proof) is dict and set(proof)=={'image','revision','id'} and proof['revision']==self.old and proof['id']==self.oldids[svc]
+                    and re.fullmatch(re.escape(repository)+r'@sha256:[0-9a-f]{64}',proof['image']),'OLD_IMAGE_SIGNATURE_CHANGED')
+        # Public helper must actually pass with the original deployed app, not
+        # merely an HTTP 200 on an arbitrary route. Also recheck dormant market.
+        self.health(self.old,self.oldids)
+        lab=obj(self.lab('probe'))
+        require(lab.get('lab')==self.lab_id and lab.get('live_apply_allowed') is False and lab.get('outcome')=='LAB_READINESS_NO_ADMISSION','LAB_IDENTITY_CHANGED')
+        require(read_file(STATE/'deployed-sha',private=True).decode().strip()==self.old and self.observe_baseline()==baseline
+                and containers==(self.apiid,self.frontid,self.dbid,self.rustid),'RECOVERY_BASELINE_DRIFT')
+        require(not dock('ps','-a','--filter','name=^/usd-reviewed-migrate-'+self.nonce+'$','--format','{{.Names}}').strip(),'LIVE_MIGRATION_CONTAINER_EXISTS')
+        return baseline
     def quiesce(self):
         dock('stop','-t','30',self.apiid,timeout=45);dock('pause',self.rustid);self.assert_quiesced()
     def backup_and_rehearse(self,deadline):
@@ -655,18 +774,20 @@ class UbuntuAdapter:
         item=container('usd-s3','rustfs',True);require(item['Id']==self.rustid,'RUSTFS_CONTAINER_CHANGED')
         if item['State']['Paused']:dock('unpause',self.rustid)
     def health(self,rev,ids):
+        reason='UNKNOWN'
         for _ in range(12):
             try:
+                step='APP_IMAGES'
                 for svc in ('api','frontend'):
                     item=container('usd-home',svc);require(item['Image']==ids[svc] and item['Config']['Image']=='ghcr.io/kolyagazha89/usd-2.0-'+svc+':'+rev,'APP_IMAGE_MISMATCH')
-                api=container('usd-home','api');db=container('usd-home','db');verify_runtime_env(read_runtime_env()[0],api,db)
+                step='APP_DATABASE';api=container('usd-home','api');db=container('usd-home','db');verify_runtime_env(read_runtime_env()[0],api,db)
                 runtime,volume=verify_db(api,db)
                 require(db['Id']==self.dbid and runtime==self.runtime_url and volume==self.volume and self.identity()==self.db_identity and actual_app_identity(api['Id'])==self.db_identity,'APP_DATABASE_IDENTITY_CHANGED')
                 statusjs="(async()=>{const r=await fetch('http://127.0.0.1:3000/market/status',{signal:AbortSignal.timeout(5000)});if(r.status!==200)process.exit(1);const x=await r.json();if(x.enabled!==false||x.sandbox!==false||x.storefrontOpen!==false||x.commercial===true||x.stockOperations===true||x.offline===true)process.exit(1)})().catch(()=>process.exit(1))"
-                dock('exec',api['Id'],'node','-e',statusjs,timeout=10)
-                self.helper('usd-verify-prerelease',rev);return
-            except (Refused,subprocess.SubprocessError):time.sleep(5)
-        raise Refused('APPLICATION_ACCEPTANCE_FAILED')
+                step='MARKET_DORMANCY';dock('exec',api['Id'],'node','-e',statusjs,timeout=10)
+                step='PUBLIC_PRERELEASE';self.helper('usd-verify-prerelease',rev);return
+            except (Refused,subprocess.SubprocessError) as exc:reason=step+'_'+safe_reason(exc);time.sleep(5)
+        raise Refused('APP_HEALTH_'+reason)
     def resume_original(self):
         self.media_resume();item=container('usd-home','api',True);require(item['Id']==self.apiid,'ORIGINAL_API_ID_CHANGED')
         if not item['State']['Running']:dock('start',self.apiid)
@@ -692,8 +813,16 @@ class UbuntuAdapter:
 
 
 def main(argv):
-    require(os.geteuid()==0 and sys.flags.isolated==1 and Path(__file__)==INSTALL/'reviewed-complex-host.py','ROOT_REVIEWED_INSTALL_REQUIRED')
-    require((len(argv)==2 and argv[0]=='status' and NONCE.fullmatch(argv[1])) or (len(argv)==3 and argv[0] in ('permit-template','preflight','run') and argv[1] in PROFILES and NONCE.fullmatch(argv[2])) or (len(argv)==5 and argv[0]=='approve' and argv[1] in PROFILES and NONCE.fullmatch(argv[2]) and HEX.fullmatch(argv[3]) and argv[4]=='--owner-confirmed') or (len(argv)==4 and argv[0]=='renew-safe-abort' and argv[1] in PROFILES and NONCE.fullmatch(argv[2]) and NONCE.fullmatch(argv[3]) and argv[2]!=argv[3]),'USAGE: status NONCE | permit-template|preflight|run PROFILE NONCE | approve PROFILE NONCE PLAN_SHA --owner-confirmed | renew-safe-abort PROFILE OLD_NONCE NEW_NONCE')
+    recovery_only=Path(__file__)==RECOVERY_INSTALL
+    require(os.geteuid()==0 and sys.flags.isolated==1 and (recovery_only or Path(__file__)==INSTALL/'reviewed-complex-host.py'),'ROOT_REVIEWED_INSTALL_REQUIRED')
+    # The recovery copy is an independent restricted executable. The regular
+    # installed package remains byte-for-byte identical during recovery.
+    if recovery_only:
+        require(len(argv)==3 and argv[0]=='recover-pre-sql','RECOVERY_EXECUTABLE_READ_ONLY_SCOPE')
+        root_file(RECOVERY_INSTALL)
+        helper_sha=file_hash(RECOVERY_INSTALL)
+    else:require(not argv or argv[0]!='recover-pre-sql','RECOVERY_ONLY_EXECUTABLE_REQUIRED')
+    require((len(argv)==2 and argv[0]=='status' and NONCE.fullmatch(argv[1])) or (len(argv)==3 and argv[0] in ('permit-template','preflight','run','recover-pre-sql') and argv[1] in PROFILES and NONCE.fullmatch(argv[2])) or (len(argv)==5 and argv[0]=='approve' and argv[1] in PROFILES and NONCE.fullmatch(argv[2]) and HEX.fullmatch(argv[3]) and argv[4]=='--owner-confirmed') or (len(argv)==4 and argv[0]=='renew-safe-abort' and argv[1] in PROFILES and NONCE.fullmatch(argv[2]) and NONCE.fullmatch(argv[3]) and argv[2]!=argv[3]),'USAGE: status NONCE | permit-template|preflight|run|recover-pre-sql PROFILE NONCE | approve PROFILE NONCE PLAN_SHA --owner-confirmed | renew-safe-abort PROFILE OLD_NONCE NEW_NONCE')
     require(not any(k.startswith(('DOCKER_','COMPOSE_','LD_','PYTHON','GIT_','OPENSSL_')) for k in os.environ),'UNTRUSTED_CONTEXT');os.umask(0o077)
     for path in (STATE,WORK):private_dir(path)
     if argv[0]=='status':
@@ -754,8 +883,14 @@ def main(argv):
         current={name:file_hash(INSTALL/name) for name in names}
         for name in labnames:root_file(LAB_INSTALL/name);current['lab/'+name]=file_hash(LAB_INSTALL/name)
         require(digest(current)==scope[2],'REVIEWED_PACKAGE_CHANGED');return True
-    permit_valid(permit,plan,scope,argv[2],int(time.time()));verify()
     adapter=UbuntuAdapter(plan,permit,planner,profile,folder)
+    if argv[0]=='recover-pre-sql':
+        require(recovery_only and legacy_scope(scope,package)==scope,'EXACT_PREVIOUS_PACKAGE_CHANGED')
+        def verify_recovery():
+            require(root_file(RECOVERY_INSTALL) and file_hash(RECOVERY_INSTALL)==helper_sha,'RECOVERY_HELPER_CHANGED')
+            return verify()
+        outcome=recover_pre_sql(adapter,plan,permit,scope,helper_sha,Guard(GUARD,WORK),folder,verify_recovery);print(outcome);return 0
+    permit_valid(permit,plan,scope,argv[2],int(time.time()));verify()
     outcome=execute(adapter,plan,permit,scope,Guard(GUARD,WORK),verify);print(outcome);return 0
 
 if __name__=='__main__':
