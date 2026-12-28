@@ -87,6 +87,7 @@ describe('Signed LAN stage export',()=>{
      audioComponents:[],batteries:[],generators:[],headUnits:[],
     }],
    }])},
+   $executeRaw:jest.fn<() => Promise<any>>().mockResolvedValue(0),
    venueSyncAuthorization:{create:jest.fn<() => Promise<any>>().mockResolvedValue({id:'grant1'})},
    auditLog:{create:jest.fn<() => Promise<any>>().mockResolvedValue({id:'log1'})},
    $transaction:async(fn:(tx:any)=>Promise<any>)=>fn(prisma),
@@ -128,6 +129,7 @@ describe('Signed LAN stage export',()=>{
    expect(prisma.participant.findMany).toHaveBeenCalledWith(expect.objectContaining({
     where:{mergeAsSource:{is:null}},select:expect.objectContaining({id:true,lastName:true}),
    }));
+   expect(prisma.$executeRaw).toHaveBeenCalledWith(expect.arrayContaining(["SET LOCAL TIME ZONE 'UTC'"]));
    expect(prisma.venueSyncAuthorization.create).toHaveBeenCalledWith(expect.objectContaining({
     data:expect.objectContaining({stageId,baselineSha256:pkg.integrity.sha256}),
    }));

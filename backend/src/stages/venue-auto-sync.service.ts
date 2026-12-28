@@ -1,3 +1,4 @@
+import {withUtcVenueGrant} from './venue-grant-time';
 import {
  BadRequestException,ConflictException,ForbiddenException,Injectable,Logger,
  ServiceUnavailableException,UnauthorizedException,
@@ -99,11 +100,11 @@ export class VenueAutoSyncService {
   const auth=await import('../../scripts/venue-sync/authority.mjs');
   const {openVenueReturn}=await import('../../scripts/venue-sync/venue-return-package.mjs');
   const {applyCompleteVenueJournal}=await import('../../scripts/venue-sync/full-return-apply.mjs');
-  const {postgresFullVenueAdapter}=await import('../../scripts/venue-sync/venue-full-adapter.mjs');
+  const {postgresAuthorizedVenueAdapter}=await import('../../scripts/venue-sync/venue-central-authority.mjs');
   const token=match[1];
-  const grant=await this.prisma.venueSyncAuthorization.findUnique({
+  const grant=await withUtcVenueGrant(this.prisma,tx=>tx.venueSyncAuthorization.findUnique({
    where:{tokenHash:auth.tokenHash(token)},
-  });
+  }));
   if(!grant)throw new UnauthorizedException('Доступ площадки не найден');
   let trusted:{fingerprint:string;baselineSha256:string};
   try{trusted=auth.checkAuthority(grant,token,body.publicKeyPem,body.stageId)}
@@ -119,11 +120,12 @@ export class VenueAutoSyncService {
   }catch{throw new BadRequestException('Подпись или целостность журнала не подтверждены')}
   // Pair first Ed25519 key on successful signature verification. Other laptops
   // cannot silently replace it, even when a copy of the stage file leaks.
-  const pin=await this.prisma.venueSyncAuthorization.updateMany({
-   where:{id:grant.id,revokedAt:null,
+  const publicKeyPem=body.publicKeyPem;
+  const pin=await withUtcVenueGrant(this.prisma,tx=>tx.venueSyncAuthorization.updateMany({
+   where:{id:grant.id,revokedAt:null,expiresAt:{gt:new Date()},
     OR:[{venueFingerprint:null},{venueFingerprint:trusted.fingerprint}]},
-   data:{venueFingerprint:trusted.fingerprint,venuePublicKeyPem:body.publicKeyPem},
-  });
+   data:{venueFingerprint:trusted.fingerprint,venuePublicKeyPem:publicKeyPem},
+  }));
   if(pin.count!==1)throw new UnauthorizedException('Устройство отвязано');
   // This digest binds approvals to immutable journal events, not randomized
   // AES-GCM envelopes. Re-export/re-encryption preserves the reviewed identity.
@@ -139,7 +141,7 @@ export class VenueAutoSyncService {
    connected=true;
    const database=(await client.query('SELECT current_database() AS db')).rows[0]?.db;
    if(/^usd_venue(?:_|$)/.test(database??''))throw new Error('Not central DB');
-   const adapter=postgresFullVenueAdapter(client);
+   const adapter=postgresAuthorizedVenueAdapter(client,{...grant,venueFingerprint:trusted.fingerprint});
    report=await retryVenueTransaction(()=>applyCompleteVenueJournal(snapshot,adapter,{
     apply:true,stageId:body.stageId,baselineSha256:trusted.baselineSha256,
     baselineIssuedAt:grant.createdAt,
@@ -148,6 +150,8 @@ export class VenueAutoSyncService {
    }));
   }catch(error){
    if(!connected)this.failed('RETURN_DB_UNAVAILABLE',error,reference);
+   if(errorCode(error)==='RETURN_AUTHORIZATION_EXPIRED')
+    throw new UnauthorizedException('Доступ площадки отозван или истёк');
    if(error instanceof Error&&/MANUAL_REVIEW|DUPLICATE_CAR_PLATE|DUPLICATE_PARTICIPANT_NAME/.test(error.message)){
     const conflicts=await this.reviews.preview(snapshot);
     if(conflicts.length){
@@ -181,9 +185,9 @@ export class VenueAutoSyncService {
   }catch(error){this.failed('RETURN_FINALIZE_FAILED',error,reference)}
   try{
    if(approval.reviewId)await this.reviews.applied(approval.reviewId);
-   await this.prisma.venueSyncAuthorization.updateMany({
+   await withUtcVenueGrant(this.prisma,tx=>tx.venueSyncAuthorization.updateMany({
     where:{id:grant.id,acceptedAt:null},data:{lastJournalHash:report.journalEndHash,acceptedAt:new Date()},
-   });
+   }));
   }catch(error){this.failed('RETURN_ACK_FAILED',error,reference)}
   return {accepted:true,databaseSynchronized:true,derivedRankingsRebuilt:true,
    stageId:body.stageId,journalEndHash:report.journalEndHash,totalEvents:report.totalEvents,

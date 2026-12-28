@@ -143,6 +143,33 @@ suite('vehicle consolidation on isolated PostgreSQL 18',()=>{
       expect(await db.auditLog.count({where:{userId:ids.admin,action:'VENUE_UNUSED_GRANT_CLOSED',entityId:grantId}})).toBe(1);
     }finally{await db.venueSyncAuthorization.deleteMany({where:{id:grantId}})}
   });
+  it('does not lose an active grant on a non-UTC API connection and records exact revocation time',async()=>{
+    const pair={sourceId:ids.source,targetId:ids.target,requestId:(await service.list(ids.admin,true))[0].id};
+    const grantId=marker+'-zone-grant', expires=new Date(Date.now()+20*60*1000);
+    const previous=process.env.DATABASE_URL!;
+    const nonUtc=new URL(previous);nonUtc.searchParams.set('options','-c timezone=America/New_York');
+    let remote:PrismaService;
+    try{process.env.DATABASE_URL=nonUtc.href;remote=new PrismaService();}
+    finally{process.env.DATABASE_URL=previous;}
+    await remote.$connect();
+    try{
+      expect((await remote.$queryRaw<{zone:string}[]>`SELECT current_setting('TimeZone') AS zone`)[0].zone).toBe('America/New_York');
+      await db.$executeRaw`INSERT INTO "VenueSyncAuthorization" (id,"stageId","baselineSha256","tokenHash","expiresAt") VALUES (${grantId},${ids.stage},${randomUUID().replace(/-/g,'').repeat(2)},${randomUUID().replace(/-/g,'').repeat(2)},${expires.toISOString()}::timestamptz)`;
+      const alternate=new CarMergeService(remote);
+      const preview=await alternate.preview(ids.admin,pair);
+      expect(preview.conflicts.join(' ')).toMatch(/действующий офлайн-пакет/);
+      expect(preview.closableVenueGrants).toEqual([expect.objectContaining({id:grantId,expiresAt:expires.toISOString()})]);
+      const start=Date.now();
+      await alternate.closeUnusedVenueGrant(ids.admin,{...pair,grantId,fingerprint:preview.fingerprint,confirmation:'ЗАКРЫТЬ',noLocalDataConfirmed:true});
+      const [{epoch}]=await db.$queryRaw<{epoch:string}[]>`SELECT (extract(epoch from "revokedAt")*1000)::text AS epoch FROM "VenueSyncAuthorization" WHERE id=${grantId}`;
+      expect(Number(epoch)).toBeGreaterThanOrEqual(start);
+      expect(Number(epoch)).toBeLessThanOrEqual(Date.now());
+      expect((await remote.$queryRaw<{zone:string}[]>`SELECT current_setting('TimeZone') AS zone`)[0].zone).toBe('America/New_York');
+    }finally{
+      await db.venueSyncAuthorization.deleteMany({where:{id:grantId}});
+      await remote.$disconnect();
+    }
+  });
   it('rejects stale confirmation, then transfers dependent IDs and deletes only the duplicate atomically',async()=>{
     const [request]=await service.list(ids.admin,true);
     const pair={sourceId:ids.source,targetId:ids.target,requestId:request.id};

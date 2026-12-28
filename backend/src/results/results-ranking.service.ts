@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 
 import { isBassRaceClass } from '../common/bassrace-class';
 import { PrismaService } from '../prisma/prisma.service';
+import { readSignedVenueBanSnapshot } from '../stages/venue-disqualification-snapshot';
 
 @Injectable()
 export class ResultsRankingService {
@@ -23,6 +24,13 @@ export class ResultsRankingService {
 
     if (!stage) {
       throw new NotFoundException('Этап не найден');
+    }
+
+    // Venue packages contain signed admission evidence rather than local
+    // disciplinary rows. Never infer that an empty local table means no bans.
+    if (process.env.USD_VENUE_LAN_MODE === 'true') {
+      const records = await readSignedVenueBanSnapshot(tx, stage.id, stage.seasonId);
+      return [...new Set(records.map(record => record.participantId))];
     }
 
     const disqualifications =
@@ -59,10 +67,24 @@ export class ResultsRankingService {
     stageId: string,
     classId: string,
   ) {
-    return this.prisma.$transaction(tx => this.recalculateInTransaction(tx, stageId, classId));
+    return this.prisma.$transaction(
+      tx => this.recalculateInTransaction(tx, stageId, classId),
+      { isolationLevel: 'ReadCommitted' },
+    );
+  }
+
+  async lockStageClass(tx: any, stageId: string, classId: string) {
+      // A second recalculator must wait BEFORE it reads registrations or
+      // results. Otherwise its stale snapshot can clear a newer result's
+      // place after another recalculation committed. Use a two-key advisory
+      // namespace, disjoint from the single-key stage/registration locks.
+      await tx.$executeRaw`
+        SELECT pg_advisory_xact_lock(hashtext(${'usd-result-rank:' + stageId}), hashtext(${classId}))
+      `;
   }
 
   async recalculateInTransaction(tx: any, stageId: string, classId: string) {
+      await this.lockStageClass(tx, stageId, classId);
       const stageClass =
         await tx.stageClass.findUnique({
           where: {

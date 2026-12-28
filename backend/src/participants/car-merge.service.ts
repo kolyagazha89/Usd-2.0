@@ -122,6 +122,10 @@ export class CarMergeService {
   }
 
   private async plan(tx:Tx,p:Pair){
+    // The pending venue grant cutoff, displayed expiry and any subsequent
+    // revoke timestamp must refer to exact instants, not the DB session zone.
+    // This transaction-local setting also keeps the preview fingerprint stable.
+    await tx.$executeRaw`SET LOCAL TIME ZONE 'UTC'`;
     const {source,target,ids}=await this.lockCars(tx,p.sourceId,p.targetId);
     const related={carId:{in:ids}};
     const [registrations,configs,records,journal,steps,calculations,follows,media,foreignKeys,requests]=await Promise.all([

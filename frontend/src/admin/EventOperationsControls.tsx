@@ -1,3 +1,4 @@
+import './competition-operator-polish.css';
 import {useViewState} from './view-state';
 
 export function EventOperationsStagePicker({viewKey,stageId,stageName,children}:{viewKey:string;stageId:string;stageName?:string;children:React.ReactNode}){

@@ -78,6 +78,9 @@ try {
   const apiPath=url.pathname.replace(/^\/api\//,'/');
   const isApi = url.hostname==='api.usd-russia.ru'||url.pathname.startsWith('/api/');
   if (!isApi) return url.origin===new URL(base).origin?route.continue():route.abort();
+  // Match the API's authenticated cross-origin contract, including WebKit's
+  // preflight for a passport opened from an authenticated session.
+  if(request.method()==='OPTIONS')return route.fulfill({status:204,headers:{'access-control-allow-origin':new URL(base).origin,'access-control-allow-credentials':'true','access-control-allow-methods':'GET,HEAD,POST,OPTIONS','access-control-allow-headers':request.headers()['access-control-request-headers']??'content-type,authorization'}});
   calls.push(apiPath);
   let body = [];
   let status = 200;
@@ -584,7 +587,7 @@ try {
    const rails=await page.evaluate(()=>({header:document.querySelector('.u-header-inner').getBoundingClientRect().left,page:document.querySelector('.p-inner-page').getBoundingClientRect().left}));
    assert.ok(Math.abs(rails.header-rails.page)<1,'public heading and header share the same rail at '+width);
   }
-  if(width>1100){
+  {
    const menu=page.getByRole('navigation',{name:'Основная навигация'});
    const disclosure=menu.getByRole('button',{name:'Открыть меню',exact:true});
    await disclosure.click();
@@ -593,6 +596,8 @@ try {
    const box=await hall.boundingBox();
    assert.ok(box&&box.x>=0&&box.x+box.width<=width,'Hall of Fame link fits desktop menu '+width);
    assert.equal(await hall.getAttribute('aria-current'),'page');
+   assert.equal(await hall.getAttribute('href'),'/hall-of-fame');
+   await hall.click({trial:true});
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'open desktop menu overflow '+width);
    await page.keyboard.press('Escape');
    await disclosure.waitFor({state:'visible'});

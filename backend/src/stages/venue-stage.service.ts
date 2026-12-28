@@ -1,3 +1,4 @@
+import {withUtcVenueGrant} from './venue-grant-time';
 import { ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { signVenueStageSnapshot, VENUE_STAGE_TTL_MS, type VenueStageSnapshot } from './venue-stage-package';
@@ -263,7 +264,7 @@ export class VenueStageService {
   catch{throw new ServiceUnavailableException('Не удалось подписать пакет этапа; обратитесь к администратору сервера')}
   // Export audit stores only metadata and digest, not the participant roster.
   // Export only after the audit transaction succeeds.
-  await this.prisma.$transaction(async tx=>{
+  await withUtcVenueGrant(this.prisma,async tx=>{
    await tx.venueSyncAuthorization.create({data:{
     stageId:id,baselineSha256:signed.integrity.sha256,
     tokenHash:createHash('sha256').update(syncToken).digest('hex'),expiresAt:syncExpires,createdAt:generatedAt,

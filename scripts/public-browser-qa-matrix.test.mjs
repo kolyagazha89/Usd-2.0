@@ -115,3 +115,32 @@ test('candidate checks authorize the exact main SHA and deployed browser checks 
   assert.match(live,/run: node scripts\/public-browser-qa\.mjs/);
   assert.doesNotMatch(live,/continue-on-error|self-hosted/);
 });
+
+test('owner passport links and authority have permanent Chromium/WebKit and isolated PostgreSQL coverage',()=>{
+  const dedicated=readFileSync(path.join(root,'.github/workflows/studio-owner-visibility-ci.yml'),'utf8');
+  // Stacked audit PRs must exercise these paths as well as future direct main PRs.
+  assert.match(dedicated,/pull_request:\n    paths:/);
+  assert.match(dedicated,/'backend\/src\/participants\/\*\*'/);
+  assert.match(dedicated,/'backend\/test\/public-studio-ownership\.e2e-spec\.ts'/);
+  assert.match(dedicated,/'frontend\/src\/public\/AthletePassport\.tsx'/);
+  assert.match(dedicated,/'frontend\/src\/public\/athlete-passport\.css'/);
+  assert.match(dedicated,/'scripts\/studio-owner-badge-browser-qa\.mjs'/);
+  assert.match(dedicated,/image: postgres:18\b/);
+  const pg=dedicated.slice(dedicated.indexOf('      - name: Verify the public owner badge over real participant and studio authority'),dedicated.indexOf('\n  browser:'));
+  assert.match(pg,/USD_PUBLIC_STUDIO_OWNERSHIP_TEST: '1'/);
+  assert.match(pg,/127\.0\.0\.1:5432\/usd_public_studio_ownership_test/);
+  assert.match(pg,/CREATE DATABASE usd_public_studio_ownership_test/);
+  assert.match(pg,/export DATABASE_URL="\$USD_PUBLIC_STUDIO_OWNERSHIP_DATABASE_URL"/);
+  assert.ok(pg.indexOf('prisma migrate deploy')<pg.indexOf('test/public-studio-ownership.e2e-spec.ts'));
+  assert.match(pg,/--runInBand --runTestsByPath test\/public-studio-ownership\.e2e-spec\.ts/);
+  const badgeSteps=[...dedicated.matchAll(/- name: Verify owner passport badge in (Chromium|WebKit) at all seven viewports\n([\s\S]*?)run: node scripts\/studio-owner-badge-browser-qa\.mjs/g)];
+  assert.deepEqual(badgeSteps.map(m=>m[1]),['Chromium','WebKit']);
+  assert.equal((dedicated.match(/run: node scripts\/studio-owner-badge-browser-qa\.mjs/g)||[]).length,2);
+  for(const [_,engine,body] of badgeSteps){
+    assert.match(body,new RegExp('USD_BROWSER_ENGINE: '+engine.toLowerCase()));
+    assert.match(body,/USD_CANDIDATE_QA_WIDTHS: '375,390,430,768,1024,1440,1920'/);
+    assert.match(body,/USD_QA_SHOTS: .*studio-visibility-proof\/owner-passport/);
+    assert.match(body,/!cancelled\(\) && steps\.build\.outcome == 'success'/);
+  }
+  assert.doesNotMatch(dedicated,/continue-on-error/);
+});
