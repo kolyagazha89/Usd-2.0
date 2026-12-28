@@ -205,6 +205,39 @@ test('PG18: approved LINK transfers same signed registration, number, inspection
  }
 });
 
+test('PG18: derived-stage finalizers serialize across separate sessions and release after failure',async()=>{
+ const require=createRequire(import.meta.url);
+ const {withVenueDerivedStageLock}=require('../dist/scripts/finalize-venue-return.js');
+ let entered,release;
+ const started=new Promise(resolve=>{entered=resolve});
+ const hold=new Promise(resolve=>{release=resolve});
+ const order=[];
+ const first=withVenueDerivedStageLock(stage,url,async()=>{order.push('first-enter');entered();await hold;order.push('first-exit');});
+ await Promise.race([started,first.then(()=>{throw Error('derived lock work did not start');})]);
+ const second=withVenueDerivedStageLock(stage,url,async()=>{order.push('second-enter');});
+ try{
+  // Observe a real PostgreSQL waiter rather than relying on arbitrary sleep.
+  let waiting=false;
+  for(let n=0;n<100;n++){
+   const {rows}=await query(`SELECT count(*)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE l.locktype='advisory' AND NOT l.granted AND a.application_name='usd_venue_derived_lock' AND a.datname=current_database()`);
+   if(rows[0].n>0){waiting=true;break;}
+   await new Promise(resolve=>setTimeout(resolve,25));
+  }
+  assert.equal(waiting,true);
+  assert.deepEqual(order,['first-enter']);
+  // The actual signed-return adapter's one-key xact lock is excluded too.
+  await query('BEGIN');
+  try{
+   const {rows}=await query('SELECT pg_try_advisory_xact_lock(hashtext($1)) AS acquired',[stage]);
+   assert.equal(rows[0].acquired,false,'signed journal cannot interleave with derived finalization');
+  }finally{await query('ROLLBACK');}
+  await withVenueDerivedStageLock(uid(999),url,async()=>{order.push('different-stage');});
+ }finally{release();await Promise.all([first,second]);}
+ assert.deepEqual(order,['first-enter','different-stage','first-exit','second-enter']);
+ await assert.rejects(withVenueDerivedStageLock(stage,url,async()=>{throw Error('synthetic derived failure');}),/synthetic derived failure/);
+ assert.equal(await withVenueDerivedStageLock(stage,url,async()=>true),true);
+});
+
 test('PG18 + actual Nest HTTP route: rejected requests roll back and a successful journal replays without duplicates',async()=>{
  const adapter=postgresFullVenueAdapter(client);
  const preview=await applyCompleteVenueJournal(changes,adapter,{...opts,apply:false});

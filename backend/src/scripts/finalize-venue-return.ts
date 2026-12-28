@@ -5,6 +5,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { ResultsRankingService } from '../results/results-ranking.service';
 import { RecordsService } from '../records/records.service';
 import {setTimeout as delay} from 'node:timers/promises';
+import pg from 'pg';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -20,6 +21,35 @@ export async function retryVenueRecordTransaction<T>(work:()=>Promise<T>):Promis
   return work();
 }
 
+/** Hold the shared signed-return stage mutex across derived rebuilding.
+ * Independent Prisma transactions keep their existing isolation and rollback
+ * behavior; neither another finalizer nor a signed return/replay transaction
+ * may interleave its reads/row locks with ranking and record writes.
+ * The owning connection is always closed, including timeout/disconnect. */
+export async function withVenueDerivedStageLock<T>(stageId:string,connectionString:string,work:()=>Promise<T>):Promise<T>{
+  if(!UUID.test(stageId)||!connectionString)throw new Error('Invalid venue finalization scope');
+  const lock=new pg.Client({connectionString,application_name:'usd_venue_derived_lock',connectionTimeoutMillis:10000});
+  let connectionLost=false;
+  lock.on('error',()=>{connectionLost=true;});
+  lock.on('end',()=>{connectionLost=true;});
+  try{
+    await lock.connect();
+    const database=(await lock.query('SELECT current_database() AS dbname')).rows[0]?.dbname;
+    if(typeof database!=='string'||/^usd_venue(?:_|$)/.test(database))throw new Error('Нельзя пересчитывать локальную базу вместо центральной');
+    await lock.query("SET statement_timeout = '12000ms'");
+    // Same one-key namespace as postgresFullVenueAdapter.stage() (xact lock).
+    await lock.query('SELECT pg_advisory_lock(hashtext($1))',[stageId]);
+    const result=await work();
+    // A disconnected session cannot establish a valid completion proof.
+    if(connectionLost)throw new Error('Venue derived lock connection lost');
+    await lock.query('SELECT 1');
+    if(connectionLost)throw new Error('Venue derived lock connection lost');
+    return result;
+  }finally{
+    await lock.end().catch(()=>undefined);
+  }
+}
+
 /**
  * Idempotent derived-data rebuild following a signed central import.
  * Works after a lost HTTP/CLI response: accepted audit receipts are durable.
@@ -29,8 +59,9 @@ export async function finalizeVenueStage(stageId: string, connectionString: stri
   if (!UUID.test(stageId) || !connectionString) {
     throw new Error('Нужны проверенный stageId и центральная DATABASE_URL');
   }
-  const prisma=new PrismaClient({adapter:new PrismaPg({connectionString})});
-  try {
+  return withVenueDerivedStageLock(stageId,connectionString,async()=>{
+   const prisma=new PrismaClient({adapter:new PrismaPg({connectionString})});
+   try {
     const database=await prisma.$queryRawUnsafe<Array<{dbname:string}>>(
       'SELECT current_database() AS dbname');
     if (/^usd_venue(?:_|$)/.test(database[0]?.dbname??'')) {
@@ -82,9 +113,10 @@ export async function finalizeVenueStage(stageId: string, connectionString: stri
       },
     });
     return {stageId,recalculated:true,resultCount:ids.length};
-  } finally {
-    await prisma.$disconnect();
-  }
+   } finally {
+     await prisma.$disconnect();
+   }
+  });
 }
 // Jest ESM loads this module as a service dependency without CommonJS globals.
 // Keep CLI-only execution isolated: production CJS still runs directly.
