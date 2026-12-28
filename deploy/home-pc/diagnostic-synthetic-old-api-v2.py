@@ -167,7 +167,7 @@ def diagnose_old_api(original,enhanced,name,network,dburl,old_image,revision,log
             req(args.count('--name')==1 and args[args.index('--name')+1]==name and args.count('--network')==1 and args[args.index('--network')+1]==network and args[-3:]==[old_image,'node','dist/main.js'] and args.count('--log-driver=none')==1,'UNEXPECTED_OLD_API_DIAGNOSTIC_RUN')
             # Preserve original no-log driver first; the second diagnostic may use bounded local logs.
             if log_driver=='local':
-                idx=args.index('--log-driver=none');args[idx:idx+1]=['--log-driver=local','--log-opt','max-size=1m','--log-opt','max-file=1']
+                idx=args.index('--log-driver=none');args[idx:idx+1]=['--log-driver=local','--log-opt','max-size=1m','--log-opt','max-file=1','--log-opt','compress=false']
             for i,arg in enumerate(args[:-1]):
                 if arg=='-e' and '=' in args[i+1]:
                     key,value=args[i+1].split('=',1)
