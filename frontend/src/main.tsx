@@ -2,6 +2,7 @@ import {updateExistingPushWorker} from './push/update-existing-worker';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import {captureInstallPrompt} from './pwa/install-hint-model';
 import {installAssetPreloadRecovery} from './asset-preload-recovery';
 import CookieNotice from './CookieNotice';
 import VelocityEffects from './public/VelocityEffects';
@@ -24,6 +25,7 @@ const venueTv=window.location.pathname==='/venue/live'
 
 // Handle CSS/chunk requests that race a SHA-pinned frontend image switch.
 installAssetPreloadRecovery();
+if(!venueTv)captureInstallPrompt();
 if(!venueTv)void updateExistingPushWorker(navigator.serviceWorker,window.location.origin);
 
 createRoot(document.getElementById('root')!).render(

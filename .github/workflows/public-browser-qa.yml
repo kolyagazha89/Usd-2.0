@@ -55,6 +55,9 @@ jobs:
         run: |
           node --test scripts/built-route-css.test.mjs
           node scripts/public-entry-budget.mjs
+      - name: Verify planned maintenance and live recovery across both engines
+        if: matrix.suite == 'core-desktop'
+        run: node scripts/maintenance-browser-qa.mjs
       - name: Verify admin drawer touch gestures preserve routes and scrolling
         if: matrix.suite == 'core-desktop'
         run: node scripts/admin-drawer-swipe-browser-qa.mjs
@@ -208,6 +211,13 @@ jobs:
         env:
           # Full original 1440,1024,390,320 candidate matrix preserved.
           USD_CANDIDATE_QA_WIDTHS: ${{ matrix.suite == 'core-mobile' && '390,320' || '1440,1024' }}
+      - name: Verify mobile install suggestion, explicit prompt and private cooldown
+        if: matrix.suite == 'core-mobile'
+        env:
+          USD_PWA_SHOTS: candidate-browser-qa/pwa-install
+        run: |
+          USD_PWA_ENGINE=chromium node scripts/pwa-install-hint-browser-qa.mjs
+          USD_PWA_ENGINE=webkit node scripts/pwa-install-hint-browser-qa.mjs
       - name: Verify PWA safe areas with nonzero status-bar and home-indicator insets
         if: matrix.suite == 'visuals'
         run: node scripts/safe-area-browser-qa.mjs

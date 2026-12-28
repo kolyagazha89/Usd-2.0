@@ -19,6 +19,7 @@ test('every original browser QA and offline boundary step remains exactly once a
   const part = workflow.split('  candidate-accessibility:')[0];
   const scripts = {
     'core-desktop': [
+      'maintenance-browser-qa.mjs',
       'admin-drawer-swipe-browser-qa.mjs',
       'admin-navigation-browser-qa.mjs',
       'admin-result-cards-browser-qa.mjs',
@@ -51,7 +52,12 @@ test('every original browser QA and offline boundary step remains exactly once a
   assert.match(workflow, /1440,1024/);
   assert.match(part, /if: matrix\.suite == 'core-desktop' \|\| matrix\.suite == 'core-mobile'\n\s+run: node scripts\/candidate-browser-qa\.mjs/);
   assert.equal((part.match(/run: node scripts\/candidate-browser-qa\.mjs/g) || []).length, 1);
-  const allSteps = [...part.matchAll(/^\s+- name: ([^\n]+)\n\s+if: matrix\.suite == '([^']+)'\n(?:\s+env:[^\n]*\n(?:\s+[^\n]*\n)*?)?\s+run: node (?:--test )?scripts\/([^\s\n]+)/gm)];
+  // The PWA proof intentionally uses a multiline step for the two engines.
+  // Keep it non-optional, mobile-only, and exactly once for each engine.
+  assert.match(part,/name: Verify mobile install suggestion, explicit prompt and private cooldown\n\s+if: matrix\.suite == 'core-mobile'\n\s+env:\n\s+USD_PWA_SHOTS: candidate-browser-qa\/pwa-install\n\s+run: \|\n\s+USD_PWA_ENGINE=chromium node scripts\/pwa-install-hint-browser-qa\.mjs\n\s+USD_PWA_ENGINE=webkit node scripts\/pwa-install-hint-browser-qa\.mjs/);
+  assert.equal((part.match(/node scripts\/pwa-install-hint-browser-qa\.mjs/g)||[]).length,2);
+
+  const allSteps = [...part.matchAll(/^ {6}- name: ([^\n]+)\n {8}if: matrix\.suite == '([^']+)'\n(?: {8}env:[^\n]*\n(?: {10}[^\n]*\n)*?)? {8}run: node (?:--test )?scripts\/([^\s\n]+)/gm)];
   assert.equal(allSteps.filter(x => x[3] === 'public-browser-qa-matrix.test.mjs' && x[2] === 'core-desktop').length, 1);
   const steps = allSteps.filter(x => x[3] !== 'public-browser-qa-matrix.test.mjs');
   assert.equal(steps.length, expected.length, 'every browser invocation must be gated and retained');

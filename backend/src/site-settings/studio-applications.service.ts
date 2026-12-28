@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {studioApplicationSubmitter,studioSubmitterSelect} from './studio-identities';
 import {fromStudioApplication,studioOwnerVisibilityVersion} from './studio-placement';
 import {reorderStudioWorks} from './studio-work-order';
 import {archivedStudioWorkId,writeStudioDocument,moveStudioDocument} from './studio-work-document';
@@ -394,9 +395,9 @@ export class StudioApplicationsService{
  }
  async queue(actor:Actor,page?:string){
   admin(actor);const position=at(page);
-  const rows=await this.db.studioApplication.findMany({where:{state:'PENDING'},select,
+  const rows=await this.db.studioApplication.findMany({where:{state:'PENDING'},select:{...select,user:{select:studioSubmitterSelect}},
    orderBy:[{createdAt:'asc'},{id:'asc'}],skip:position*limit,take:limit+1});
-  return {items:rows.slice(0,limit).map(stripPrivateUploads),hasMore:rows.length>limit};
+  return {items:rows.slice(0,limit).map(({user,...app})=>({...stripPrivateUploads(app),submitter:studioApplicationSubmitter(user)})),hasMore:rows.length>limit};
  }
  /** The independent catalogue never joins the unbounded registry into the
   * old CMS partners screen. Review the compact rows on their own route. */

@@ -1,0 +1,21 @@
+/* Deliberate isolated component, not a second theme or page-wide SPA reset. */
+.usd-maintenance-page,.usd-maintenance-dialog { color-scheme:dark; color:#f4f4f5; background:#0a0a0b; font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+.usd-maintenance-page { margin:0; display:grid; min-height:100vh; min-height:100svh; place-items:center; padding:24px; box-sizing:border-box; }
+.usd-maintenance-dialog { position:fixed; inset:0; margin:0; width:100%; max-width:none; height:100%; max-height:none; border:0; box-sizing:border-box; padding:24px; overflow:auto; }
+.usd-maintenance-dialog[open] { display:grid; place-items:center; }
+.usd-maintenance-dialog::backdrop { background:#0a0a0b; }
+.usd-maintenance-panel { width:min(440px,100%); box-sizing:border-box; padding-block:20px; text-align:left; }
+.usd-maintenance-logo { width:72px; height:auto; object-fit:contain; display:block; margin-bottom:44px; }
+.usd-maintenance-kicker { color:#b6b6bd; font-size:11px; line-height:1.4; font-weight:700; letter-spacing:.13em; margin:0 0 16px; }
+.usd-maintenance-kicker span { display:inline-block; width:7px; height:7px; border-radius:50%; background:#ef394f; margin-right:6px; vertical-align:1px; }
+.usd-maintenance-panel h1 { margin:0 0 18px; color:#f4f4f5; font:750 clamp(36px,7vw,54px)/1.02 system-ui,sans-serif; letter-spacing:-.05em; text-wrap:balance; overflow-wrap:anywhere; }
+.usd-maintenance-description { margin:0; color:#c6c6cc; line-height:1.6; font-size:17px; max-width:32ch; }
+.usd-maintenance-indicator { margin:32px 0 15px; width:100%; height:2px; background:#28282c; overflow:hidden; }
+.usd-maintenance-indicator span { display:block; width:32%; height:100%; background:#ef394f; animation:usd-maintenance-sweep 2.4s ease-in-out infinite; }
+.usd-maintenance-status { margin:0; color:#a5a5ad; font-size:13px; line-height:1.55; }
+.usd-maintenance-recovered { position:fixed; z-index:11050; inset:auto 14px max(16px,env(safe-area-inset-bottom)); width:min(420px,calc(100vw - 28px)); margin-inline:auto; box-sizing:border-box; border:1px solid #44444c; background:#19191c; color:#f4f4f5; padding:14px; border-radius:12px; box-shadow:0 12px 32px #0009; font:500 14px/1.45 system-ui,sans-serif; }
+.usd-maintenance-recovered button { margin-top:10px; min-height:44px; padding:0 14px; border:0; border-radius:8px; background:#c72a40; color:white; font:700 14px system-ui,sans-serif; cursor:pointer; }
+.usd-maintenance-recovered button:focus-visible { outline:2px solid white; outline-offset:3px; }
+@keyframes usd-maintenance-sweep { 0% { transform:translateX(-100%); } 100% { transform:translateX(420%); } }
+@media(prefers-reduced-motion:reduce) { .usd-maintenance-indicator span { animation:none; } }
+@media(max-height:500px) { .usd-maintenance-logo { margin-bottom:24px; } .usd-maintenance-panel { padding-block:8px; } }

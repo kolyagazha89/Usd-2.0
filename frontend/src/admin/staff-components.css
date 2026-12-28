@@ -1050,20 +1050,22 @@ body .usd-member .member-car-photo-feedback {
 body .participant-portal.usd-member {
  --usd-member-panel:#19232e;
  --usd-member-deep:#111923;
+ --usd-member-copy:#f4f6f9;
  background:radial-gradient(ellipse 70% 350px at 85% 0%,rgba(158,42,63,.11),transparent 80%),#0d131b!important;
 }
 body .participant-portal.usd-member :is(.member-race-card,.member-pass-card,
  .member-garage-panel,.member-results-panel,.member-vehicle-surface,.member-readiness,
  .participant-section,.participant-car-card,.registration-card,
  .participant-registration-detail-card,.configuration-details-page,
- .configuration-editor-page,.config-direction-workspace) {
+ .configuration-editor-page,.config-direction-workspace),
+body .participant-portal.usd-member :is(.member-sport-overview,.member-car-sport) .ath-panel {
  min-width:0;
  max-width:100%;
  border:1px solid var(--usd-member-outline)!important;
  border-radius:var(--usd-round-md)!important;
  background:radial-gradient(ellipse at 85% 0%,rgba(220,45,75,.07),transparent 72%),
   linear-gradient(145deg,var(--usd-member-panel),var(--usd-member-deep))!important;
- color:#f4f6f9;
+ color:var(--usd-member-copy);
  box-shadow:0 14px 38px rgba(0,0,0,.16)!important;
 }
 body .participant-portal.usd-member .member-vehicle-image {min-width:0;background:transparent}

@@ -44,7 +44,8 @@ suite('public studio ownership with PostgreSQL',()=>{
   expect(res.body).not.toHaveProperty('user');
   expect(JSON.stringify(res.body)).not.toContain('Draft name');
   const catalog=new StudioCatalogService(pg);
-  for(const link of links)expect((await catalog.detail(link.id)).item).toMatchObject(link);
+  for(const link of links){expect((await catalog.detail(link.id)).item).toMatchObject(link);expect(await catalog.owner(link.id)).toEqual({owner:{participantId:'owner',name:'Тест Иван',hasPhoto:false}})}
+  for(const n of [3,4,5,6,7,9,10])expect(await catalog.owner(studioId(n))).toEqual({owner:null});
   expect((await read('other').expect(200)).body.ownedStudios).toEqual([{id:studioId(8),name:'Студия 8'}]);
   expect((await read('unlinked').expect(200)).body.ownedStudios).toEqual([]);
   await read('private').expect(404);
@@ -71,9 +72,11 @@ suite('public studio ownership with PostgreSQL',()=>{
     VALUES (${studioId(1)},${id(1)},true,now(),${payload}::jsonb,${payload}::jsonb)`;
   });
   expect((await read('unlinked').expect(200)).body.ownedStudios).toEqual(links.slice(0,1));
+  expect(await new StudioCatalogService(pg).owner(studioId(1))).toEqual({owner:{participantId:'unlinked',name:'Тест Иван',hasPhoto:false}});
   await pg.studioRegistry.update({where:{studioId:studioId(1)},data:{payload:card(1,{hiddenByOwner:true})}});
   expect((await read('unlinked').expect(200)).body.ownedStudios).toEqual([]);
   const catalog=new StudioCatalogService(pg);
   expect((await catalog.detail(studioId(1))).item).toBeNull();
+  expect(await catalog.owner(studioId(1))).toEqual({owner:null});
  });
 });
