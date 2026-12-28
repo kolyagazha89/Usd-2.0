@@ -1,0 +1,54 @@
+/* Keep the moderation surface in the light USD admin workspace. */
+.wiki-forum-admin .wiki-forum-admin-tabs {
+ display:flex;flex-wrap:wrap;align-items:stretch;gap:6px;margin:0 0 16px;padding:5px;border:1px solid #d5dce5;border-radius:10px;background:#edf0f4;width:max-content;max-width:100%;
+}
+.wiki-forum-admin .wiki-forum-admin-tabs button {
+ display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:46px!important;
+ min-width:0;flex:0 0 auto;white-space:normal;margin:0!important;border-radius:7px!important;box-shadow:none!important;
+}
+.wiki-forum-admin .panel {min-width:0;overflow-wrap:anywhere}
+.wiki-forum-admin .panel>.actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-block:8px 16px}
+.wiki-forum-admin .panel>.panel {margin-block:16px}
+.wiki-forum-admin .panel>h2,.wiki-forum-admin .panel>h3 {line-height:1.3;margin:0 0 8px}
+@media(max-width:600px){
+ .wiki-forum-admin .wiki-forum-admin-tabs {gap:5px;margin-bottom:12px;width:100%}
+ .wiki-forum-admin .wiki-forum-admin-tabs button {flex:1 1 0;min-width:0;padding-inline:8px;font-size:12px;gap:4px}
+ .wiki-forum-admin .wiki-forum-admin-tabs button svg {flex:none;width:14px;height:14px}
+ .wiki-forum-admin .panel>.actions {gap:8px;margin-block:8px 12px}
+}
+.wiki-forum-admin .wiki-forum-admin-thread {display:grid;gap:12px;align-content:start}
+.wiki-forum-admin .wiki-forum-admin-thread-head {display:flex;align-items:flex-start;justify-content:space-between;gap:16px;border-bottom:1px solid #dfe4ea;padding-bottom:12px}
+.wiki-forum-admin .wiki-forum-admin-thread-head>div:first-child {min-width:0}
+.wiki-forum-admin .wiki-forum-admin-thread-head h2 {font-size:clamp(1.2rem,2vw,1.55rem);line-height:1.25;margin:0 0 6px}
+.wiki-forum-admin .wiki-forum-admin-thread-head p {color:#536174;margin:0;font-size:13px}
+.wiki-forum-admin .wiki-forum-admin-thread-head>.actions {display:flex;gap:8px;margin:0;flex:none}
+.wiki-forum-admin .wiki-forum-admin-thread>.actions {margin:0;gap:8px}
+.wiki-forum-admin .wiki-forum-admin-thread>.panel {margin:0}
+.wiki-forum-admin .wiki-forum-promotion {background:#f5f7fa;border:1px solid #dbe1e9;box-shadow:none!important;border-radius:10px;padding:16px}
+.wiki-forum-admin .wiki-forum-admin-message {box-shadow:none!important;border-color:#dbe1e9;padding:16px;border-radius:10px}
+@media(max-width:600px){
+ .wiki-forum-admin .wiki-forum-admin-thread-head {display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+ .wiki-forum-admin .wiki-forum-admin-thread-head>.actions {justify-content:flex-start}
+ .wiki-forum-admin .wiki-forum-admin-thread {gap:10px}
+ .wiki-forum-admin .wiki-forum-promotion,.wiki-forum-admin .wiki-forum-admin-message {padding:12px}
+}
+.wiki-forum-admin .wiki-forum-admin-queue {display:grid;gap:12px;min-width:0}
+.wiki-forum-admin .wiki-forum-admin-row {display:grid;gap:8px;align-content:start;margin:0}
+.wiki-forum-admin .wiki-forum-admin-row>button {justify-self:start;margin:0}
+.wiki-forum-admin .wiki-forum-admin-row>:is(h3,p),.wiki-forum-admin .wiki-forum-admin-decision>:is(h3,p) {margin:0}
+.wiki-forum-admin .wiki-forum-admin-row .actions {margin:0;gap:8px}
+.wiki-forum-admin .wiki-forum-admin-meta {font-size:13px;color:#526174;line-height:1.45}
+.wiki-forum-admin .wiki-forum-admin-receipt,.wiki-forum-admin .wiki-forum-admin-error {display:grid;gap:8px;padding:12px;border:1px solid #d5dce5;border-radius:8px;background:#f4f6f9;color:#344053;font-size:14px;line-height:1.45;margin:0 0 12px}
+.wiki-forum-admin .wiki-forum-admin-receipt {background:#edf6f1;border-color:#bad7c5;color:#244b36}
+.wiki-forum-admin .wiki-forum-admin-error {background:#fff1f2;border-color:#efc6cc;color:#922d40}
+.wiki-forum-admin .wiki-forum-admin-error>p {margin:0}
+.wiki-forum-admin .wiki-forum-admin-error>button {justify-self:start;margin:0}
+.wiki-forum-admin .wiki-forum-admin-decision {display:grid;gap:12px;border-color:#cdd5e0;background:#f7f8fa}
+.wiki-forum-admin .wiki-forum-admin-decision label {display:grid;gap:6px;min-width:0}
+.wiki-forum-admin .wiki-forum-admin-decision textarea {width:100%;min-height:84px;resize:vertical}
+.wiki-forum-admin .wiki-forum-admin-decision small {font-size:12px;color:#526174;font-weight:400}
+.wiki-forum-admin .wiki-forum-admin-pager {display:flex;align-items:center;gap:10px;font-size:13px;color:#536174}
+.wiki-forum-admin .wiki-forum-admin-pager button,.wiki-forum-admin .wiki-forum-admin-thread button,.wiki-forum-admin .wiki-forum-admin-queue button,.wiki-forum-admin .wiki-forum-admin-decision button {min-height:44px}
+@media(max-width:600px){.wiki-forum-admin .wiki-forum-admin-queue {gap:10px}.wiki-forum-admin .wiki-forum-admin-row,.wiki-forum-admin .wiki-forum-admin-decision {padding:12px}.wiki-forum-admin .wiki-forum-admin-row>.actions {flex-wrap:wrap}.wiki-forum-admin .wiki-forum-admin-pager {gap:6px}}
+
+.wiki-forum-admin .wiki-forum-admin-author {font-size:13px;line-height:1.45;color:#526174;overflow-wrap:anywhere;margin:0}

@@ -137,3 +137,13 @@ test('feature-gated deep links and reloads match the exact SPA routes without in
  assert.ok(config.includes('~^/equipment(/|[?]|$) "noindex, nofollow";'));
  assert.ok(config.includes('~^/tools/?([?]|$) "noindex, nofollow";'));
 });
+
+
+test('knowledge library and forum use Russian public metadata without changing indexability',()=>{
+ for(const path of ['/news?feed=wiki','/news?feed=wiki&topic=INSTALLATION','/news?feed=wiki&view=write']){
+  const meta=publicSeoMetadata(path);assert.equal(meta.title,'База знаний USD — статьи и инструкции по автозвуку');assert.equal(meta.indexable,isIndexablePublicRoute('/news'));
+ }
+ assert.equal(publicSeoMetadata('/news?feed=wiki&view=forum').title,'Форум автозвука — База знаний USD');
+ assert.equal(publicSeoMetadata('/news/wiki-f0000001-aaaa-4bbb-8ccc-ddddeeeeeeee').title,'Статья — База знаний USD');
+ assert.equal(publicSeoMetadata('/news?feed=garage').title,publicSeoMetadata('/news').title);
+});

@@ -27,7 +27,7 @@ type Notice={id:string;title:string;body:string;path:string;createdAt:string;sta
 type Counts={unread:number;read:number;done:number;total:number};
 type Inbox={items:Notice[];counts:Counts;nextCursor:string|null};
 const labels={UNREAD:'Не просмотрено',READ:'Просмотрено',DONE:'Выполнено'};
-const destinations=new Set(['/admin/components','/admin/components?tab=requests','/admin/profile-links','/admin/participants','/admin/car-merges']);
+const destinations=new Set(['/admin/components','/admin/components?tab=requests','/admin/profile-links','/admin/participants','/admin/car-merges','/admin/news?section=wiki']);
 export default function AdminInboxPage({go,PageFrame}:{go:(path:string)=>void;PageFrame:React.ComponentType<any>}){
  const [filter,setFilter]=useState('all'),[items,setItems]=useState<Notice[]>([]),[counts,setCounts]=useState<Counts|null>(null),[cursor,setCursor]=useState<string|null>(null);
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(''),[error,setError]=useState('');
@@ -55,7 +55,7 @@ export default function AdminInboxPage({go,PageFrame}:{go:(path:string)=>void;Pa
    <p className="admin-inbox-help">Просмотр отмечается отдельно для каждого администратора. Статус «Выполнено» общий: коллеги увидят, что уведомление обработано. Решение по самой заявке принимается в её разделе.</p>
    {error&&<p className="form-error" role="alert">{error}</p>}
    {loading&&<p role="status">Загружаем уведомления…</p>}
-   {!loading&&!error&&!items.length&&<div className="admin-inbox-empty"><Bell size={30}/><h2>Уведомлений нет</h2><p>{filter==='all'?'Новые запросы комплектующих и события привязки профилей появятся здесь.':'С этим статусом пока нет уведомлений.'}</p></div>}
+   {!loading&&!error&&!items.length&&<div className="admin-inbox-empty"><Bell size={30}/><h2>Уведомлений нет</h2><p>{filter==='all'?'Новые заявки, редакционные задачи и события платформы появятся здесь.':'С этим статусом пока нет уведомлений.'}</p></div>}
    <div className="admin-inbox-list">{items.map(notice=><article key={notice.id} className={'admin-inbox-card is-'+notice.status.toLowerCase()}>
     <div className="admin-inbox-card-heading"><span className="admin-inbox-status">{notice.status==='DONE'?<CheckCheck size={15}/>:notice.status==='READ'?<Check size={15}/>:<Bell size={15}/>} {labels[notice.status]}</span><time dateTime={notice.createdAt}>{new Date(notice.createdAt).toLocaleString('ru-RU')}</time></div>
     <h2>{notice.title}</h2><p>{notice.body}</p>

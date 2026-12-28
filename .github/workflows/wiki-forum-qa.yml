@@ -1,0 +1,84 @@
+name: Wiki Forum QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/wiki-forum-qa.yml'
+      - 'backend/prisma/**'
+      - 'backend/src/wiki-forum/**'
+      - 'backend/src/auth/*guard.ts'
+      - 'backend/src/participants/publication-consent.ts'
+      - 'backend/src/participants/participants.service.ts'
+      - 'backend/src/garage-journal/comment-public-profile.ts'
+      - 'backend/test/wiki-forum.e2e-spec.ts'
+      - 'frontend/src/wiki-forum/**'
+      - 'frontend/src/navigation/accountAccess.ts'
+      - 'frontend/src/wiki/**'
+      - 'frontend/src/garage-journal/**'
+      - 'scripts/wiki-forum-browser-qa.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pg18:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgresql://forum_fixture:synthetic-forum@127.0.0.1:5432/usd_wiki_forum_test?schema=public
+      USD_WIKI_FORUM_TEST: '1'
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: forum_fixture
+          POSTGRES_PASSWORD: synthetic-forum
+          POSTGRES_DB: usd_wiki_forum_test
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U forum_fixture -d usd_wiki_forum_test"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - run: bash ../scripts/ci-backend-install.sh
+        working-directory: backend
+      - run: npx --no-install prisma migrate deploy
+        working-directory: backend
+      - run: npm run build
+        working-directory: backend
+      - run: npm run test:e2e -- --runInBand --runTestsByPath test/wiki-forum.e2e-spec.ts
+        working-directory: backend
+  browsers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+    env:
+      USD_BROWSER_TOOLING: /tmp/usd-browser-tooling
+      USD_BROWSER_ENGINE: ${{ matrix.browser }}
+      USD_QA_SHOTS: wiki-forum-qa
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - run: npm install --prefix "$USD_BROWSER_TOOLING" --no-save --no-package-lock playwright@1.64.1
+      - run: npm ci --ignore-scripts --prefix frontend
+      - run: node scripts/wiki-forum-browser-qa.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wiki-forum-${{ matrix.browser }}-${{ github.run_attempt }}
+          path: wiki-forum-qa/
+          if-no-files-found: warn
+          retention-days: 7

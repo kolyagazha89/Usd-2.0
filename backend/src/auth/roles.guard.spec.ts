@@ -70,6 +70,15 @@ describe('RolesGuard', () => {
     await expect(check('GET','/MARKET/ADMIN/COMMERCIAL/ORDERS/order-1/','MarketCommercialOperatorController')).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('keeps Wiki author revert self-service and moderation permanent ADMIN only',async()=>{
+    const user={sub:'author',role:'PARTICIPANT',customRoleId:'role-1'};
+    prisma.role.findUnique.mockResolvedValue({permissions:{wikicontribution:['*'],wikiforum:['*']}});
+    await expect(guard.canActivate(context({method:'POST',path:'/wiki/me/article/revert',user},'WikiContributionController'))).resolves.toBe(true);
+    expect(prisma.role.findUnique).not.toHaveBeenCalled();
+    for(const path of ['/wiki/admin/article/published','/WIKI/ADMIN/article/published/photos/photo/','/wiki/forum/admin/threads/article'])
+      await expect(guard.canActivate(context({method:'GET',path,user},path.includes('forum')?'WikiForumController':'WikiContributionController'))).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('uses the custom role permission matrix for protected modules', async () => {
     const ctx = context({ method: 'GET', path: '/stages', user: { sub: 'custom', role: 'PARTICIPANT', customRoleId: 'role-1' } });
     await expect(guard.canActivate(ctx)).resolves.toBe(true);

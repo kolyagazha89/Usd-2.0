@@ -6,9 +6,9 @@ export function WikiEditorialFields({value,onChange}:{value:WikiEditorial|null;o
  }
  return <>
   <label>Раздел публикации<select value={value?'wiki':'news'} onChange={event=>onChange(event.target.value==='wiki'?newWikiEditorial():null)}>
-   <option value="news">Новости USD</option><option value="wiki">USD Wiki</option>
+   <option value="news">Новости USD</option><option value="wiki">База знаний</option>
   </select></label>
-  {value&&<div className="settings-field-wide panel" aria-label="Данные статьи USD Wiki">
+  {value&&<div className="settings-field-wide panel" aria-label="Данные статьи базы знаний">
    <h3>Редакционные данные</h3><p className="settings-help">Для публикации нужны текст, автор, дата последней проверки и хотя бы один источник. Черновик можно сохранить пустым.</p>
    <div className="settings-form-grid">
     <label>Тема<select value={value.topic} onChange={event=>onChange({...value,topic:event.target.value as WikiEditorial['topic']})}>

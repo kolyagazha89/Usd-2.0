@@ -20,6 +20,7 @@ import {sportAccountPath,sportEventPrefix,sportPushEvents} from './sport-push-ev
 import { safePushPath } from './push-endpoint';
 import {studioAdminCategory,studioDecisionCategory,studioBacklog,studioRequestPrefix,studioAdminPath,studioAcceptedPath,studioDeclinedPath,
  validStudioId,newStudioRequests,newStudioDecisions,decisionEvent,studioStillCurrent} from './studio-push-events';
+import {wikiDecisionCategory,wikiDecisionPath,wikiDecisionEventKey,parseWikiDecisionKey,newWikiDecisions,wikiDecisionStillCurrent} from './wiki-push-events';
 import { configurationStillPending, pendingEquipmentClassProjection } from '../registrations/pending-configuration';
 import type {
   PushAnnouncementDto,
@@ -28,9 +29,9 @@ import type {
 } from './push.dto';
 
 const adminCategories = ['profileLinks', 'catalogRequests', 'externalAchievements',studioAdminCategory] as const;
-type Category = 'registrationOpen' | 'reminders' | 'announcements' | typeof studioDecisionCategory | typeof adminCategories[number];
+type Category = 'registrationOpen' | 'reminders' | 'announcements' | typeof studioDecisionCategory | typeof wikiDecisionCategory | typeof adminCategories[number];
 const adminCategory = (category: Category): category is typeof adminCategories[number] => adminCategories.some(value => value === category);
-const preferenceCategory=(category:Category)=>adminCategory(category)||category===studioDecisionCategory?'announcements':category;
+const preferenceCategory=(category:Category)=>adminCategory(category)||category===studioDecisionCategory||category===wikiDecisionCategory?'announcements':category;
 const achievementBacklog = 'external-achievement-backlog:v1';
 const achievementPrefix = 'external-achievement-request:';
 const achievementPath = '/admin/external-achievements';
@@ -76,6 +77,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
       await this.scheduleCatalogRequests();
       await this.scheduleExternalAchievements().catch(() => this.logger.error('Achievement PUSH preparation failed'));
       await this.scheduleStudioApplications().catch(()=>this.logger.error('Studio PUSH preparation failed'));
+      await this.scheduleWikiDecisions().catch(()=>this.logger.error('Wiki PUSH preparation failed'));
       await this.scheduleSports().catch(()=>this.logger.error('Sports PUSH preparation failed'));
       await this.processQueue();
       await this.pruneHistory();
@@ -90,7 +92,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
   /** History for subscriptions still owned by the requesting account.
    * Provider acceptance is not evidence that a phone displayed a message. */
   async history(userId:string,isAdmin:boolean){
-    const categories=['registrationOpen','reminders','announcements',studioDecisionCategory,...(isAdmin?adminCategories:[])];
+    const categories=['registrationOpen','reminders','announcements',studioDecisionCategory,wikiDecisionCategory,...(isAdmin?adminCategories:[])];
     const rows=await this.db.pushMessage.findMany({
       where:{category:{in:categories},deliveries:{some:{subscription:{userId}}}},
       orderBy:[{createdAt:'desc'},{id:'asc'}],take:50,
@@ -363,6 +365,8 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
     createdByUserId?: string;
     userIds?: string[];
   }) {
+    if(input.category===wikiDecisionCategory&&(input.path!==wikiDecisionPath||input.userIds?.length!==1||!input.userIds[0]||!parseWikiDecisionKey(input.eventKey)))
+      throw new BadRequestException('Некорректное уведомление редакции');
     // Only internal administrative events may use these exact destinations.
     // User-authored announcements still pass the existing public allowlist.
     const path = ((input.category === 'profileLinks' && ['/admin/profile-links', '/admin/participants'].includes(input.path))
@@ -389,7 +393,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
           select: { id: true },
         });
         // Do not consume a moderation event or decision while no eligible device can receive it.
-        if (['externalAchievements',studioAdminCategory,studioDecisionCategory].includes(input.category) && !subscriptions.length) return null;
+        if (['externalAchievements',studioAdminCategory,studioDecisionCategory,wikiDecisionCategory].includes(input.category) && !subscriptions.length) return null;
         return tx.pushMessage.create({
           data: {
             eventKey: input.eventKey,
@@ -630,6 +634,14 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  async scheduleWikiDecisions(now=new Date()){
+    if(!this.transport.configured()||process.env.USD_VENUE_LAN_MODE==='true')return;
+    const message=renderPushTemplate((await this.listTemplates()).templates,'wikiArticleDecision');
+    if(!message)return;
+    for(const row of await newWikiDecisions(this.db,now))
+      await this.enqueue({eventKey:wikiDecisionEventKey(row.id,row.revision),category:wikiDecisionCategory,path:wikiDecisionPath,userIds:[row.userId],...message});
+  }
+
   async scheduleCatalogRequests(now=new Date()) {
     if(!this.transport.configured())return;
     const since=new Date(now.getTime()-86400000);
@@ -809,6 +821,15 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
           skip=!(await studioStillCurrent(this.db,row.message,subscription!.userId,key=>Boolean(renderPushTemplate(templates,key))));
         }catch{
           // A temporary source/settings read failure is not a permanent skip or permission to send.
+          await this.db.pushDelivery.updateMany({where:owned,data:{status:'RETRY',leaseUntil:null,nextAttemptAt:new Date(Date.now()+60000)}});
+          continue;
+        }
+      }
+      if(!skip&&category===wikiDecisionCategory){
+        try{
+          const enabled=Boolean(renderPushTemplate((await this.listTemplates()).templates,'wikiArticleDecision'));
+          skip=!enabled||!(await wikiDecisionStillCurrent(this.db,row.message,subscription!.userId));
+        }catch{
           await this.db.pushDelivery.updateMany({where:owned,data:{status:'RETRY',leaseUntil:null,nextAttemptAt:new Date(Date.now()+60000)}});
           continue;
         }

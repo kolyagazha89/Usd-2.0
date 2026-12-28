@@ -249,7 +249,7 @@ function ToolPage({kind,car,accountId,wikiEnabled,vehicle}:ToolPageProps&{vehicl
     to={toolLink(item,car)} key={item}>{tools[item].title}</Link>)}
   </nav>
   <PublicCalculator key={JSON.stringify([kind,accountId,car])} kind={kind} carId={car} accountId={accountId} vehicle={vehicle}/>
-  {wikiEnabled&&<div className="u-actions"><Link className="u-btn u-quiet" to={wikiPath+'&topic='+calculationGuideTopic[kind]}><BookOpen size={16} aria-hidden/>USD Wiki: {wikiTopics[calculationGuideTopic[kind]]}</Link></div>}
+  {wikiEnabled&&<div className="u-actions"><Link className="u-btn u-quiet" to={wikiPath+'&topic='+calculationGuideTopic[kind]}><BookOpen size={16} aria-hidden/>База знаний: {wikiTopics[calculationGuideTopic[kind]]}</Link></div>}
  </section>;
 }
 

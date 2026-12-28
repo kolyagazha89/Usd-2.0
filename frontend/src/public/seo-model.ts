@@ -62,6 +62,11 @@ export function isIndexablePublicRoute(path:string):boolean{
 type SeoStudioSettings={partners?:unknown;features?:{usdPro?:boolean}};
 export function publicSeoMetadata(path:string,stage?:SeoStage|null,settings?:SeoStudioSettings):SeoMetadata{
  const route=path.split(/[?#]/,1)[0]||'/';
+ const query=new URLSearchParams(path.split('?')[1]?.split('#')[0]??'');
+ if(route==='/news'&&query.get('feed')==='wiki')return query.get('view')==='forum'
+  ?{title:'Форум автозвука — База знаний USD',description:'Вопросы, обсуждения и проверенные решения участников сообщества USD.',indexable:isIndexablePublicRoute(route)}
+  :{title:'База знаний USD — статьи и инструкции по автозвуку',description:'Статьи, практические инструкции и опыт участников с проверяемыми источниками.',indexable:isIndexablePublicRoute(route)};
+ if(/^\/news\/wiki-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(route))return {title:'Статья — База знаний USD',description:'Материалы базы знаний по автозвуку: авторы, источники и редакционная проверка.',indexable:isIndexablePublicRoute(route)};
  const project=studioWorkRoute(path);
  if(route==='/usd-pro'||project){
   const fallback={title:'Студии автозвука',description:'Каталог студий автозвука: услуги, контакты и примеры работ.',indexable:false};

@@ -9,6 +9,7 @@ import {isCandidateApiRequest} from './candidate-browser-qa-config.mjs';
 // Built site, local and synthetic only. A baseline can be supplied for before/after screenshots.
 const dist=resolve(process.env.USD_READING_BUILD??'frontend/dist');
 const baseline=process.env.USD_READING_BASELINE==='1';
+const knowledgeLabel=baseline?'USD Wiki':'База знаний';
 const out=process.env.USD_READING_SCREENSHOTS;
 const engine=process.env.USD_BROWSER_ENGINE??'chromium';
 const {[engine]:type}=createRequire(resolve(process.env.USD_BROWSER_TOOLING,'package.json'))('playwright');
@@ -65,6 +66,7 @@ try{
    if(out&&[390,1440].includes(width)){await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:resolve(out,engine+'-'+width+'-'+slug+'.png')});}
   };
   const nav=page.getByRole('navigation',{name:'Ленты USD'}),topics=page.getByRole('navigation',{name:'Темы базы знаний'}),filters=page.getByRole('navigation',{name:'Показать бортжурналы'});
+  const compactTopics=!baseline&&width<=600,topicSelect=page.getByRole('combobox',{name:'Тема',exact:true}),topicControl=compactTopics?topicSelect:topics;
   const selected=async(locator,name)=>{
    await locator.getByRole('link',{name,exact:true}).waitFor();
    assert.equal(await locator.locator('[aria-current=page]').count(),1);
@@ -85,19 +87,19 @@ try{
   await signIn.waitFor();
   assert.equal(new URL(await signIn.getAttribute('href'),base).searchParams.get('next'),'/news?feed=garage&view=following');
   await inspect(page.locator('.garage-news-tabs a,.garage-feed-filter a,.garage-feed-empty a'),'guest-subscriptions');
-  await nav.getByRole('link',{name:'USD Wiki'}).click();
-  await selected(nav,'USD Wiki');await selected(topics,'Все темы');if(!baseline)await page.getByRole('heading',{name:'USD Wiki',exact:true,level:1}).waitFor();
-  await inspect(page.locator('.garage-news-tabs a,.usd-wiki-topics a'),'wiki');
-  await topics.getByRole('link',{name:'Установка'}).click();await selected(topics,'Установка');
+  await nav.getByRole('link',{name:knowledgeLabel}).click();
+  await selected(nav,knowledgeLabel);if(compactTopics){await topicSelect.waitFor();assert.equal(await topicSelect.inputValue(),'');}else await selected(topics,'Все темы');if(!baseline)await page.getByRole('heading',{name:'База знаний USD',exact:true,level:1}).waitFor();
+  await inspect(page.locator('.garage-news-tabs a,.usd-wiki-topics a:visible,.usd-wiki-topic-select select:visible'),'wiki');
+  if(compactTopics){await topicSelect.selectOption('INSTALLATION');assert.equal(await topicSelect.inputValue(),'INSTALLATION');}else {await topics.getByRole('link',{name:'Установка'}).click();await selected(topics,'Установка');}
   const search=page.getByRole('searchbox',{name:'Поиск по базе знаний'});
   await search.fill('Алексей');await page.getByText(article.title,{exact:true}).waitFor();
   await search.fill('нет совпадений');await page.getByRole('heading',{name:'Не нашли материалов по этому запросу'}).waitFor();
-  if(baseline)await search.fill('');else {await page.getByRole('link',{name:'Сбросить фильтры',exact:true}).click();await selected(topics,'Все темы');assert.equal(await search.inputValue(),'');}
+  if(baseline)await search.fill('');else {await page.getByRole('link',{name:'Сбросить фильтры',exact:true}).click();if(compactTopics)assert.equal(await topicSelect.inputValue(),'');else await selected(topics,'Все темы');assert.equal(await search.inputValue(),'');}
   await page.getByText(article.title,{exact:true}).waitFor();
   assert.equal(await page.getByText('Скрытый материал',{exact:true}).count(),0);
   if(!baseline&&width===390){
    await search.focus();await page.keyboard.press('Tab');
-   assert.ok(await topics.locator('a').first().evaluate(e=>e===document.activeElement&&getComputedStyle(e).outlineStyle==='solid'));
+   assert.ok(await topicSelect.evaluate(e=>e===document.activeElement),'mobile topic select must follow search in keyboard order');
    await page.evaluate(()=>document.activeElement.blur());
   }
   await page.goto(base+'/news?feed=garage&page=1');await page.locator('.garage-news-card').waitFor();
@@ -117,7 +119,7 @@ try{
    const delayedPattern='https://api.usd-russia.ru/garage-journal/public/feed?*';
    const network=async route=>{seen();await delayed;await route.fulfill({json:{enabled:true,items:[story],hasMore:false}});served()};
    await page.route(delayedPattern,network);
-   await nav.getByRole('link',{name:'USD Wiki'}).click();await topics.waitFor();await requested;
+   await nav.getByRole('link',{name:knowledgeLabel}).click();await topicControl.waitFor();await requested;
    assert.equal(await nav.getByRole('link',{name:'Бортжурналы'}).count(),1,'confirmed feed navigation does not jump away while changing editions');
    permit();await fulfilled;await page.unroute(delayedPattern,network);
    // Disabled feature and an empty / failed feed must not render stale published content.
@@ -127,7 +129,7 @@ try{
    const retry=page.getByRole('button',{name:'Повторить',exact:true});await retry.waitFor();
    feedFailure=false;feedEmpty=false;await retry.click();await page.locator('.garage-news-card').waitFor();
    feedEnabled=false;wikiEnabled=false;await page.goto(base+'/news');await nav.waitFor();await page.locator('.p-news-card').waitFor();
-   await nav.getByRole('link',{name:'Бортжурналы'}).waitFor({state:'hidden'});assert.equal(await nav.getByRole('link',{name:'Бортжурналы'}).count(),0);assert.equal(await nav.getByRole('link',{name:'USD Wiki'}).count(),0);
+   await nav.getByRole('link',{name:'Бортжурналы'}).waitFor({state:'hidden'});assert.equal(await nav.getByRole('link',{name:'Бортжурналы'}).count(),0);assert.equal(await nav.getByRole('link',{name:knowledgeLabel}).count(),0);
    await page.goto(base+'/news?feed=garage');await page.getByText('Бортжурналы пока недоступны.',{exact:true}).waitFor();
    assert.equal(await page.locator('.garage-news-card').count(),0);
    feedEnabled=true;wikiEnabled=true;signedIn=true;await page.goto(base+'/news?feed=garage&view=following');

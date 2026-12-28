@@ -1,0 +1,95 @@
+name: Wiki contribution authority and editorial QA
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/wiki-contributions-ci.yml'
+      - 'backend/prisma/**'
+      - 'backend/src/wiki-contributions/**'
+      - 'backend/src/site-settings/site-settings.module.ts'
+      - 'backend/src/site-settings/feature-controls.ts'
+      - 'backend/src/participants/publication-consent.ts'
+      - 'backend/src/participants/participants.service.ts'
+      - 'backend/src/garage-journal/journal-*.ts'
+      - 'backend/src/media/**'
+      - 'backend/test/wiki-contributions.e2e-spec.ts'
+      - 'frontend/src/wiki/**'
+      - 'frontend/src/navigation/accountAccess.ts'
+      - 'frontend/src/admin/UnifiedEditorialComposer.tsx'
+      - 'frontend/src/admin/NewsPage.tsx'
+      - 'frontend/src/garage-journal/document-engine/**'
+      - 'frontend/src/public/PublicCommunity.tsx'
+      - 'frontend/src/api.ts'
+      - 'frontend/test/wiki-contributions.browser.mjs'
+      - 'backend/package*.json'
+      - 'frontend/package*.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wiki-contribution-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  authority:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: postgresql://postgres:synthetic-wiki-ci@127.0.0.1:5432/usd_wiki_contributions_test
+      USD_WIKI_CONTRIBUTIONS_TEST: '1'
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-wiki-ci
+          POSTGRES_DB: usd_wiki_contributions_test
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d usd_wiki_contributions_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - run: bash ../scripts/ci-backend-install.sh
+      - run: |
+          npx --no-install prisma migrate deploy --config prisma7.config.ts
+          npx --no-install prisma generate --config prisma7.config.ts
+          npm test -- --runInBand --runTestsByPath src/wiki-contributions/wiki-contribution-content.spec.ts
+          npm run test:e2e -- --runInBand --runTestsByPath test/wiki-contributions.e2e-spec.ts
+  browser:
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+    timeout-minutes: 15
+    env:
+      USD_BROWSER_TOOLING: /tmp/wiki-contribution-browser
+      USD_QA_BROWSER: chromium,webkit
+      USD_QA_WIDTHS: '375,390,430,768,1024,1440,1920'
+      USD_QA_SHOTS: ${{ github.workspace }}/wiki-contribution-shots
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm install --prefix "$USD_BROWSER_TOOLING" --no-save --no-package-lock playwright@1.64.1
+      - working-directory: frontend
+        run: |
+          npm ci --ignore-scripts
+          node test/wiki-contributions.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wiki-contribution-screenshots
+          path: wiki-contribution-shots
+          if-no-files-found: warn
+          retention-days: 7

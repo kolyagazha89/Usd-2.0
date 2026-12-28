@@ -8,6 +8,7 @@ import type {ArticleBlock} from '../garage-journal/journal-api';
 import {newWikiEditorial,wikiTopics,wikiEditorialRows,type WikiEditorialScope} from '../wiki/wiki-model';
 import {WikiEditorialFields} from '../wiki/WikiEditorialFields';
 import {WikiByline,WikiSources} from '../wiki/PublicWiki';
+import {WikiModeration} from '../wiki/WikiModeration';
 import './content-draft.css';
 import CollapsibleFilters from '../CollapsibleFilters';
 import {useEditorScroll} from './view-state';
@@ -51,7 +52,8 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
  },[editing,dirty,editorBaseline,pendingPhotos,photoBusy,richPending,recoveryKey]);
  const [confirmDeleteId,setConfirmDeleteId]=useState('');
  const [scope,setScope]=useState<WikiEditorialScope>(initialScope);
- useEffect(()=>setScope(initialScope),[initialScope]);
+ const [moderationOpen,setModerationOpen]=useState(false);
+ useEffect(()=>{setScope(initialScope);setModerationOpen(false)},[initialScope]);
  const [query,setQuery]=useState(''),[publicationFilter,setPublicationFilter]=useState<NewsPublicationFilter>('all');
  const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState('');
  useEditorScroll('news',editing!==null,!loading);
@@ -190,9 +192,10 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
  const visibleItems=filterNewsItems(wikiEditorialRows(scoped,'all',query),'',publicationFilter);
  const publishedCount=scoped.filter(item=>item.isPublished!==false).length;
  const wikiPaused=settings?.featureControls?.wiki===false;
- return <PageFrame title="Новости" subtitle="Новости USD и база знаний: черновики, предпросмотр, публикация"
-  action={<button type="button" className="primary-button compact" disabled={saving||loading||!settings||Boolean(recovery)}
-   onClick={()=>openEditor(scope==='wiki'?{...newNewsDraft(),wiki:newWikiEditorial()}:newNewsDraft())}><Plus size={15}/>{scope==='wiki'?'Создать статью':'Создать новость'}</button>}>
+ if(moderationOpen&&!editing)return <PageFrame title="База знаний USD" subtitle="Редакционная проверка статей участников" action={<button type="button" className="secondary-button" onClick={()=>setModerationOpen(false)}>К материалам редакции</button>}><WikiModeration/></PageFrame>;
+ return <PageFrame title={scope==='wiki'?'База знаний USD':'Новости'} subtitle={scope==='wiki'?'Статьи, черновики и редакционная проверка':'Новости USD и база знаний: черновики, предпросмотр, публикация'}
+  action={<div className="page-actions">{scope==='wiki'&&!editing&&<button type="button" className="secondary-button compact" onClick={()=>setModerationOpen(true)}>Заявки участников</button>}<button type="button" className="primary-button compact" disabled={saving||loading||!settings||Boolean(recovery)}
+   onClick={()=>openEditor(scope==='wiki'?{...newNewsDraft(),wiki:newWikiEditorial()}:newNewsDraft())}><Plus size={15}/>{scope==='wiki'?'Создать статью':'Создать новость'}</button></div>}>
   {!editing&&error&&<div className="form-error" role="alert"><AlertTriangle size={16}/><span>{error}</span>{!settings&&<button type="button" className="secondary-button compact" disabled={loading} onClick={()=>void load()}>Повторить загрузку новостей</button>}</div>}
   {!loading&&settings&&recovery&&<section className="content-draft-warning" aria-label="Восстановление статьи">
    <strong>В этой вкладке есть незавершённая статья{recovery.editing.title?' «'+recovery.editing.title+'»':''}</strong>
@@ -202,17 +205,17 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
     <button type="button" className="secondary-button compact" onClick={()=>{clearEditorialDraft(recoveryKey);setRecovery(null);}}>Отбросить локальную копию</button>
    </div>
   </section>}
-  {pendingEditor&&<div className="content-draft-warning" role="alert"><strong>Есть несохранённая новость</strong><p>Продолжите редактирование или отбросьте изменения перед переходом.</p><div className="page-actions"><button type="button" className="secondary-button compact" disabled={saving} onClick={()=>setPendingEditor(null)}>Продолжить редактирование</button><button type="button" className="danger-button compact" disabled={saving} onClick={()=>applyEditor(pendingEditor.value)}>Отбросить изменения</button></div></div>}
+  {pendingEditor&&<div className="content-draft-warning" role="alert"><strong>{editing?.wiki?'Есть несохранённая статья':'Есть несохранённая новость'}</strong><p>Продолжите редактирование или отбросьте изменения перед переходом.</p><div className="page-actions"><button type="button" className="secondary-button compact" disabled={saving} onClick={()=>setPendingEditor(null)}>Продолжить редактирование</button><button type="button" className="danger-button compact" disabled={saving} onClick={()=>applyEditor(pendingEditor.value)}>Отбросить изменения</button></div></div>}
   {unavailableRich&&<section className="panel news-editor" aria-label="Статья только для чтения">
    <h2>{editing.title||'Новая статья'}</h2><p role="status">Сервер пока не поддерживает это оформление. Текст и фотографии сохранены без изменений.</p>
    <EditorialBody articleFormat={2} blocks={editing.draftBlocks??editing.blocks} body={editing.body} privatePreview/>
    <button type="button" className="secondary-button compact" onClick={()=>{setEditing(null);setRecovery(readEditorialDraft(recoveryKey))}}>К материалам</button>
   </section>}
   {editing&&!unavailableRich&&<div className="panel news-editor"><fieldset className="content-draft-fields" disabled={saving||photoBusy}>
-   <PanelTitle title={editing.wiki?(editing.id?'Редактировать статью Wiki':'Новая статья Wiki · черновик'):(editing.id?'Редактировать новость':'Новая новость · черновик')} icon={Bell}/>
+   <PanelTitle title={editing.wiki?(editing.id?'Редактировать статью базы знаний':'Новая статья · черновик'):(editing.id?'Редактировать новость':'Новая новость · черновик')} icon={Bell}/>
    {recoveryNote&&<p role="status">{recoveryNote}</p>}
    {dirty&&tabSaved&&<p className="settings-help">Несохранённые правки остаются в этой вкладке. Чтобы открыть черновик с другого устройства, нажмите «Сохранить черновик».</p>}
-   <p className="settings-help">Новая новость не появляется на сайте до явной публикации. Сначала проверьте текст и изображение.</p>
+   <p className="settings-help">{editing.wiki?'Новая статья появится в базе знаний только после явной публикации.':'Новая новость не появляется на сайте до явной публикации. Сначала проверьте текст и изображение.'}</p>
    <div className="settings-form-grid">
     {unified?<UnifiedEditorialComposer key={editing.editorialId} id={editing.editorialId}
      title={editing.title??''} blocks={blocks as DocumentBlock[]} readOnly={saving}
@@ -262,15 +265,15 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
   </fieldset></div>}
   {(!editing||!unified)&&<><div className="panel news-workbench">
    <nav className="page-actions" aria-label="Тип публикации">
-    {([{key:'all',name:'Все материалы'},{key:'news',name:'Новости USD'},{key:'wiki',name:'USD Wiki'}] as const).map(tab=>
+    {([{key:'all',name:'Все материалы'},{key:'news',name:'Новости USD'},{key:'wiki',name:'База знаний'}] as const).map(tab=>
      <button type="button" className={(scope===tab.key?'primary':'secondary')+'-button compact'} aria-pressed={scope===tab.key}
       key={tab.key} onClick={()=>setScope(tab.key)}>{tab.name}</button>)}
    </nav>
    {scope==='wiki'&&wikiPaused&&<div className="settings-help" role="status">База знаний скрыта для посетителей. Статьи и их статусы сохранены. {go&&<button type="button" className="secondary-button compact" disabled={editing!==null} onClick={()=>go('/admin/site-settings?section=featureControls')}>Функции сайта</button>}</div>}
    <div className="news-workbench-toolbar" role="search" aria-label="Поиск и фильтры новостей">
-    <label>Поиск<input type="search" aria-label="Поиск новостей" value={query} onChange={e=>setQuery(e.target.value)} placeholder={scope==='wiki'?'Заголовок, автор или текст':'Заголовок или текст'} autoComplete="off"/></label>
-    <CollapsibleFilters activeCount={Number(publicationFilter!=='all')}><label>Публикация<select aria-label="Статус публикации новости" value={publicationFilter} onChange={e=>setPublicationFilter(e.target.value as NewsPublicationFilter)}><option value="all">Все новости</option><option value="published">Опубликованные</option><option value="draft">Черновики</option></select></label></CollapsibleFilters>
-    {(query||publicationFilter!=='all')&&<button type="button" className="secondary-button compact" onClick={()=>{setQuery('');setPublicationFilter('all')}}>Сбросить фильтры новостей</button>}
+    <label>Поиск<input type="search" aria-label={scope==='wiki'?'Поиск статей':'Поиск новостей'} value={query} onChange={e=>setQuery(e.target.value)} placeholder={scope==='wiki'?'Заголовок, автор или текст':'Заголовок или текст'} autoComplete="off"/></label>
+    <CollapsibleFilters activeCount={Number(publicationFilter!=='all')}><label>Публикация<select aria-label={scope==='wiki'?'Статус публикации статьи':'Статус публикации новости'} value={publicationFilter} onChange={e=>setPublicationFilter(e.target.value as NewsPublicationFilter)}><option value="all">{scope==='wiki'?'Все статьи':'Все новости'}</option><option value="published">Опубликованные</option><option value="draft">Черновики</option></select></label></CollapsibleFilters>
+    {(query||publicationFilter!=='all')&&<button type="button" className="secondary-button compact" onClick={()=>{setQuery('');setPublicationFilter('all')}}>{scope==='wiki'?'Сбросить фильтры статей':'Сбросить фильтры новостей'}</button>}
    </div>
    <p className="news-workbench-count" role="status">Показано {visibleItems.length} из {scoped.length} · Опубликовано {publishedCount} · Черновиков {scoped.length-publishedCount}</p>
   </div>

@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 export const PUSH_TEMPLATE_KEYS = [
  'profileLinkRequest','externalAchievementRequest','catalogRequest','registrationOpen',
  'stageReminder3d','stageReminder1d','configurationPending',
- 'studioApplicationRequest','studioApplicationAccepted','studioApplicationDeclined',
+ 'studioApplicationRequest','studioApplicationAccepted','studioApplicationDeclined','wikiArticleDecision',
  'sportResults','sportAward','sportRecord','sportPersonalBest','sportExternalApproved','sportExternalRejected','sportExternalRevoked',
 ] as const;
 export type PushTemplateKey=typeof PUSH_TEMPLATE_KEYS[number];
@@ -33,6 +33,8 @@ const DEFAULTS:PushTemplate[]=[
   title:'USD · Студия подтверждена',body:'Редакция подтвердила вашу заявку. Откройте кабинет студии.'},
  {key:'studioApplicationDeclined',label:'Решение по заявке студии',description:'Владельцу заявки с включёнными объявлениями. Причину решения можно прочитать только в личном разделе заявок.',enabled:true,
   title:'USD · Решение по заявке студии',body:'По вашей заявке принято решение. Подробности доступны в «Моих заявках».'},
+ {key:'wikiArticleDecision',label:'Решение по статье базы знаний',description:'Только автору с включёнными объявлениями. Причину решения можно прочитать в личном разделе статей.',enabled:true,
+  title:'USD · Решение редакции',body:'Редакция обновила статус вашей статьи. Подробности доступны в разделе «Мои статьи».'},
  {key:'sportResults',label:'Результаты этапа',description:'Для спортсменов, включивших объявления на устройстве.',enabled:true,
   title:'USD · Результаты опубликованы',body:'Протокол этапа с вашим выступлением доступен в личном кабинете.'},
  {key:'sportAward',label:'Официальное достижение',description:'Для спортсменов, включивших объявления на устройстве.',enabled:true,

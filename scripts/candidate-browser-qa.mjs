@@ -2637,10 +2637,10 @@ try{
        await page.getByRole('heading',{name:'Synthetic power Тестовый генератор',level:1}).waitFor();
        await page.getByRole('link',{name:'Оценить потребление системы',exact:true}).click();
        await page.waitForURL(address=>address.pathname==='/tools'&&address.searchParams.get('tool')==='energy');
-       const guide=panel.getByRole('link',{name:'USD Wiki: Установка',exact:true});
+       const guide=panel.getByRole('link',{name:'База знаний: Установка',exact:true});
        await guide.click();
-       await page.getByRole('navigation',{name:'Темы базы знаний'}).getByRole('link',{name:'Установка',exact:true}).waitFor();
-       assert.equal(await page.getByRole('navigation',{name:'Темы базы знаний'}).getByRole('link',{name:'Установка',exact:true}).getAttribute('aria-current'),'page');
+       if(width<=600){const topicSelect=page.getByRole('combobox',{name:'Тема',exact:true});await topicSelect.waitFor();assert.equal(await topicSelect.inputValue(),'INSTALLATION');}
+       else {const topicLink=page.getByRole('navigation',{name:'Темы базы знаний'}).getByRole('link',{name:'Установка',exact:true});await topicLink.waitFor();assert.equal(await topicLink.getAttribute('aria-current'),'page');}
        await page.goBack();
       }
       const calculator=panel.getByRole('form',{name:'Энергопотребление',exact:true});
@@ -2855,7 +2855,8 @@ try{
       await search.fill('нет такого запроса');
       await wiki.getByText('Не нашли материалов по этому запросу').waitFor();
       await search.clear();
-      await wiki.getByRole('link',{name:'Установка',exact:true}).click();
+      if(width<=600)await wiki.getByRole('combobox',{name:'Тема',exact:true}).selectOption('INSTALLATION');
+      else await wiki.getByRole('link',{name:'Установка',exact:true}).click();
       await page.waitForURL(/topic=INSTALLATION/);
       await wiki.screenshot({path:path.join(output,`WIKI-${width}-catalog.png`)});
       await story.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await story.click();

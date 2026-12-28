@@ -120,3 +120,12 @@ test('staff landing never advertises dead configuration/car/team-only sections',
  assert.equal(accountLanding(staffWithResult,'/admin/cars/configurations?carId=x'),'/admin/results');
  assert.equal(accountLanding(admin,'/admin/teams'),'/admin/teams');
 });
+
+
+test('Wiki sign-in returns to canonical local composer or discussion, never arbitrary query',()=>{
+ const write='/news?feed=wiki&view=write',forum='/news?feed=wiki&view=forum',id='02ac70f8-8846-4564-9ed0-9f737704d1a1';
+ for(const path of [write,write+'&new=1',write+'&article='+id,forum,forum+'&new=1',forum+'&new=1&category=subwoofers',forum+'&thread='+id])
+  assert.equal(accountLanding(participant,path),path);
+ for(const path of [write+'&next=/admin',write+'&article=bad',write+'\n',forum+'&thread='+id+'#fragment',forum+'&new=1&category=//foreign.invalid',forum+'&new=1&other=1'])
+  assert.equal(accountLanding(participant,path),'/participant');
+});

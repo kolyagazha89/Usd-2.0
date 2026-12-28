@@ -92,3 +92,10 @@ test('hydrated staging metadata stays noindex for otherwise indexable routes', a
  assert.equal(robotsDirective(true, 'https://usd-russia.ru'), 'index, follow');
  assert.equal(robotsDirective(false, 'https://usd-russia.ru'), 'noindex, nofollow');
 });
+
+
+test('knowledge library rebrand preserves every existing canonical route',()=>{
+ const origin='https://usd-russia.ru';
+ for(const path of ['/news?feed=wiki','/news?feed=wiki&view=forum','/news?feed=wiki&view=write'])assert.equal(canonicalForRoute(path,undefined,origin),origin+'/news');
+ const article='/news/wiki-f0000001-aaaa-4bbb-8ccc-ddddeeeeeeee';assert.equal(canonicalForRoute(article,undefined,origin),origin+article);
+});
