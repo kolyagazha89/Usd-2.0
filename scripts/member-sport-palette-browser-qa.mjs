@@ -57,20 +57,20 @@ try{
    await page.locator('.member-sport-overview').screenshot({path:resolve(out,engine+'-'+width+'-empty.png')});
    populated=true;await page.reload();await page.getByRole('heading',{name:'Динамика результатов',exact:true}).waitFor();await page.evaluate(()=>document.fonts.ready);
    const panelStyles=await page.locator('.member-sport-overview .ath-panel').evaluateAll((els,fun)=>els.map(el=>{const s=getComputedStyle(el);return {background:s.backgroundImage,fill:s.backgroundColor,border:s.borderTopColor,radius:s.borderTopLeftRadius,color:s.color}}));
-   const chart=await page.locator('.member-sport-overview .ath-chart').evaluate(snapshot),award=await page.locator('.ath-awards svg').first().evaluate(el=>getComputedStyle(el).color);
-   if(!baseline){for(const [i,panel] of panelStyles.entries())verify(panel,reference,'populated panel '+i);const deep=await page.locator('.member-sport-overview').evaluate(el=>getComputedStyle(el).getPropertyValue('--usd-member-deep').trim());assert.equal(chart.fill,'rgb('+[parseInt(deep.slice(1,3),16),parseInt(deep.slice(3,5),16),parseInt(deep.slice(5,7),16)].join(', ')+')');assert.equal(award,'rgb(227, 186, 112)')}
+   const chart=await page.locator('.member-sport-overview .ath-chart').evaluate(snapshot),chartSurface=baseline?null:await page.locator('.member-sport-overview .member-progress-board').evaluate(snapshot),award=await page.locator('.ath-awards svg').first().evaluate(el=>getComputedStyle(el).color);
+   if(!baseline){for(const [i,panel] of panelStyles.entries())verify(panel,reference,'populated panel '+i);const deep=await page.locator('.member-sport-overview').evaluate(el=>getComputedStyle(el).getPropertyValue('--usd-member-deep').trim());assert.equal(chartSurface.fill,'rgb('+[parseInt(deep.slice(1,3),16),parseInt(deep.slice(3,5),16),parseInt(deep.slice(5,7),16)].join(', ')+')');assert.equal(chart.fill,'rgba(0, 0, 0, 0)');assert.equal(chart.radius,'0px');assert.equal(award,'rgb(227, 186, 112)')}
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'dashboard overflow');
    await page.locator('.member-sport-overview').screenshot({path:resolve(out,engine+'-'+width+'-populated.png')});
    await page.goto(base+'/participant?tab=cars');const toggle=page.locator('.member-car-progress-toggle').first();await toggle.waitFor();await toggle.click();
-   const carPanel=page.locator('.member-car-sport .ath-panel').first();await carPanel.waitFor();const carStyle=await carPanel.evaluate(snapshot),carChart=await page.locator('.member-car-sport .ath-chart').first().evaluate(snapshot);
-   if(!baseline){verify(carStyle,reference,'garage progress');assert.equal(carChart.fill,chart.fill)}
+   const carPanel=page.locator('.member-car-sport .ath-panel').first();await carPanel.waitFor();const carStyle=await carPanel.evaluate(snapshot),carChart=await page.locator('.member-car-sport .ath-chart').first().evaluate(snapshot),carSurface=baseline?null:await page.locator('.member-car-sport .member-progress-board').first().evaluate(snapshot);
+   if(!baseline){verify(carStyle,reference,'garage progress');assert.equal(carChart.fill,chart.fill);assert.equal(carChart.radius,'0px');verify(carSurface,chartSurface,'garage progress board')}
    await carPanel.screenshot({path:resolve(out,engine+'-'+width+'-car.png')});
    await page.goto(base+'/participants/'+participant.id);const publicPanel=page.locator('.usd-live .ath-panel').first();await publicPanel.waitFor();await page.evaluate(()=>document.fonts.ready);
    const publicStyle=await publicPanel.evaluate(snapshot),publicChart=await page.locator('.usd-live .ath-chart').first().evaluate(snapshot);
    if(!baseline){assert.notDeepEqual(publicStyle,reference,'public passport style must not be changed into member skin');if(process.env.BASELINE_RESULTS){const prev=JSON.parse(await readFile(process.env.BASELINE_RESULTS,'utf8')).find(row=>row.width===width);assert.deepEqual(publicStyle,prev.publicStyle,'public panel unchanged');assert.deepEqual(publicChart,prev.publicChart,'public chart unchanged')}}
    assert.deepEqual(errors,[],'no page errors');
    await publicPanel.screenshot({path:resolve(out,engine+'-'+width+'-public.png')});
-   all.push({width,reference,metrics,emptyStyle,panelStyles,chart,award,carStyle,carChart,publicStyle,publicChart});console.log(engine,width,'member cards, complete sport, expanded car, unchanged public passport');
+   all.push({width,reference,metrics,emptyStyle,panelStyles,chart,chartSurface,award,carStyle,carChart,carSurface,publicStyle,publicChart});console.log(engine,width,'member cards, complete sport, expanded car, unchanged public passport');
   }finally{await context.close()}
  }
  await writeFile(resolve(out,engine+'-results.json'),JSON.stringify(all,null,2));

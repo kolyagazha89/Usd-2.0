@@ -1,0 +1,104 @@
+/* Private cabinet chart only, inheriting the approved member sport palette. */
+body .participant-portal.usd-member .member-progress-panel {display:grid;gap:12px;min-width:0;overflow:hidden}
+body .participant-portal.usd-member .member-progress-panel .member-progress-intro {color:var(--ath-muted);font-size:13px;line-height:1.55;margin:0}
+body .participant-portal.usd-member .member-progress-panel .member-progress-filters {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px}
+body .participant-portal.usd-member .member-progress-panel .member-progress-filters label {min-width:0;white-space:normal}
+body .participant-portal.usd-member .member-progress-panel .member-progress-summary {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0}
+body .participant-portal.usd-member .member-progress-panel .member-progress-summary>div {display:grid;gap:6px;min-width:0;align-content:start;padding:12px;border:1px solid var(--ath-line);border-radius:8px;background:var(--usd-member-deep);overflow-wrap:anywhere}
+body .participant-portal.usd-member .member-progress-panel .member-progress-summary dt {color:var(--ath-muted);font-size:12px;line-height:1.35;font-weight:600}
+body .participant-portal.usd-member .member-progress-panel .member-progress-summary dd {margin:0;color:var(--ath-text);font-size:clamp(20px,2.4vw,27px);line-height:1.15;font-weight:750;font-variant-numeric:tabular-nums}
+body .participant-portal.usd-member .member-progress-panel .member-progress-summary small {color:var(--ath-muted);font-size:11px;line-height:1.4}
+body .participant-portal.usd-member .member-progress-panel .member-progress-summary dd[data-delta=positive] {color:#b4e2c6}
+body .participant-portal.usd-member .member-progress-panel .member-progress-summary dd[data-delta=negative] {color:#ffacb7}
+body .participant-portal.usd-member .member-progress-panel .member-progress-chart-head {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 12px;color:var(--ath-muted);font-size:12px}
+body .participant-portal.usd-member .member-progress-panel .member-progress-legend {display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+body .participant-portal.usd-member .member-progress-panel .member-progress-legend span {display:inline-flex;align-items:center;gap:6px}
+body .participant-portal.usd-member .member-progress-panel .member-progress-legend i {width:8px;height:8px;border-radius:50%;background:#ff596a;flex:none}
+body .participant-portal.usd-member .member-progress-panel .member-progress-legend-active i {width:12px;height:12px;border:2px solid #fff;background:#ff596a}
+body .participant-portal.usd-member .member-progress-panel .member-progress-plot {position:relative;min-width:0;width:100%;isolation:isolate;border-radius:10px;background:var(--usd-member-deep)}
+body .participant-portal.usd-member .member-progress-panel .member-progress-svg {position:absolute;inset:0;display:block;width:100%;height:100%;max-height:none;overflow:visible;pointer-events:none;border:1px solid var(--ath-line);border-radius:10px;background:var(--usd-member-deep);box-sizing:border-box}
+body .participant-portal.usd-member .member-progress-panel .member-progress-axis-label,body .participant-portal.usd-member .member-progress-panel .member-progress-axis-unit {font:12px Arial,Helvetica,sans-serif;fill:var(--ath-muted)}
+body .participant-portal.usd-member .member-progress-panel .member-progress-axis-unit {font-weight:700;fill:var(--ath-text)}
+body .participant-portal.usd-member .member-progress-panel .member-progress-gridline {stroke:var(--ath-line);stroke-width:1}
+body .participant-portal.usd-member .member-progress-panel .member-progress-axis {stroke:var(--ath-muted);stroke-width:1;opacity:.65}
+body .participant-portal.usd-member .member-progress-panel .member-progress-line {fill:none;stroke:#ff596a;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+body .participant-portal.usd-member .member-progress-panel .member-progress-marker {fill:#ff596a;stroke:var(--usd-member-deep);stroke-width:1.5}
+body .participant-portal.usd-member .member-progress-panel .member-progress-marker.is-active {stroke:#fff;stroke-width:2}
+body .participant-portal.usd-member .member-progress-panel .member-progress-hit-layer {position:absolute;inset:0;pointer-events:none}
+body .participant-portal.usd-member .member-progress-panel button.member-progress-hit {position:absolute;transform:none!important;transition:none!important;width:44px!important;height:44px!important;min-width:44px!important;min-height:44px!important;max-width:none;padding:0!important;margin:0!important;appearance:none;background:transparent!important;border:0!important;box-shadow:none!important;border-radius:50%!important;pointer-events:auto;cursor:pointer;touch-action:manipulation}
+body .participant-portal.usd-member .member-progress-panel button.member-progress-hit:focus-visible {outline:2px solid #fff;outline-offset:-4px}
+body .participant-portal.usd-member .member-progress-panel .member-progress-detail {display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);align-items:center;gap:8px 18px;padding:12px 14px;border:1px solid var(--ath-line);border-radius:10px;background:var(--usd-member-deep);min-width:0;overflow-wrap:anywhere}
+body .participant-portal.usd-member .member-progress-panel .member-progress-detail>div {display:grid;gap:4px;min-width:0}
+body .participant-portal.usd-member .member-progress-panel .member-progress-detail-value span {color:var(--ath-muted);font-size:11px;font-weight:600}
+body .participant-portal.usd-member .member-progress-panel .member-progress-detail-value strong {font-variant-numeric:tabular-nums;font-size:24px;color:var(--ath-text);line-height:1.15}
+body .participant-portal.usd-member .member-progress-panel .member-progress-detail>div:nth-child(2)>strong {color:var(--ath-text);font-size:14px;line-height:1.4}
+body .participant-portal.usd-member .member-progress-panel .member-progress-detail p {margin:0;color:var(--ath-muted);font-size:12px;line-height:1.45}
+body .participant-portal.usd-member .member-progress-panel .member-progress-pages {display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+body .participant-portal.usd-member .member-progress-panel .member-progress-pages button {min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:normal}
+body .participant-portal.usd-member .member-progress-panel .member-progress-table {font-size:13px;color:var(--ath-muted);border-top:1px solid var(--ath-line);padding-top:2px}
+body .participant-portal.usd-member .member-progress-panel .member-progress-table summary {min-height:44px;line-height:44px;cursor:pointer;color:var(--ath-text)}
+body .participant-portal.usd-member .member-progress-panel .member-progress-table .ath-point-list {display:grid;gap:6px;margin:0;padding:0}
+body .participant-portal.usd-member .member-progress-panel .member-progress-table .ath-point-list li {display:block;padding:0;border:0}
+body .participant-portal.usd-member .member-progress-panel .member-progress-list-select {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;min-height:44px;width:100%;text-align:left;padding:10px 12px;border:1px solid var(--ath-line);background:var(--usd-member-deep);border-radius:8px;color:var(--ath-text)}
+body .participant-portal.usd-member .member-progress-panel .member-progress-list-select[aria-pressed=true] {border-color:#ff596a}
+body .participant-portal.usd-member .member-progress-panel .member-progress-list-select span {min-width:0;display:grid;gap:4px;overflow-wrap:anywhere}
+body .participant-portal.usd-member .member-progress-panel .member-progress-list-select small {color:var(--ath-muted);font-size:11px;line-height:1.4}
+body .participant-portal.usd-member .member-progress-panel .member-progress-list-select b {font-variant-numeric:tabular-nums;white-space:nowrap;font-size:13px}
+body .participant-portal.usd-member .member-progress-panel :is(.member-progress-record,.member-progress-note,.member-progress-none) {margin:0;color:var(--ath-muted);font-size:12px;line-height:1.5}
+@media(max-width:600px){
+ body .participant-portal.usd-member .member-progress-panel .member-progress-filters {grid-template-columns:minmax(0,1fr)}
+ body .participant-portal.usd-member .member-progress-panel .member-progress-summary {grid-template-columns:repeat(2,minmax(0,1fr))}
+ body .participant-portal.usd-member .member-progress-panel .member-progress-summary>div:last-child {grid-column:1/-1}
+ body .participant-portal.usd-member .member-progress-panel .member-progress-summary dd {font-size:20px}
+ body .participant-portal.usd-member .member-progress-panel .member-progress-detail {grid-template-columns:minmax(0,1fr);padding:12px}
+ body .participant-portal.usd-member .member-progress-panel .member-progress-axis-label {font-size:10px}
+ body .participant-portal.usd-member .member-progress-panel .member-progress-pages button {flex:1 1 0;min-width:0;font-size:12px}
+}
+/* One instrument surface: the measured value, selected stage and plotting area
+   belong together; summary readings are separated by rules, not nested cards. */
+body .participant-portal.usd-member .member-progress-panel{gap:16px}
+body .participant-portal.usd-member .member-progress-panel .member-progress-intro{margin-top:-8px}
+body .participant-portal.usd-member .member-progress-panel .member-progress-filters{grid-template-columns:repeat(2,minmax(0,1fr)) minmax(0,1.45fr);gap:10px}
+body .participant-portal.usd-member .member-progress-panel .member-progress-filters select{min-height:44px;text-overflow:ellipsis}
+body .participant-portal.usd-member .member-progress-panel .member-progress-summary{grid-template-columns:1.35fr 1fr 1fr;gap:0;padding:16px 0;border-block:1px solid var(--ath-line)}
+body .participant-portal.usd-member .member-progress-panel .member-progress-summary>div{border:0;border-radius:0;background:transparent;padding:0 16px;gap:5px}
+body .participant-portal.usd-member .member-progress-panel .member-progress-summary>div:first-child{padding-left:0}
+body .participant-portal.usd-member .member-progress-panel .member-progress-summary>div+div{border-left:1px solid var(--ath-line)}
+body .participant-portal.usd-member .member-progress-panel .member-progress-summary dd{font-size:clamp(20px,2.1vw,30px);letter-spacing:-.035em;font-weight:750}
+body .participant-portal.usd-member .member-progress-panel .member-progress-summary>div:first-child dd{font-size:clamp(30px,3vw,40px);line-height:1.03}
+body .participant-portal.usd-member .member-progress-panel .member-progress-board{display:grid;min-width:0;background:var(--usd-member-deep);border:1px solid var(--ath-line);border-radius:12px;overflow:hidden}
+body .participant-portal.usd-member .member-progress-panel .member-progress-detail{border:0;border-bottom:1px solid var(--ath-line);border-radius:0;background:transparent;padding:16px 18px;gap:8px 26px}
+body .participant-portal.usd-member .member-progress-panel .member-progress-detail-value strong{font-size:30px;letter-spacing:-.035em;font-weight:750}
+body .participant-portal.usd-member .member-progress-panel .member-progress-detail>div:nth-child(2)>strong{font-size:15px}
+body .participant-portal.usd-member .member-progress-panel .member-progress-chart-head{padding:10px 14px 0;gap:5px 12px}
+body .participant-portal.usd-member .member-progress-panel .member-progress-legend{gap:6px 12px}
+body .participant-portal.usd-member .member-progress-panel .member-progress-legend-active i{width:10px;height:10px}
+body .participant-portal.usd-member .member-progress-panel .member-progress-plot{background:transparent;border-radius:0}
+body .participant-portal.usd-member .member-progress-panel .member-progress-svg{background:transparent!important;border:0!important;border-radius:0!important;overflow:hidden}
+body .participant-portal.usd-member .member-progress-panel .member-progress-axis-label,body .participant-portal.usd-member .member-progress-panel .member-progress-axis-unit{font-family:inherit;font-variant-numeric:tabular-nums}
+body .participant-portal.usd-member .member-progress-panel .member-progress-gridline{stroke:var(--ath-line);stroke-dasharray:3 4}
+body .participant-portal.usd-member .member-progress-panel .member-progress-axis{stroke:var(--ath-line);opacity:1}
+body .participant-portal.usd-member .member-progress-panel .member-progress-crosshair{stroke:#ff596a;stroke-width:1;stroke-dasharray:3 4;opacity:.65}
+body .participant-portal.usd-member .member-progress-panel .member-progress-line{stroke-width:3}
+body .participant-portal.usd-member .member-progress-panel .member-progress-marker.is-active{stroke-width:2.5}
+body .participant-portal.usd-member .member-progress-panel .member-progress-point-value{fill:var(--ath-text);font-family:inherit;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;paint-order:stroke;stroke:var(--usd-member-deep);stroke-width:6px;stroke-linejoin:round}
+body .participant-portal.usd-member .member-progress-panel .member-progress-pages{padding:8px 14px 14px;border-top:1px solid var(--ath-line)}
+body .participant-portal.usd-member .member-progress-panel .member-progress-pages button{border-radius:8px}
+body .participant-portal.usd-member .member-progress-panel .member-progress-table summary{font-weight:600}
+body .participant-portal.usd-member .member-progress-panel .member-progress-note{max-width:85ch}
+@media (prefers-reduced-motion:no-preference){body .participant-portal.usd-member .member-progress-panel .member-progress-marker{transition:stroke 160ms ease-out,stroke-width 160ms ease-out}}
+@media(max-width:600px){
+ body .participant-portal.usd-member .member-progress-panel .member-progress-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ body .participant-portal.usd-member .member-progress-panel .member-progress-filters label:last-child{grid-column:1/-1}
+ body .participant-portal.usd-member .member-progress-panel .member-progress-summary{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:14px;padding-block:14px}
+ body .participant-portal.usd-member .member-progress-panel .member-progress-summary>div:first-child{grid-column:1/-1;padding-bottom:12px;border-bottom:1px solid var(--ath-line)}
+ body .participant-portal.usd-member .member-progress-panel .member-progress-summary>div:nth-child(2){border-left:0;padding-left:0}
+ body .participant-portal.usd-member .member-progress-panel .member-progress-summary>div:last-child{grid-column:auto;padding-right:0}
+ body .participant-portal.usd-member .member-progress-panel .member-progress-summary dd{font-size:22px}
+ body .participant-portal.usd-member .member-progress-panel .member-progress-summary>div:first-child dd{font-size:36px}
+ body .participant-portal.usd-member .member-progress-panel .member-progress-detail{padding:12px 14px;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:8px 12px;align-items:start}
+ body .participant-portal.usd-member .member-progress-panel .member-progress-detail-value strong{font-size:23px}
+ body .participant-portal.usd-member .member-progress-panel .member-progress-chart-head{padding:10px 12px 0;font-size:11px}
+ body .participant-portal.usd-member .member-progress-panel .member-progress-axis-label{font-size:11px}
+ body .participant-portal.usd-member .member-progress-panel .member-progress-pages button{padding:8px!important;font-size:12px!important;white-space:nowrap}
+}

@@ -555,3 +555,16 @@ body .participant-portal.usd-member .member-disqualification-alert li p{margin:6
 body .participant-portal.usd-member .member-disqualification-alert small{display:block;color:#e5a2af;font-size:12px;line-height:1.5}
 body .participant-portal.usd-member button:disabled{cursor:not-allowed}
 @media(max-width:760px){body .participant-portal.usd-member .member-disqualification-alert{padding:16px}body .participant-portal.usd-member .member-disqualification-heading h2{font-size:19px!important}}
+
+/* Only the garage's header actions are tool controls, not car-card footers. */
+body .participant-portal.usd-member .member-garage-section>.participant-section-head {gap:12px!important;margin-bottom:16px!important;align-items:center}
+body .participant-portal.usd-member .member-garage-section>.participant-section-head>.participant-car-actions {display:flex!important;flex-wrap:wrap;width:auto;padding:0!important;margin:0!important;gap:8px}
+body .participant-portal.usd-member .member-garage-section>.participant-section-head>.participant-car-actions button {min-height:44px}
+body .participant-portal.usd-member .my-team-page .team-join-form {gap:12px}
+body .participant-portal.usd-member .my-team-page .team-join-form>:is(p,.member-profile-summary) {margin:0!important}
+body .participant-portal.usd-member .my-team-page .team-membership>h2 {margin:0 0 16px!important;font-size:21px!important;line-height:1.25}
+@media(max-width:760px){
+ body .participant-portal.usd-member .member-garage-section>.participant-section-head {align-items:stretch}
+ body .participant-portal.usd-member .member-garage-section>.participant-section-head>.participant-car-actions {width:100%;display:grid!important;grid-template-columns:1fr}
+ body .participant-portal.usd-member .my-team-page .team-membership>h2 {margin-bottom:12px!important;font-size:19px!important}
+}

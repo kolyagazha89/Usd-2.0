@@ -139,10 +139,10 @@ async function scenario(width,kind,linked=true,checkFocused=false,markCurrent=fa
   }else{
     assert.equal(await security.locator('.account-security-sessions').count(),0,'device access is a separate route');
   }
-  const layout=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth>innerWidth+1,inputSizes:[...document.querySelectorAll('.participant-account-security input')].map(input=>parseFloat(getComputedStyle(input).fontSize)),dark:getComputedStyle(document.querySelector('.account-security-card')).backgroundImage,titleBackgrounds:[...document.querySelectorAll('.account-security-card-title,.account-security-card-title h3')].map(element=>({tag:element.tagName,background:getComputedStyle(element).backgroundColor}))}));
+  const layout=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth>innerWidth+1,inputSizes:[...document.querySelectorAll('.participant-account-security input')].map(input=>parseFloat(getComputedStyle(input).fontSize)),surface:(()=>{const css=getComputedStyle(document.querySelector('.account-security-card'));return {image:css.backgroundImage,fill:css.backgroundColor,border:css.borderTopColor,radius:css.borderTopLeftRadius}})(),titleBackgrounds:[...document.querySelectorAll('.account-security-card-title,.account-security-card-title h3')].map(element=>({tag:element.tagName,background:getComputedStyle(element).backgroundColor}))}));
   assert.equal(layout.overflow,false,`${kind} ${width}: horizontal overflow`);
   assert.ok(layout.inputSizes.every(size=>size>=16),'iOS inputs must be at least 16px');
-  assert.ok(layout.dark.includes('linear-gradient'),'security cards must retain their dark skin for staff');
+  assert.deepEqual(layout.surface,{image:'none',fill:'rgb(19, 25, 34)',border:'rgba(183, 203, 223, 0.16)',radius:'12px'},'linked member cabinet security cards must match the approved dark surface for every role');
   assert.ok(layout.titleBackgrounds.every(title=>title.background==='rgba(0, 0, 0, 0)'),`card titles must not inherit rectangular card backgrounds: ${JSON.stringify(layout.titleBackgrounds)}`);
   const prefix=`${kind.toLowerCase()}-${linked?'linked':'unlinked'}-${width}`;
   await writeFile(path.join(output,prefix+'-layout.json'),JSON.stringify(layout,null,2));

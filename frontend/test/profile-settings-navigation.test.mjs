@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 const read=p=>readFile(new URL(p,import.meta.url),'utf8');
 
-test('account profile has five independent deep-linkable settings pages',async()=>{
+test('account profile has six independent deep-linkable settings pages',async()=>{
  const [app,nav,styles,intro]=await Promise.all([
   read('../src/StaffPortal.tsx'),read('../src/participant/ParticipantProfileNavigation.tsx'),
   read('../src/participant/profile-navigation.css'),read('../src/participant/ParticipantIntro.tsx')]);
- for(const key of ['personal','consents','security','sessions','notifications']){
+ for(const key of ['personal','consents','security','sessions','achievements','notifications']){
   assert.match(nav,new RegExp("id:'"+key+"' as const"));
  }
  assert.match(nav,/aria-label="Настройки профиля USD"/);
@@ -15,9 +15,10 @@ test('account profile has five independent deep-linkable settings pages',async()
  assert.match(nav,/href=\{'\/participant\?tab=profile&section='\+id\}/);
  assert.match(app,/const profileSection=participantProfileSection\(path\)/);
  assert.match(app,/ParticipantProfileNavigation section=\{profileSection\} go=\{go\}/);
- assert.match(app,/tab==='profile'&&profileSection==='personal'&&!pendingProfilePhoto&&<section className="participant-section member-personal-profile"/);
- assert.match(app,/tab==='profile'&&profileSection==='personal'&&pendingProfilePhoto&&<ParticipantPhotoCropper/);
- assert.match(app,/tab==='profile'&&profileSection==='consents'&&<section className="participant-section"/);
+ assert.match(app,/tab==='profile'&&profileSection==='personal'&&!paneGate&&!pendingProfilePhoto&&<section className="participant-section member-personal-profile"/);
+ assert.match(app,/tab==='profile'&&profileSection==='personal'&&pendingProfilePhoto&&<div[^\n]*<ParticipantPhotoCropper/);
+ assert.match(app,/tab==='profile'&&profileSection==='consents'&&\(resourceGate\(\[portalReads.protocol\][^\n]+<section className="participant-section"/);
+ assert.match(app,/profileSection==='achievements'&&retainPane\('achievements',Boolean\(paneGate\),<Suspense/);
  assert.match(app,/profileSection==='security'\|\|profileSection==='sessions'/);
  assert.match(app,/section=\{profileSection\}/);
  assert.match(app,/tab==='profile'&&profileSection==='notifications'/);

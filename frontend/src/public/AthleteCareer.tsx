@@ -4,12 +4,12 @@ import {EmptyState,Link} from './PremiumUI';
 import {stageDate} from './premium-model';
 import {publicResultUnit,publicResultValue} from '../public-result-utils';
 
-export default function AthleteCareer({entries}:{entries:SportEntry[]}){
+export default function AthleteCareer({entries,member=false}:{entries:SportEntry[];member?:boolean}){
  const [season,setSeason]=useState('');
  const [direction,setDirection]=useState('');
  const [limit,setLimit]=useState(12);
  const {points,stages,performances}=athleteSummary(entries);
- if(!points.length)return <EmptyState title="История выступлений пока пуста">Здесь появятся опубликованные результаты USD.</EmptyState>;
+ if(!points.length){const empty=<EmptyState title="История выступлений пока пуста">Здесь появятся опубликованные результаты USD.</EmptyState>;return member?<section className="ath-panel athlete-career" aria-label="Спортивная карьера USD"><h2>Спортивная карьера</h2>{empty}</section>:empty;}
  const years=[...new Set(points.flatMap(point=>point.year==null?[]:[point.year]))].sort((a,b)=>b-a);
  const directions=[...new Set(points.map(point=>point.direction))].sort((a,b)=>a.localeCompare(b,'ru'));
  const debut=points.find(point=>/^\d{4}-\d{2}-\d{2}/.test(point.date))?.date.slice(0,4);
