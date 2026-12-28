@@ -918,3 +918,104 @@ test('signed vehicle directory rejects extraneous settings, private fields and m
   assert.throws(()=>planVenueStageImport(signed(data),publicPem,env,now),/справочник.*автомобил/i);
  }
 });
+
+
+function pendingImportSnapshot(){
+ const data=snapshot();data.format=2;data.configurations=[];
+ Object.assign(data.registrations[0],{configurationVersionId:null,configurationSnapshot:{configurationPending:true,entryEquipmentNotProvided:true}});
+ return data;
+}
+const inspectPending=async data=>{
+ const pkg=signed(data);return importer.inspectPendingVenueStageImport(pkg,publicPem,env,pkg.integrity.sha256,now);
+};
+test('candidate v2 uses the actual installer checks but yields a counts-only non-writable summary',async()=>{
+ const data=pendingImportSnapshot(),pkg=signed(data),bytes=JSON.stringify(pkg);
+ const report=await importer.inspectPendingVenueStageImport(pkg,publicPem,env,pkg.integrity.sha256,now);
+ assert.deepEqual(report,{mode:'READ_ONLY_PENDING_EQUIPMENT',applicable:false,baselineFormat:2,returnFormat:3,
+  stageId:uuid.stage,registrations:1,classes:1,results:1,sha256:pkg.integrity.sha256,awaitingDocumentation:1,documentedLater:0});
+ assert.equal(JSON.stringify(pkg),bytes);
+ assert.ok(Object.isFrozen(report));
+ assert.equal(report.snapshot,undefined);
+ assert.equal(JSON.stringify(report).includes(data.registrations[0].participant.firstName),false);
+ assert.throws(()=>planVenueStageImport(pkg,publicPem,env,now));
+ let connections=0;
+ const db={$transaction(){connections++;throw Error('must not touch DB')}};
+ await assert.rejects(applyVenueStageImport(report,db),/PENDING_EQUIPMENT_WRITER/);
+ await assert.rejects(applyVenueStageImport({snapshot:data,packageHash:pkg.integrity.sha256,registrations:data.registrations},db),/PENDING_EQUIPMENT_WRITER/);
+ await assert.rejects(importer.applyVenueParticipantDirectory({snapshot:data,packageHash:pkg.integrity.sha256,participantDirectory:[]},db,{stageId:uuid.stage,refreshRoster:true}),/PENDING_EQUIPMENT_WRITER/);
+ assert.equal(connections,0);
+});
+test('candidate import catches malformed signed dates, classes, season, identity and null/legacy mismatch before any write',async()=>{
+ for(const change of [
+  d=>{d.stage.seasonId=uuid.car},
+  d=>{d.stage.stageClasses[0].class.direction.id='bad'},
+  d=>{d.registrations[0].registeredAt='bad'},
+  d=>{d.registrations[0].car.registrationNumber=''},
+  d=>{d.registrations[0].source='PRE_REGISTRATION'},
+  d=>{d.registrations[0].configurationSnapshot={configurationPending:true}},
+  d=>{d.registrations[0].configurationVersionId=uuid.version},
+  d=>{delete d.configurations},
+ ]){const data=pendingImportSnapshot();change(data);await assert.rejects(()=>inspectPending(data))}
+ const data=pendingImportSnapshot(),pkg=signed(data);
+ await assert.rejects(()=>importer.inspectPendingVenueStageImport(pkg,publicPem,env,'0'.repeat(64),now));
+ await assert.rejects(()=>importer.inspectPendingVenueStageImport(pkg,publicPem,{...env,VENUE_SIGNING_KEY_FINGERPRINT:'0'.repeat(64)},pkg.integrity.sha256,now));
+ await assert.rejects(()=>importer.inspectPendingVenueStageImport(pkg,publicPem,{...env,DATABASE_URL:'postgresql://bad:bad@public.example:5432/usd'},pkg.integrity.sha256,now));
+ await assert.rejects(()=>importer.inspectPendingVenueStageImport(pkg,publicPem,env,pkg.integrity.sha256,now+72*60*60*1000));
+ await assert.rejects(()=>inspectPending(snapshot()));
+});
+test('candidate import validates genuine later evidence and keeps cancelled pending registrations outside active count',async()=>{
+ const data=pendingImportSnapshot(),r=data.registrations[0],configId=randomUUID();
+ data.configurations=[{id:configId,carId:r.carId,name:'Система',isActive:true,currentVersion:1,
+  createdAt:r.registeredAt,updatedAt:r.registeredAt,versions:[{id:uuid.version,configurationId:configId,version:1,
+  createdAt:r.registeredAt,vibrationIsolation:null,additionalDescription:null,amplifiers:[],audioComponents:[],headUnits:[],batteries:[],generators:[]}]}];
+ r.configurationSnapshot.postStageCompletion={configurationId:configId,versionId:uuid.version,version:1};
+ assert.equal((await inspectPending(data)).documentedLater,1);
+ Object.assign(r,{status:'CANCELLED',participantNumber:-1,numbers:[],classes:[],results:[],inspection:null,stageInspection:null});
+ assert.equal((await inspectPending(data)).registrations,0);
+ assert.equal((await inspectPending(data)).documentedLater,0);
+ r.configurationSnapshot.postStageCompletion.version=9;
+ await assert.rejects(()=>inspectPending(data));
+});
+test('the packaged CLI handles v2 only in explicit non-writing mode with a separately pinned digest',async t=>{
+ const {mkdtemp,writeFile,rm}=await import('node:fs/promises'),{join}=await import('node:path'),{tmpdir}=await import('node:os');
+ const {spawn}=await import('node:child_process'),{fileURLToPath}=await import('node:url');
+ const dir=await mkdtemp(join(tmpdir(),'usd-v2-plan-'));
+ t.after(()=>rm(dir,{recursive:true,force:true}));
+ const clock=Date.now(),data=pendingImportSnapshot();
+ data.generatedAt=new Date(clock-2000).toISOString();data.expiresAt=new Date(clock+3600000).toISOString();
+ const pkg=signed(data),file=join(dir,'stage.json'),key=join(dir,'key.pem'),cli=fileURLToPath(new URL('./import-stage.mjs',import.meta.url));
+ await Promise.all([writeFile(file,JSON.stringify(pkg)),writeFile(key,publicPem)]);
+ const run=(...args)=>new Promise((resolve,reject)=>{
+  const child=spawn(process.execPath,[cli,file,key,...args],{env:{...process.env,...env},stdio:['ignore','pipe','pipe']});
+  let stdout='',stderr='';child.stdout.on('data',d=>stdout+=d);child.stderr.on('data',d=>stderr+=d);
+  child.on('error',reject);child.on('close',code=>resolve({code,stdout,stderr}));
+ });
+ const ok=await run('--check-pending-stage',pkg.integrity.sha256);
+ assert.equal(ok.code,0,ok.stderr);assert.equal(JSON.parse(ok.stdout).applicable,false);
+ const bad=await run('--check-pending-stage','0'.repeat(64));assert.notEqual(bad.code,0);assert.equal(bad.stdout,'');
+ for(const args of [['--apply',uuid.stage],['--dry-run'],['--check-installed'],['--check-uninstalled'],['--apply-directory'],['--prepare-roster']]){
+  const rejected=await run(...args);
+  assert.notEqual(rejected.code,0);assert.equal(rejected.stdout,'');
+  assert.match(rejected.stderr,/PENDING_EQUIPMENT_WRITER_NOT_AVAILABLE/);
+ }
+});
+
+
+test('legacy mounted pair of scripts still performs dry-run without candidate or return files',async t=>{
+ const {mkdtemp,writeFile,copyFile,rm}=await import('node:fs/promises'),{join}=await import('node:path'),{tmpdir}=await import('node:os');
+ const {spawn}=await import('node:child_process'),{fileURLToPath}=await import('node:url');
+ const dir=await mkdtemp(join(tmpdir(),'usd-v1-mounted-'));
+ t.after(()=>rm(dir,{recursive:true,force:true}));
+ const clock=Date.now(),data=snapshot();
+ data.generatedAt=new Date(clock-2000).toISOString();data.expiresAt=new Date(clock+3600000).toISOString();
+ const oldImport=join(dir,'import-stage.mjs'),file=join(dir,'stage.json'),key=join(dir,'key.pem');
+ await Promise.all(['import-stage.mjs','verify-stage-package.mjs'].map(name=>copyFile(fileURLToPath(new URL(name,import.meta.url)),join(dir,name))));
+ await Promise.all([writeFile(file,JSON.stringify(signed(data))),writeFile(key,publicPem)]);
+ const check=await new Promise((resolve,reject)=>{
+  const child=spawn(process.execPath,[oldImport,file,key,'--dry-run'],{env:{...process.env,...env},stdio:['ignore','pipe','pipe']});
+  let stdout='',stderr='';child.stdout.on('data',d=>stdout+=d);child.stderr.on('data',d=>stderr+=d);
+  child.on('error',reject);child.on('close',code=>resolve({code,stdout,stderr}));
+ });
+ assert.equal(check.code,0,check.stderr);assert.match(check.stdout,/NO DATABASE CONNECTION/);
+ assert.equal(JSON.parse(check.stdout.trim().split('\n').at(-1)).registrations,1);
+});

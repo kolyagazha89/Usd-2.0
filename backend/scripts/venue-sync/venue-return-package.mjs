@@ -81,13 +81,13 @@ function validateSnapshot(snapshot,now=Date.now()){
  exactly(snapshot,[
   'format','purpose','stageId','baselineSha256','generatedAt','expiresAt',
   'eventCount','journalEndHash','events',
-  ...(snapshot.format===2?['journalCoverage']:[]),
+  ...(snapshot.format===2||snapshot.format===3?['journalCoverage']:[]),
  ],'снимок операций');
- if(![1,2].includes(snapshot.format)||snapshot.purpose!==PURPOSE
+ if(![1,2,3].includes(snapshot.format)||snapshot.purpose!==PURPOSE
   ||!UUID.test(snapshot.stageId)||!SHA.test(snapshot.baselineSha256)
   ||!SHA.test(snapshot.journalEndHash))
   throw new Error('Неверный формат возвратного пакета');
- if(snapshot.format===2){
+ if(snapshot.format===2||snapshot.format===3){
   exactly(snapshot.journalCoverage,['fromSequence','tables'],'охват журнала');
   if(snapshot.journalCoverage.fromSequence!==0
    ||!Array.isArray(snapshot.journalCoverage.tables)
@@ -100,18 +100,25 @@ function validateSnapshot(snapshot,now=Date.now()){
   ||now>expires||now<created-5*60*1000)
   throw new Error('Истёк срок возвратного пакета или неверно время');
  const end=validateEvents(snapshot.events,snapshot.stageId);
+ // Legacy formats cannot represent a registration with no day-of-entry
+ // configuration. Preserve old sparse events; reject an explicit null.
+ if(snapshot.format<3&&snapshot.events.some(({payload:p})=>p.table==='Registration'
+  &&[p.before,p.after].some(r=>r!==null&&r.configurationVersionId===null)))
+  throw new Error('Формат возврата не поддерживает регистрацию без конфигурации');
  if(snapshot.eventCount!==snapshot.events.length||end!==snapshot.journalEndHash)
   throw new Error('Неверный размер или конец цепочки журнала');
  if(Buffer.byteLength(JSON.stringify(snapshot))>MAX_BYTES)
   throw new Error('Слишком большой возвратный пакет');
  return snapshot;
 }
-export function makeVenueReturnSnapshot({stageId,baselineSha256,events,
- generatedAt=new Date().toISOString(),journalCoverage}){
+export function makeVenueReturnSnapshot(input){return makeReturn(input,input.journalCoverage===undefined?1:2)}
+/** Not used by the production exporter before the compatibility rollout. */
+export function makePendingEquipmentReturnSnapshot(input){return makeReturn(input,3)}
+function makeReturn({stageId,baselineSha256,events,generatedAt=new Date().toISOString(),journalCoverage},format){
  const end=validateEvents(events,stageId);
  const start=dateMs(generatedAt,'создание возвратного пакета');
  return validateSnapshot({
-  format:journalCoverage===undefined?1:2,purpose:PURPOSE,stageId,baselineSha256,generatedAt,
+  format,purpose:PURPOSE,stageId,baselineSha256,generatedAt,
   ...(journalCoverage===undefined?{}:{journalCoverage}),
   expiresAt:new Date(start+TTL).toISOString(),
   eventCount:events.length,journalEndHash:end,events,
@@ -169,6 +176,13 @@ function decode(value,expectedSize,context){
  * because the package says it was used for signing.
  */
 export function openVenueReturn(envelope,passphrase,trustedPublicPem,options){
+ return openFormats(envelope,passphrase,trustedPublicPem,options,[1,2]);
+}
+/** Read-only staged decoder; never route an unknown format through the legacy apply path. */
+export function openPendingEquipmentReturnEnvelope(envelope,passphrase,trustedPublicPem,options){
+ return openFormats(envelope,passphrase,trustedPublicPem,options,[3]);
+}
+function openFormats(envelope,passphrase,trustedPublicPem,options,formats){
  exactly(envelope,['format','purpose','encryption','ciphertext'],'внешний контейнер');
  if(envelope.format!==1||envelope.purpose!==CIPHER_PURPOSE
   ||typeof envelope.ciphertext!=='string'
@@ -209,6 +223,7 @@ export function openVenueReturn(envelope,passphrase,trustedPublicPem,options){
  if(bytes.length>MAX_BYTES||hash(bytes)!==integrity.sha256
   ||!verify(null,bytes,keyObject,decode(integrity.signature,null,'подпись')))
   throw new Error('Не подтверждена цифровая подпись возвратного пакета');
+ if(!formats.includes(snapshot.format))throw new Error('Формат возврата не согласован с исходным пакетом');
  const valid=validateSnapshot(snapshot,options.now??Date.now());
  if(valid.stageId!==options.stageId||valid.baselineSha256!==options.baselineSha256)
   throw new Error('Пакет принадлежит другому этапу или исходному снимку');

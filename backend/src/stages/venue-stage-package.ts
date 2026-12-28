@@ -28,7 +28,7 @@ export type VenueStageConfiguration={
 };
 
 export type VenueStageSnapshot={
- format:1;
+ format:1|2;
  purpose:'USD_VENUE_STAGE_READONLY';
  stageId:string;
  generatedAt:string;

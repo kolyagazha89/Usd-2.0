@@ -1,4 +1,4 @@
-import {
+import { ConflictException,
   BadRequestException,
   ForbiddenException,
   Injectable,
@@ -61,13 +61,16 @@ export class ConfigurationsService {
         configurationVersion: { include: { configuration: true, headUnits: true, audioComponents: true,
           amplifiers: { include: { componentLinks: true } }, batteries: true, generators: true } } },
     });
-    return { items: rows.map(row => ({
-      registrationId: row.id, car: { id: row.car.id, brand: row.car.brand, model: row.car.model, registrationNumber: row.car.registrationNumber },
-      stageName: row.stage.name, stageDate: row.stage.date,
-      confirmedAt: row.configurationConfirmation?.confirmedAt ?? null,
-      configuration: { id: row.configurationVersion.configurationId, name: 'Финал 2026',
-        currentVersion: row.configurationVersion.version, versions: [row.configurationVersion] },
-    })) };
+    return { items: rows.map(row => {
+      if (!row.configurationVersion) throw new ConflictException('Историческая конфигурация финала отсутствует');
+      return {
+        registrationId: row.id, car: { id: row.car.id, brand: row.car.brand, model: row.car.model, registrationNumber: row.car.registrationNumber },
+        stageName: row.stage.name, stageDate: row.stage.date,
+        confirmedAt: row.configurationConfirmation?.confirmedAt ?? null,
+        configuration: { id: row.configurationVersion.configurationId, name: 'Финал 2026',
+          currentVersion: row.configurationVersion.version, versions: [row.configurationVersion] },
+      };
+    }) };
   }
 
   async confirmFinal2026Configuration(request: any, registrationId: string, dto: CreateConfigurationDto) {
@@ -80,6 +83,7 @@ export class ConfigurationsService {
       if (!registration) throw new NotFoundException('Историческая конфигурация финала 2026 не найдена');
       // Repeated submissions (including network retries) never create a duplicate.
       if (registration.configurationConfirmation) return registration.configurationConfirmation;
+      if (!registration.configurationVersion) throw new ConflictException('Историческая конфигурация финала отсутствует');
       const configurationId = registration.configurationVersion.configurationId;
       await this.validateCatalogVersion(tx, dto, registration.configurationVersion.id);
       const current = await tx.carConfiguration.findUniqueOrThrow({ where: { id: configurationId } });

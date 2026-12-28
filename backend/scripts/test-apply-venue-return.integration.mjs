@@ -38,7 +38,7 @@ test.before(async()=>{
  assert.equal((await client.query('SELECT current_database() AS db')).rows[0].db,'usd_venue_ci');
  const ddl=[
   'CREATE TABLE "Stage"(id uuid PRIMARY KEY,status text,"isDeleted" boolean,"resultsPublishedAt" timestamptz,"seasonId" uuid)',
-  'CREATE TABLE "Registration"(id uuid PRIMARY KEY,"stageId" uuid,"participantId" uuid,status text,"participantStageInspectionId" uuid)',
+  'CREATE TABLE "Registration"(id uuid PRIMARY KEY,"stageId" uuid,"participantId" uuid,status text,"participantStageInspectionId" uuid,"configurationVersionId" text DEFAULT \'legacy-fixture\')',
   'CREATE TABLE "Class"(id uuid PRIMARY KEY,unit text,"isActive" boolean)',
   'CREATE TABLE "StageClass"("stageId" uuid,"classId" uuid,"isActive" boolean)',
   'CREATE TABLE "RegistrationClass"(id uuid PRIMARY KEY,"registrationId" uuid,"classId" uuid)',

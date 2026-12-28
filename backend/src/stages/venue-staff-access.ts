@@ -87,7 +87,7 @@ export function sealVenueStaffAccess(stageId:string,staff:VenueStaffIdentity[]):
  * serialize raw password verifiers. All users are encrypted before return.
  */
 export async function prepareVenueStaffExport(
- prisma:import('../prisma/prisma.service').PrismaService,
+ prisma:Pick<import('../generated/prisma/client').Prisma.TransactionClient,'user'>,
  stageId:string,
  operatorId:string,
 ){

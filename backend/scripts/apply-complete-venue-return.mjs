@@ -8,6 +8,7 @@ import {readFile,stat} from 'node:fs/promises';
 import {createHash,createPublicKey} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import pg from 'pg';
+import {assertLegacyGrantFormat} from './venue-sync/legacy-grant-boundary.mjs';
 import {openVenueReturn} from '../../deploy/venue-lan/venue-return-package.mjs';
 import {applyCompleteVenueJournal} from '../../deploy/venue-lan/full-return-apply.mjs';
 import {postgresFullVenueAdapter} from './venue-full-adapter.mjs';
@@ -22,6 +23,7 @@ async function file(file,max){
 }
 async function passwordFromStdin(){
  let result='';
+ process.stdin.setEncoding('utf8');
  for await(const data of process.stdin){
   result+=data.toString('utf8');
   if(result.length>4096)throw Error('Transfer passphrase too long');
@@ -64,6 +66,7 @@ export async function applyCompleteVenueReturn({
   const db=(await client.query('SELECT current_database() AS name')).rows[0].name;
   if(/^usd_venue(?:_|$)/.test(db))
    throw Error('Isolated venue database detected; no central import');
+  await assertLegacyGrantFormat(client,baselineSha256);
   const report=await applyCompleteVenueJournal(snapshot,postgresFullVenueAdapter(client),{
    apply,stageId,baselineSha256,operator:environment.VENUE_RETURN_OPERATOR,
   });
@@ -92,8 +95,15 @@ export async function applyCompleteVenueReturn({
  }finally{await client.end()}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- applyCompleteVenueReturn({files:process.argv.slice(2)}).catch(()=>{
-  console.error('USD FULL RETURN REFUSED. Keep local journal, database and USB package.');
+ const files=process.argv.slice(2);
+ const result=files[0]==='--check-issued-pending'
+  ?import('./check-issued-pending-return.mjs').then(({inspectIssuedPendingReturn})=>
+    inspectIssuedPendingReturn({files,readPassphrase:passwordFromStdin})).then(report=>console.log(JSON.stringify(report)))
+  :applyCompleteVenueReturn({files});
+ result.catch(()=>{
+  console.error(files[0]==='--check-issued-pending'
+   ?'USD CENTRAL CHECK REFUSED (NO WRITES). Check retained original, issuance, pinned keys and validity.'
+   :'USD FULL RETURN REFUSED. Keep local journal, database and USB package.');
   process.exitCode=1;
  });
 }

@@ -3,6 +3,17 @@ on:
   pull_request:
     paths:
       - 'deploy/venue-lan/**'
+      - 'backend/scripts/*issued-pending-return*.mjs'
+      - 'backend/scripts/*pending-central*'
+      - 'backend/scripts/*pending-equipment*.mjs'
+      - 'backend/scripts/venue-sync/**'
+      - 'backend/prisma/**'
+      - 'backend/src/stages/**'
+      - 'backend/src/registrations/**'
+      - 'backend/src/configurations/**'
+      - 'backend/scripts/apply-venue-return.mjs'
+      - 'backend/scripts/apply-complete-venue-return.mjs'
+      - 'backend/scripts/venue-sync/authority.mjs'
       - 'frontend/src/venue-api-config.ts'
       - 'frontend/public/usd-venue-config.js'
       - 'frontend/index.html'
@@ -13,6 +24,17 @@ on:
     branches: [main]
     paths:
       - 'deploy/venue-lan/**'
+      - 'backend/scripts/*issued-pending-return*.mjs'
+      - 'backend/scripts/*pending-central*'
+      - 'backend/scripts/*pending-equipment*.mjs'
+      - 'backend/scripts/venue-sync/**'
+      - 'backend/prisma/**'
+      - 'backend/src/stages/**'
+      - 'backend/src/registrations/**'
+      - 'backend/src/configurations/**'
+      - 'backend/scripts/apply-venue-return.mjs'
+      - 'backend/scripts/apply-complete-venue-return.mjs'
+      - 'backend/scripts/venue-sync/authority.mjs'
       - 'frontend/src/venue-api-config.ts'
       - 'frontend/public/usd-venue-config.js'
       - 'frontend/index.html'
@@ -187,11 +209,70 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:venue-ci-only-password@127.0.0.1:5432/usd_return_ci
         run: ./node_modules/.bin/prisma migrate deploy --config ./prisma7.config.ts
+      - name: Exercise read-only verification against issued central records
+        working-directory: backend
+        env:
+          VENUE_CENTRAL_TEST_DATABASE_URL: postgresql://postgres:venue-ci-only-password@127.0.0.1:5432/usd_return_ci
+        run: node --test scripts/test-issued-pending-return.integration.mjs
       - name: Build the central API for an HTTP-level return regression
         working-directory: backend
         env:
           DATABASE_URL: postgresql://postgres:venue-ci-only-password@127.0.0.1:5432/usd_return_ci
         run: npm run build
+      # The ordinary service uses a published Docker bridge port: the backend
+      # connects to localhost but PostgreSQL sees its bridge IP. Do not relax
+      # the candidate's server-side loopback gate to accommodate CI topology.
+      # Linux hosted runners support host networking; use a second disposable
+      # PostgreSQL cluster bound only to loopback, leaving the legacy service
+      # and its real return regressions on their original port.
+      - name: Start dedicated loopback PostgreSQL 18 for the pending rehearsal
+        run: |
+          set -euo pipefail
+          docker run --detach --name usd-pending-equipment-ci --network host \
+            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=venue-pending-ci-only-password \
+            -e POSTGRES_DB=usd_return_ci postgres:18-alpine \
+            -c listen_addresses=127.0.0.1 -c port=55432 -c timezone=Europe/Berlin
+          for attempt in $(seq 1 60); do
+            if docker exec usd-pending-equipment-ci pg_isready -h 127.0.0.1 -p 55432 -U postgres -d usd_return_ci; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs --tail 100 usd-pending-equipment-ci
+          exit 1
+      - name: Apply real schema to dedicated loopback rehearsal database
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://postgres:venue-pending-ci-only-password@127.0.0.1:55432/usd_return_ci
+        run: ./node_modules/.bin/prisma migrate deploy --config ./prisma7.config.ts
+      - name: Create isolated non-superuser rehearsal venue and migrate its schema
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://usd_venue_ci:pending-venue-ci-only@127.0.0.1:55432/usd_venue_ci
+        run: |
+          docker exec usd-pending-equipment-ci psql -X -p 55432 -U postgres -d usd_return_ci -v ON_ERROR_STOP=1 \
+            -c 'CREATE ROLE usd_venue NOLOGIN' \
+            -c 'CREATE ROLE usd_venue_root NOLOGIN SUPERUSER' \
+            -c "CREATE ROLE usd_venue_ci LOGIN NOSUPERUSER PASSWORD 'pending-venue-ci-only'" \
+            -c 'GRANT usd_venue TO usd_venue_ci' \
+            -c 'CREATE DATABASE usd_venue_ci OWNER usd_venue_ci' \
+            -c "ALTER DATABASE usd_venue_ci SET usd.rehearsal='pending_install_823'"
+          ./node_modules/.bin/prisma migrate deploy --config ./prisma7.config.ts
+      - name: Isolate pending central rehearsal writer (no production role or endpoint)
+        run: docker exec -i -e PGPASSWORD=venue-pending-ci-only-password usd-pending-equipment-ci psql -X -h 127.0.0.1 -p 55432 -U postgres -d usd_return_ci -v ON_ERROR_STOP=1 < backend/scripts/setup-pending-central-test.sql
+      - name: Exercise real gate registration and pending equipment issuance on loopback
+        working-directory: backend
+        env:
+          VENUE_CENTRAL_TEST_DATABASE_URL: postgresql://postgres:venue-pending-ci-only-password@127.0.0.1:55432/usd_return_ci
+          VENUE_PENDING_APPLY_TEST_URL: postgresql://usd_pending_apply_ci:pending-apply-ci-only@127.0.0.1:55432/usd_return_ci
+          VENUE_PENDING_INSTALL_TEST_URL: postgresql://usd_venue_ci:pending-venue-ci-only@127.0.0.1:55432/usd_venue_ci
+        run: node --test scripts/test-pending-equipment-issuance.integration.mjs
+      - name: Remove disposable pending equipment rehearsal cluster
+        if: always()
+        run: |
+          if docker container inspect usd-pending-equipment-ci >/dev/null 2>&1; then
+            docker rm -f -v usd-pending-equipment-ci
+          fi
       - name: Verify signed returns, central HTTP failures and idempotent ACK
         working-directory: backend
         env:

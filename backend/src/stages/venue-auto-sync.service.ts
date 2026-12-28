@@ -105,6 +105,7 @@ export class VenueAutoSyncService {
    where:{tokenHash:auth.tokenHash(token)},
   });
   if(!grant)throw new UnauthorizedException('Доступ площадки не найден');
+  if(grant.packageFormat!==1)throw new BadRequestException('Новый формат площадки пока не допускается к записи на основном сервере');
   let trusted:{fingerprint:string;baselineSha256:string};
   try{trusted=auth.checkAuthority(grant,token,body.publicKeyPem,body.stageId)}
   catch{throw new UnauthorizedException('Доступ отозван или подпись ноутбука отличается')}
