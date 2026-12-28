@@ -200,3 +200,8 @@ body .usd-live .p-inner-page>.p-article.usd-studio-detail{background:transparent
 .studio-logo-editor [role=alert]{color:#ffb5c2}
 
 .usd-studio-work-cover[data-contain] img{object-fit:contain}
+
+.usd-studio-public-profile-notice{display:flex;align-items:flex-start;gap:12px;padding:18px;border:1px solid var(--usd-border,#3a404b);border-radius:12px;background:var(--usd-card,#151d27);color:var(--usd-copy,#f5f6f8);min-width:0}
+.usd-studio-public-profile-notice>svg{flex:none;color:#eb7686}
+.usd-studio-public-profile-notice p{margin:6px 0 12px;color:var(--usd-muted,#b0b8c4);line-height:1.55}
+.usd-studio-public-profile-notice .u-actions{display:flex;flex-wrap:wrap;gap:8px}

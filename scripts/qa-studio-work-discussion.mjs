@@ -38,7 +38,7 @@ try{
  for(const width of getCandidateQaOptions().widths){
   const c=await browser.newContext({viewport:{width,height:900},isMobile:width<500,hasTouch:width<500,reducedMotion:'reduce',serviceWorkers:'block'});
   try{
-   const root={id:'fixture-comment',createdAt:date,updatedAt:date,body:'Какие крепления подошли для усилителя?',author:'Денис',likes:2,liked:false,replyCount:0};
+   const root={id:'fixture-comment',createdAt:date,updatedAt:date,body:'Какие крепления подошли для усилителя?',author:'Денис',authorParticipantId:'fixture-public-denis',likes:2,liked:false,replyCount:0};
    const replies=[];let signedIn=true,privateProfile=false,published=true,loginAttempts=0,memberReads=0;
    await c.addInitScript(()=>localStorage.setItem('usd_cookie_notice_dismissed','2026-11-analytics-v2'));
    await c.route('**/*',route=>{
@@ -62,7 +62,7 @@ try{
     if(path===api+'/comments/'+root.id+'/replies/me')return send({enabled:true,items:replies,hasMore:false});
     if(path===api+'/comments'&&method==='POST'){
      const msg=route.request().postDataJSON(); assert.equal(msg.replyToId,root.id);
-     replies.push({...root,id:'fixture-reply',author:'Участник USD',likes:0,body:msg.body,mine:true,version:1});
+     replies.push({...root,id:'fixture-reply',author:'Николай',authorParticipantId:user.participantId,likes:0,body:msg.body,mine:true,version:1});
      return send({id:'fixture-reply',version:1},201);
     }
     if(path===api+'/reaction'&&method==='PUT')return send({liked:true,likes:1});
@@ -72,6 +72,7 @@ try{
    const p=await c.newPage();p.setDefaultTimeout(9000);
    await p.goto(origin+visit);
    const area=p.getByRole('region',{name:'Обсуждение'});
+   assert.equal(await area.getByRole('link',{name:'Денис',exact:true}).getAttribute('href'),'/participants/fixture-public-denis');
    await area.getByRole('button',{name:'Отметка «Нравится», 0'}).click();
    const workLike=area.getByRole('button',{name:'Отметка «Нравится», 1'});
    await workLike.waitFor();
@@ -111,7 +112,8 @@ try{
     await p.screenshot({path:path.join(output,width+'-private-profile.png')});
     assert.equal(await area.getByRole('form',{name:'Новый комментарий'}).count(),0);
     assert.equal(await area.getByRole('button',{name:'Ответить',exact:true}).count(),0);
-    assert.equal(await area.getByRole('button',{name:'Нравится комментарий',exact:true}).count(),1);
+    assert.equal(await area.getByRole('button',{name:'Нравится комментарий',exact:true}).count(),0);
+    assert.equal(await area.getByRole('button',{name:/Отметка «Нравится»/}).count(),0);
     privateProfile=false;
     signedIn=false;await p.reload();
     const link=area.getByRole('link',{name:/Войти и оценить/});await link.waitFor();

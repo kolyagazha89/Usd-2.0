@@ -49,6 +49,7 @@ describe('Public profile publication permissions', () => {
     };
     const view = await new ParticipantsService(local).getPublicationConsent({user:{sub:'user-1',role:'PARTICIPANT'}} as any);
     expect(view.confirmed).toBe(true);
+    expect(view).toMatchObject({ participantId: 'participant-1', publicProfileEnabled: true });
     expect(view.choices.identity).toBe(true);
     expect(view.choices.profilePhoto).toBe(false);
     expect(view.recordedAt).toEqual(confirmed.publicationConsentAt);
@@ -121,6 +122,7 @@ describe('Public profile publication permissions', () => {
         documents:{photoProfileConsent:{targetId:'legal-document-photoProfileConsent-current',url:'https://example.org/profile.docx'}}}})},
       participant:{findUnique:jest.fn().mockResolvedValue({id:'participant-1',birthDate:null}),update:jest.fn().mockResolvedValue({})},
       auditLog:{create:jest.fn().mockResolvedValue({})},
+      $queryRaw:jest.fn().mockResolvedValue([]),$executeRaw:jest.fn().mockResolvedValue(1),
     };
     local.$transaction=jest.fn(async (fn:any)=>fn(local));
     const actor:any={user:{sub:'user-1',role:'PARTICIPANT'}};
@@ -132,7 +134,51 @@ describe('Public profile publication permissions', () => {
       .rejects.toThrow('законный представитель');
     expect(local.participant.update).not.toHaveBeenCalled();
     const revoked=await service.updatePublicationConsent(actor,{choices:emptyPublicationConsent()});
-    expect(revoked.confirmed).toBe(true);
+    expect(revoked).toMatchObject({confirmed:true,participantId:'participant-1',publicProfileEnabled:false});
     expect(local.participant.update).toHaveBeenCalledTimes(1);
+    expect(local.participant.update.mock.calls[0][0].data).toMatchObject({isPublic:false,publicationConsent:emptyPublicationConsent()});
   });
+  it('uses the single explicit identity choice to reopen a raw-private linked adult and never a legacy unrelated save',async()=>{
+    const actor:any={user:{sub:'user-1',role:'PARTICIPANT'}};
+    let person:any={id:'participant-1',birthDate:new Date('1990-01-01'),isPublic:false,...confirmed,mergeAsSource:null};
+    person.isPublic=false;
+    const local:any={
+      user:{findUnique:jest.fn().mockResolvedValue({id:'user-1',isActive:true,role:'PARTICIPANT',participantId:person.id})},
+      siteSettings:prisma.siteSettings,
+      participant:{findUnique:jest.fn().mockImplementation(async()=>person),update:jest.fn().mockImplementation(async({data}:any)=>{person={...person,...data};return person})},
+      auditLog:{create:jest.fn().mockResolvedValue({})},
+      $queryRaw:jest.fn().mockResolvedValue([]),$executeRaw:jest.fn().mockResolvedValue(1),
+    };
+    local.$transaction=jest.fn(async(fn:any)=>fn(local));
+    const service=new ParticipantsService(local);
+    expect(await service.getPublicationConsent(actor)).toMatchObject({participantId:person.id,publicProfileEnabled:false});
+    expect(await service.updatePublicationConsent(actor,{choices})).toMatchObject({publicProfileEnabled:false});
+    expect(person.isPublic).toBe(false);
+    await expect(service.updatePublicationConsent(actor,{choices,identityVisibility:false})).rejects.toThrow('соответствовать');
+    await expect(service.updatePublicationConsent(actor,{choices,identityVisibility:true})).rejects.toThrow('редакцию');
+    await expect(service.updatePublicationConsent(actor,{choices,identityVisibility:true,expectedVersion:'old'})).rejects.toThrow('изменился');
+    const hidden=await service.getPublicationConsent(actor);
+    expect(await service.updatePublicationConsent(actor,{choices,identityVisibility:true,expectedVersion:version,expectedPublicProfileEnabled:false,expectedRecordedAt:hidden.recordedAt?.toISOString()??null})).toMatchObject({publicProfileEnabled:true});
+    expect(person.isPublic).toBe(true);
+    await expect(service.updatePublicationConsent(actor,{choices:{...choices,identity:false},identityVisibility:false,expectedVersion:version,expectedPublicProfileEnabled:false,expectedRecordedAt:hidden.recordedAt?.toISOString()??null})).rejects.toThrow('изменились');
+    expect(person.isPublic).toBe(true);
+    expect(await service.getPublicationConsent(actor)).toMatchObject({publicProfileEnabled:true});
+    expect(await service.updatePublicationConsent(actor,{choices,restrictions:'  Ограничение  '})).toMatchObject({publicProfileEnabled:false,publicationPendingReview:true});
+    expect(person.isPublic).toBe(false);
+    expect(await service.updatePublicationConsent(actor,{choices})).toMatchObject({publicProfileEnabled:false});
+    expect(await service.updatePublicationConsent(actor,{choices,identityVisibility:true,expectedVersion:version})).toMatchObject({publicProfileEnabled:true});
+    const denied={...choices,identity:false};
+    expect(await service.updatePublicationConsent(actor,{choices:denied,identityVisibility:false})).toMatchObject({publicProfileEnabled:false});
+    expect(person.publicationConsent).toEqual(denied);
+    expect(person.isPublic).toBe(false);
+    // Raw true alone (legacy, stale document or malformed choices) is still denied.
+    person={...person,isPublic:true,publicationConsentVersion:'publication-v9@legal-document-photoProfileConsent-elsewhere',publicationConsent:choices};
+    expect(await service.getPublicationConsent(actor)).toMatchObject({publicProfileEnabled:false,confirmed:false});
+    expect(await service.updatePublicationConsent(actor,{choices})).toMatchObject({publicProfileEnabled:false});
+    person={...person,isPublic:true,publicationRestrictions:'legacy restriction'};
+    expect(await service.updatePublicationConsent(actor,{choices,restrictions:''})).toMatchObject({publicProfileEnabled:false});
+    person={...person,mergeAsSource:{targetId:'merged-target'}};
+    await expect(service.updatePublicationConsent(actor,{choices,identityVisibility:true,expectedVersion:version})).rejects.toThrow('не найден');
+  });
+
 });

@@ -34,7 +34,7 @@ const garage='/garage-journal/cars/'+car.id;
 const base=garage+'/articles/'+story.id;
 const route='/cars/'+car.id+'?journal='+story.id;
 const publishedBody='Да, попробую поставить распорку на следующей неделе.';
-const makeComment=(id,author,body,more={})=>({id,author,body,likes:0,liked:false,createdAt:date,updatedAt:date,...more});
+const makeComment=(id,author,body,more={})=>({id,author,authorParticipantId:'fixture-person-'+id,body,likes:0,liked:false,createdAt:date,updatedAt:date,...more});
 
 try{
  for(const width of getCandidateQaOptions().widths){
@@ -110,8 +110,7 @@ try{
      assert.equal(await area.getByRole('form',{name:'Новый комментарий'}).count(),0);
      assert.equal(await button('Ответить',thread).count(),0);
      assert.equal(await button('Нравится комментарий',thread).count(),0);
-     await button('Отметка «Нравится», 8').click();
-     await button('Отметка «Нравится», 9').waitFor();
+     assert.equal(await button('Отметка «Нравится», 8').count(),0);
      console.log(`${engine} ${width}px legacy API: OK`);
      continue;
     }
@@ -130,8 +129,8 @@ try{
      await page.screenshot({path:resolve(output,`${engine}-${width}-private-profile.png`)});
      assert.equal(await area.getByRole('form',{name:'Новый комментарий'}).count(),0);
      assert.equal(await button('Ответить',thread).count(),0);
-     await button('Отметка «Нравится», 8').click();
-     await button('Отметка «Нравится», 9').waitFor();
+     assert.equal(await button('Отметка «Нравится», 8').count(),0);
+     assert.equal(await button('Нравится комментарий',thread).count(),0);
      await button('21 ответ',thread).click();
      await thread.getByText(initialReply.body,{exact:true}).waitFor();
      assert.equal(await button('Ответить',thread).count(),0);

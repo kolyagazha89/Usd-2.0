@@ -1,3 +1,4 @@
+import {studioHasPublicOwner} from './studio-public-owner';
 import {randomUUID} from 'node:crypto';
 import {BadRequestException,ConflictException,NotFoundException} from '@nestjs/common';
 import {Prisma} from '../generated/prisma/client';
@@ -220,7 +221,7 @@ async function replacePhotos(tx:Tx,studioId:string,workId:string,member:Membersh
 async function genuinePublication(tx:Tx,id:string):Promise<Date|null>{
  const [row]=await tx.$queryRaw<{payload:Prisma.JsonValue;navigation:Prisma.JsonValue}[]>`SELECT r.payload,s.navigation
  FROM "StudioRegistry" r JOIN "SiteSettings" s ON s.id='default' WHERE r."studioId"=${id} AND r.active`;
- if(!row||!featureEnabled('usdPro',featureControlsFromNavigation(row.navigation))||!publicPartner(object(row.payload),true))return null;
+ if(!row||!featureEnabled('usdPro',featureControlsFromNavigation(row.navigation))||!publicPartner(object(row.payload),true)||!await studioHasPublicOwner(tx,id))return null;
  return new Date();
 }
 export type WorkMutation={kind:'create'|'edit'|'withdraw'|'restore';id:string;expectedRevision:string;expectedWorkRevision?:string;requestKey:string;requestFingerprint:string;payload?:Prisma.InputJsonValue};

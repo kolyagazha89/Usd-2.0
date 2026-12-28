@@ -10,7 +10,7 @@ test('all three USD surfaces share the 2026 design system without turning admin 
   read('../src/participant/member-experience.css')]);
  const imports=[...entry.matchAll(/import\s+['"]([^'"]+\.css)['"]/g)].map(match=>match[1]);
  assert.deepEqual(imports.filter(path=>path.includes('sitewide')).slice(-2),['./sitewide-finish.css','./sitewide-premium-2026.css']);
- assert.deepEqual(imports.slice(-5),['./participant/mobile-polish.css','./participant/interface-refresh.css','./catalog.css','./admin/staff-components.css','./admin/admin-shell-layout.css']);
+ assert.deepEqual(imports.slice(-6),['./participant/mobile-polish.css','./participant/profile-settings-spacing.css','./participant/interface-refresh.css','./catalog.css','./admin/staff-components.css','./admin/admin-shell-layout.css']);
  assert.match(css,/--usd-brand:#ed2638/);
  assert.match(css,/--usd-brand-soft:rgba\(237,38,56,\.14\)/);
  for(const selector of ['.usd-live','.usd-member','.app-shell','.public-page-heading','.public-page-kicker','.u-cinema-hero','.public-stage-card','.public-result-card','.public-record-card','.p-car-card','.registration-card','.configuration-editor-page','.participant-portal-main']){

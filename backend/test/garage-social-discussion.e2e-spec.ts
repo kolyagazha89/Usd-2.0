@@ -87,10 +87,13 @@ suite('garage social discussion HTTP API on disposable PostgreSQL 18', () => {
       expect((await http.get(story+'/discussion/me').set('Authorization',auth(reader)).expect(200)).body.canComment).toBe(false);
       for(const replyToId of [undefined,root.id])await http.post(story+'/comments').set('Authorization',auth(reader))
         .send({body:'Запрещено',replyToId,requestKey:randomUUID()}).expect(403);
+      await http.put(story+'/reaction').set('Authorization',auth(reader)).expect(403);
+      await http.put(story+'/comments/'+root.id+'/reaction').set('Authorization',auth(reader)).expect(403);
       await db.participant.update({where:{id:reader+'-participant'},data:{isPublic:true,publicationConsent:consent,
         publicationRestrictions:null,publicationConsentAt:new Date(),publicationConsentVersion:`publication-v1@${terms}`}});
     }
     await http.post(story+'/comments').set('Authorization',auth(admin)).send({body:'Нет профиля',requestKey:randomUUID()}).expect(403);
+    await http.put(story+'/reaction').set('Authorization',auth(admin)).expect(403);
     expect(await db.garageArticleComment.count()).toBe(1);
 
     const input = { requestKey: randomUUID(), replyToId: root.id, body: 'Под полкой.' };
@@ -139,12 +142,23 @@ suite('garage social discussion HTTP API on disposable PostgreSQL 18', () => {
       await http.post(story + '/reports').set('Authorization', auth(owner)).send({ reason: 'OTHER', commentId }).expect(201);
       await resolveHide(commentId);
     };
-    // Revoking identity consent must hide the quoted reply author as well as the visible original author.
+    // Hide a real authored reply instantly without deleting history or leaking
+    // its body/name through a public child. Existing moderation survives.
+    await http.post(story + '/reports').set('Authorization', auth(owner)).send({ reason: 'OTHER', commentId: reply.id }).expect(201);
     await db.participant.update({ where: { id: `${reader}-participant` }, data: { publicationConsent: { ...consent, identity: false } } });
-    const anonymized = (await http.get(replies).expect(200)).body.items;
-    expect(anonymized[0].author).toBe('Участник USD');
-    expect(anonymized[1].replyToAuthor).not.toBe('Читатель');
-    await hide(reply.id);
+    const hiddenReplies=(await http.get(replies).expect(200)).body.items;
+    expect(hiddenReplies).toMatchObject([{id:followup.id,authorParticipantId:owner+'-participant'}]);
+    expect(hiddenReplies[0].replyToAuthor).toBeUndefined();
+    expect(JSON.stringify(hiddenReplies)).not.toContain(input.body);
+    expect((await http.get(story+'/discussion').expect(200)).body).toMatchObject({likes:0,items:[{id:root.id,replyCount:1}]});
+    await http.put(commentLike).set('Authorization',auth(owner)).expect(404);
+    await http.post(story+'/comments').set('Authorization',auth(owner)).send({body:'Нет доступного адресата',replyToId:reply.id,requestKey:randomUUID()}).expect(404);
+    expect((await db.garageArticleComment.findUniqueOrThrow({where:{id:reply.id}})).body).toBe(input.body);
+    expect((await http.get(adminReports).set('Authorization',auth(admin)).expect(200)).body.items).toContainEqual(expect.objectContaining({commentId:reply.id,comment:expect.objectContaining({body:input.body})}));
+    await db.participant.update({where:{id:reader+'-participant'},data:{publicationConsent:consent}});
+    expect((await http.get(replies).expect(200)).body.items).toHaveLength(2);
+    expect((await http.get(story+'/discussion').expect(200)).body.likes).toBe(1);
+    await resolveHide(reply.id);
     const afterReplyHide = (await http.get(replies).expect(200)).body.items;
     expect(afterReplyHide).toMatchObject([{ id: followup.id, body: 'Спасибо!' }]);
     expect(afterReplyHide[0].replyToAuthor).toBeUndefined();
@@ -160,6 +174,27 @@ suite('garage social discussion HTTP API on disposable PostgreSQL 18', () => {
     expect(await db.garageArticleComment.count({ where: { id: followup.id } })).toBe(1);
     expect((await http.get(replies).expect(200)).body.items).toEqual([]);
     expect((await http.get(story + '/discussion').expect(200)).body.items[0].replyCount).toBe(0);
+    const privateRoot=(await http.post(story+'/comments').set('Authorization',auth(reader)).send({body:'Вторая ветка',requestKey:randomUUID()}).expect(201)).body;
+    const publicChild=(await http.post(story+'/comments').set('Authorization',auth(owner)).send({body:'Ответ в ветке',replyToId:privateRoot.id,requestKey:randomUUID()}).expect(201)).body;
+    await db.participant.update({where:{id:reader+'-participant'},data:{isPublic:false}});
+    expect((await http.get(story+'/discussion').expect(200)).body.items.map((row:{id:string})=>row.id)).toEqual([root.id]);
+    await http.get(story+'/comments/'+privateRoot.id+'/replies').expect(404);
+    await http.put(story+'/comments/'+publicChild.id+'/reaction').set('Authorization',auth(owner)).expect(404);
+    expect(await db.garageArticleComment.count({where:{id:{in:[privateRoot.id,publicChild.id]}}})).toBe(2);
+    await db.participant.update({where:{id:reader+'-participant'},data:{isPublic:true}});
+    expect((await http.get(story+'/comments/'+privateRoot.id+'/replies').expect(200)).body.items).toMatchObject([{id:publicChild.id}]);
+    await db.participant.update({where:{id:reader+'-participant'},data:{publicationConsentVersion:'publication-v0@'+terms,publicationRestrictions:'\u00a0'}});
+    expect((await http.get(story+'/discussion').expect(200)).body.items.map((row:{id:string})=>row.id)).toContain(privateRoot.id);
+    await db.participant.update({where:{id:reader+'-participant'},data:{publicationConsentVersion:'publication-v0@forged@'+terms}});
+    expect((await http.get(story+'/discussion').expect(200)).body.items.map((row:{id:string})=>row.id)).not.toContain(privateRoot.id);
+    await db.participant.update({where:{id:reader+'-participant'},data:{publicationConsentVersion:'publication-v1@'+terms,publicationRestrictions:null}});
+    await db.participant.update({where:{id:reader+'-participant'},data:{firstName:'\u00a0'}});
+    expect((await http.get(story+'/discussion').expect(200)).body.items.map((row:{id:string})=>row.id)).not.toContain(privateRoot.id);
+    expect((await http.get(story+'/discussion').expect(200)).body.likes).toBe(0);
+    await http.get(story+'/comments/'+privateRoot.id+'/replies').expect(404);
+    await http.put(story+'/comments/'+privateRoot.id+'/reaction').set('Authorization',auth(owner)).expect(404);
+    await db.participant.update({where:{id:reader+'-participant'},data:{firstName:'Читатель'}});
+    await hide(privateRoot.id);
     await hide(root.id);
     await http.get(replies).expect(404);
     expect((await http.get(story + '/discussion').expect(200)).body.items).toEqual([]);

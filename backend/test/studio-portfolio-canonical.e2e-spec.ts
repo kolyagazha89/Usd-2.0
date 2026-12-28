@@ -1,3 +1,4 @@
+import {preparePopulatedStudioOwners,canonicalLegacyStudio,acceptedPublicFixtureCards,publicStudioFixtureLegal,openFixtureProfile,fixtureParticipantId} from './studio-public-owner-fixture';
 import {randomUUID} from 'node:crypto';
 import {ValidationPipe,type INestApplication} from '@nestjs/common';
 import {Reflector} from '@nestjs/core';
@@ -28,6 +29,7 @@ suite('canonical per-work portfolio on a fresh isolated PG18',()=>{
   db=module.get(PrismaService);app=module.createNestApplication();await db.$connect();
   const version=await db.$queryRaw<{n:string}[]>`SELECT current_setting('server_version_num') AS n`;
   if(!version[0].n.startsWith('18')||await db.user.count()!==263)throw Error('Populated PG18 fixture required');
+  await preparePopulatedStudioOwners(db);
   process.env[flag]='true';process.env[visibilityFlag]='true';
   const jwt=new JwtService({secret:'disposable-studio-portfolio-fixture'}),reflector=module.get(Reflector);
   app.useGlobalGuards(new JwtAuthGuard(jwt,reflector,db),new RolesGuard(reflector,db));app.useGlobalPipes(new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true}));await app.init();

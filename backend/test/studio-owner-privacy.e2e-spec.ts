@@ -1,3 +1,8 @@
+import {ParticipantsService} from '../src/participants/participants.service';
+import type {AuthenticatedRequest} from '../src/auth/authenticated-request';
+import {publicStudioFixtureLegal,openFixtureProfile,fixtureParticipantId,publicFixtureConsent} from './studio-public-owner-fixture';
+import {StudioSocialController} from '../src/site-settings/studio-social.controller';
+import {StudioSocialService} from '../src/site-settings/studio-social.service';
 import {ValidationPipe,type INestApplication} from '@nestjs/common';
 import {Reflector} from '@nestjs/core';
 import {JwtService} from '@nestjs/jwt';
@@ -30,7 +35,7 @@ suite('studio owner visibility on disposable PostgreSQL 18',()=>{
  const ownerPhoto=portPath+'/'+studioId+'/photos/'+pic;
  const target=portPath+'/'+studioId+'/visibility';
  const photoBytes=Buffer.from('synthetic-studio-image');
- const rawWork={title:'Distinct private candidate project',url:'https://example.test/work',photos:[{id:pic,caption:'Фронт'}],
+ const rawWork={id:'e0000000-0000-4000-8000-000000000075',legacyKey:'project-1',title:'Distinct private candidate project',url:'https://example.test/work',photos:[{id:pic,caption:'Фронт'}],
   rawUnknown:{keep:['A']}};
  const studio={id:studioId,name:'Distinct candidate studio',tier:'STUDIO',isActive:true,isPublished:true,sortOrder:0,
   studioProfile:{city:'Тюмень',services:['DSP'],verifiedOn:'2025-01-01',contactUrl:'https://example.test/contact',works:[rawWork]}};
@@ -47,8 +52,8 @@ suite('studio owner visibility on disposable PostgreSQL 18',()=>{
   if(!['postgres:','postgresql:'].includes(url.protocol)||!['127.0.0.1','localhost'].includes(url.hostname)||
    url.pathname!=='/usd_studio_owner_visibility_test'||url.search||url.hash)throw new Error('Empty loopback usd_studio_owner_visibility_test database required');
   delete process.env[flag];
-  const compiled=await Test.createTestingModule({imports:[PrismaModule],controllers:[StudioApplicationsController,SiteSettingsController,StudioDiscussionController,StudioCatalogController],providers:[
-   StudioApplicationsService,SiteSettingsService,StudioGalleryService,StudioDiscussionService,StudioCatalogService,
+  const compiled=await Test.createTestingModule({imports:[PrismaModule],controllers:[StudioApplicationsController,SiteSettingsController,StudioDiscussionController,StudioCatalogController,StudioSocialController],providers:[
+   StudioApplicationsService,SiteSettingsService,StudioGalleryService,StudioDiscussionService,StudioCatalogService,StudioSocialService,
    {provide:MediaService,useValue:{readStudioPhoto:async(key:string)=>{byteRead++;return logoObjects.get(key)??photoBytes;},
     writeStudioPhoto:async(key:string,bytes:Buffer,type:string)=>{logoObjects.set(key,normalizeStudioImage(bytes,type));}}},
   ]}).compile();
@@ -73,9 +78,10 @@ suite('studio owner visibility on disposable PostgreSQL 18',()=>{
   }
   await pg.studioApplication.create({data:{id:appId,userId:owner,name:studio.name,nameKey:'fixture-unique-name',
    state:'ACCEPTED',partnerId:studioId,profile:archiveProfile,resolvedAt:new Date()}});
+  await openFixtureProfile(pg,owner);
   const navigation={featureControls:{usdPro:true}},partners=[studio];
-  await pg.siteSettings.upsert({where:{id:'default'},update:{navigation,partners},create:{id:'default',
-   branding:{},homepage:{},stream:{},liveResults:{},navigation,contacts:{},social:{},seo:{},legal:{},footer:{},registration:{},partners}});
+  await pg.siteSettings.upsert({where:{id:'default'},update:{navigation,partners,legal:publicStudioFixtureLegal},create:{id:'default',
+   branding:{},homepage:{},stream:{},liveResults:{},navigation,contacts:{},social:{},seo:{},legal:publicStudioFixtureLegal,footer:{},registration:{},partners}});
  },40000);
  afterAll(async()=>{
   if(app)await app.close();
@@ -131,10 +137,73 @@ suite('studio owner visibility on disposable PostgreSQL 18',()=>{
    expect((await http.get('/studios/public/manual-studio/owner').expect(200)).body).toEqual({owner:null});
   }finally{
    await pg.studioApplication.deleteMany({where:{id:{in:pending}}});
-   await pg.user.update({where:{id:owner},data:{participantId:null,isActive:true}});
+   await pg.user.update({where:{id:owner},data:{participantId:fixtureParticipantId(owner),isActive:true}});
    await pg.user.deleteMany({where:{id:account}});
    await pg.participant.deleteMany({where:{id:person}});
-   await pg.siteSettings.update({where:{id:'default'},data:{legal:{},navigation:{featureControls:{usdPro:true}},partners:[studio]}});
+   await pg.siteSettings.update({where:{id:'default'},data:{legal:publicStudioFixtureLegal,navigation:{featureControls:{usdPro:true}},partners:[studio]}});
+  }
+ });
+ it('fails closed across every public surface when actual linked owner closes/revokes/relinks; preserves private and editorial authority',async()=>{
+  const http=request(app.getHttpServer()),base='/studio-applications',list='/studios/public',detail=list+'/'+studioId,discussion='/studio-discussions/studios/'+studioId+'/works/project-1/discussion';
+  const actor=(method:'get'|'post'|'patch',path:string,id=owner)=>http[method](path).set('Authorization',tokens[id]);
+  const mine=async()=>(await actor('get',portPath).expect(200)).body.items[0];
+  const original=await mine(),settings=await pg.siteSettings.findUniqueOrThrow({where:{id:'default'}}),person=fixtureParticipantId(owner);
+  const manual={...studio,id:'manual-unowned-studio',name:'Ручная студия',studioPlacement:'BOTH',photoUrl:'/fixture-partner-logo.png'};
+  const logoId='d0000000-0000-4000-8000-000000000075',logoPath=base+'/public/'+studioId+'/photos/'+logoId;
+  await pg.studioApplication.update({where:{id:appId},data:{profile:{...archiveProfile,studioLogoUploads:[{id:logoId,contentType:'image/png'}]}}});
+  await pg.siteSettings.update({where:{id:'default'},data:{partners:[{...studio,studioProfile:{...studio.studioProfile,logoPhotoId:logoId}},manual]}});
+  const publicCard=async()=> (await http.get('/site-settings/public?view=site').expect(200)).body.settings.partners;
+  const visible=async(expected:boolean)=>{
+   const directory=(await http.get(list).expect(200)).body;expect(directory.total).toBe(expected?1:0);expect(directory.items.map((row:any)=>row.id)).toEqual(expected?[studioId]:[]);
+   expect(directory.cities).toEqual(expected?['Тюмень']:[]);
+   expect((await http.get(list).query({q:'Distinct'}).expect(200)).body.total).toBe(expected?1:0);
+   expect((await http.get(list+'/cities').expect(200)).body.total).toBe(expected?1:0);
+   expect(Boolean((await http.get(detail).expect(200)).body.item)).toBe(expected);
+   expect(Boolean((await http.get(detail+'/owner').expect(200)).body.owner)).toBe(expected);
+   expect(Boolean((await http.get(detail+'/works/project-1').expect(200)).body.item)).toBe(expected);
+   const feed=(await http.get('/studio-social/feed').expect(200)).body.items;expect(feed.some((row:any)=>row.studioId===studioId)).toBe(expected);
+   await http.get(photoPath).expect(expected?200:404);await http.get(logoPath).expect(expected?200:404);await http.get(discussion).expect(expected?200:404);
+   const rows=await publicCard();expect(rows.some((row:any)=>row.id===studioId)).toBe(expected);const partner=rows.find((row:any)=>row.id===manual.id);expect(partner.photoUrl).toBe(manual.photoUrl);expect(partner).not.toHaveProperty('studioProfile');
+   expect((await http.get(list+'/'+manual.id).expect(200)).body.item).toBeNull();
+  };
+  try{
+   await visible(true);
+   // Drive the actual Consents canonical write through the participant service,
+   // not only database flag edits: all public studio readers must follow it.
+   const service=new ParticipantsService(pg),req={user:{sub:owner,role:'PARTICIPANT'}} as AuthenticatedRequest;
+   const previousBirth=(await pg.participant.findUniqueOrThrow({where:{id:person},select:{birthDate:true}})).birthDate;
+   await pg.participant.update({where:{id:person},data:{birthDate:new Date('1991-04-15T00:00:00Z')}});
+   try{
+    const prior=await service.getPublicationConsent(req);
+    expect(prior.publicProfileEnabled).toBe(true);
+    const closed=await service.updatePublicationConsent(req,{choices:{...prior.choices,identity:false},identityVisibility:false,restrictions:'',expectedVersion:prior.currentVersion,
+     expectedPublicProfileEnabled:prior.publicProfileEnabled,expectedRecordedAt:prior.recordedAt?.toISOString()??null});
+    expect(closed.publicProfileEnabled).toBe(false);await visible(false);
+    expect((await mine()).ownerPublicProfile).toBe(false);
+    await actor('get',ownerPhoto).expect(200);
+    const reopened=await service.updatePublicationConsent(req,{choices:{...closed.choices,identity:true},identityVisibility:true,restrictions:'',expectedVersion:closed.currentVersion,
+     expectedPublicProfileEnabled:closed.publicProfileEnabled,expectedRecordedAt:closed.recordedAt.toISOString()});
+    expect(reopened.publicProfileEnabled).toBe(true);await visible(true);
+   }finally{await pg.participant.update({where:{id:person},data:{birthDate:previousBirth,...publicFixtureConsent()}});}
+   for(const change of [{isPublic:false},{publicationConsent:{identity:false}},{publicationConsentVersion:'publication-v1@legal-document-photoProfileConsent-previous'}]){
+    await pg.participant.update({where:{id:person},data:change});await visible(false);
+    const closed=await mine();expect(closed.profile.works[0].title).toBe(rawWork.title);expect(closed.archivedWorks).toEqual(original.archivedWorks);
+    await actor('get',ownerPhoto).expect(200);await actor('get','/site-settings',admin).expect(200);
+    await actor('patch',portPath+'/'+studioId).send({scope:'profile',revision:closed.revision,services:['DSP'],description:'closed'}).expect(403);
+    await actor('patch',portPath+'/'+studioId+'/works/'+randomUUID()+'/document').send({mode:'create',revision:closed.revision,title:'Новая работа',url:'https://example.test/closed',blocks:[{kind:'paragraph',text:'Текст'}]}).expect(403);
+    await pg.participant.update({where:{id:person},data:publicFixtureConsent()});await visible(true);
+   }
+   await pg.user.update({where:{id:owner},data:{participantId:null}});await visible(false);await actor('get',ownerPhoto).expect(200);
+   await pg.user.update({where:{id:owner},data:{participantId:person}});await visible(true);
+   const submit={name:'Закрытый заявитель тест',city:'Москва',services:['DSP'],contactUrl:'https://example.test/pending',acknowledged:true};
+   await actor('post',base+'/me',other).send(submit).expect(403);
+   const otherPerson=await openFixtureProfile(pg,other),pending=(await actor('post',base+'/me',other).send(submit).expect(201)).body;
+   await pg.participant.update({where:{id:otherPerson},data:{isPublic:false}});
+   await actor('patch',base+'/admin/'+pending.id,admin).send({action:'ACCEPT',reason:'Проверка закрытого владельца'}).expect(403);
+   expect((await pg.studioApplication.findUniqueOrThrow({where:{id:pending.id}})).state).toBe('PENDING');
+   await pg.studioApplication.delete({where:{id:pending.id}});await pg.user.update({where:{id:other},data:{participantId:null}});
+  }finally{
+   await pg.studioApplication.update({where:{id:appId},data:{profile:archiveProfile}});await pg.user.update({where:{id:owner},data:{participantId:person,isActive:true}});await pg.participant.update({where:{id:person},data:publicFixtureConsent()});await pg.siteSettings.update({where:{id:'default'},data:{partners:settings.partners as any,legal:publicStudioFixtureLegal}});
   }
  });
  it('hides the published studio and direct photo, keeps the editable works, and never lifts moderation',async()=>{
@@ -220,6 +289,7 @@ suite('studio owner visibility on disposable PostgreSQL 18',()=>{
   const data={name:'Студия нового участника QA',city:'Тюмень',services:['Настройка DSP'],contactUrl:'https://example.test/contact',
    portfolioUrl:'https://example.test/qa-work',description:'Синтетическое описание',acknowledged:true};
   await http.post(base+'/me').send(data).expect(401);
+  await openFixtureProfile(pg,other);
   await send(other,{...data,acknowledged:false}).expect(400);
   const submissions=await Promise.all([send(other,data).expect(201),send(other,data).expect(201)]);
   const pending=submissions[0].body;
@@ -304,12 +374,9 @@ suite('studio owner visibility on disposable PostgreSQL 18',()=>{
   await http.patch(workPath+'/document').set('Authorization',tokens[owner]).send({mode:'create',revision:chosen.revision,title:'Тестовая статья',
    url:'https://example.test/other-work',blocks:[{kind:'paragraph',text:'Завершили настройку системы.'}]}).expect(200);
   // A published studio or a logged-in account alone cannot write a comment.
+  const otherLinked=await pg.user.findUniqueOrThrow({where:{id:other},select:{participantId:true}});if(otherLinked.participantId)await pg.participant.update({where:{id:otherLinked.participantId},data:{isPublic:false}});
   await http.post(discussion+'/comments').set('Authorization',tokens[other]).send({requestKey:randomUUID(),body:'Нет профиля'}).expect(403);
-  const publicationDoc='legal-document-photoProfileConsent-discussion-fixture';
-  await pg.siteSettings.update({where:{id:'default'},data:{legal:{legalApproved:true,legalVersion:'1',documents:{photoProfileConsent:{targetId:publicationDoc,url:'/test/consent'}}}}});
-  await pg.participant.create({data:{id:other+'-participant',firstName:'Комментатор',lastName:'Тестовый',
-   publicationConsent:{identity:true},publicationConsentAt:new Date(),publicationConsentVersion:'publication-v1@'+publicationDoc}});
-  await pg.user.update({where:{id:other},data:{participantId:other+'-participant'}});
+  await openFixtureProfile(pg,other);
   const comment=(await http.post(discussion+'/comments').set('Authorization',tokens[other]).send({body:'Хорошая настройка',requestKey:randomUUID()}).expect(201)).body;
   await http.put(discussion+'/reaction').set('Authorization',tokens[other]).expect(200);
   await archive('withdraw',(await own()).revision).expect(200);

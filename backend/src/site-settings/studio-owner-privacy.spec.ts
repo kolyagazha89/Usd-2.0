@@ -4,6 +4,11 @@ import {catalogRevision} from './catalog-concurrency';
 import {StudioApplicationsService} from './studio-applications.service';
 import {publicPartner} from './studio-placement';
 
+const ownerLegal={legalApproved:true,legalVersion:'fixture-v1',documents:{photoProfileConsent:{url:'https://example.test/consent',targetId:'legal-document-photoProfileConsent-fixture'}}};
+const publicOwner={isActive:true,participant:{id:'fixture-participant',firstName:'Иван',lastName:'Тестов',middleName:null,photoUrl:null,mergeAsSource:null,isPublic:true,publicationConsent:{identity:true},publicationConsentAt:new Date('2025-01-01'),publicationConsentVersion:'publication-vfixture-v1@legal-document-photoProfileConsent-fixture',publicationRestrictions:null}};
+const ownerLock=async(strings:TemplateStringsArray)=>/FROM "User"|FROM "Participant"/.test(strings.join(''))?[{id:'fixture-owner'}]:[];
+
+
 const applicationId='b0000000-0000-4000-8000-000000000001',id='studio-'+applicationId;
 const profile={city:'Тюмень',services:['Настройка DSP'],verifiedOn:'2025-01-01',contactUrl:'https://example.test/contact',
  works:[{title:'Публичная работа',url:'https://example.test/work',rawMetadata:{keep:true}}]};
@@ -18,8 +23,8 @@ test('owner changes exact fresh row, not private app/archives or editorial flags
  const write=jest.fn<any>().mockImplementation(async ({data})=>({partners:rows=data.partners}));
  const audit=jest.fn<any>();
  const lock=jest.fn<any>().mockResolvedValue(0);
- const tx={$executeRaw:lock,$queryRaw:async()=>[],studioRegistry:{findUnique:async()=>null},studioApplication:{findFirst:findApp},
-  siteSettings:{findUnique:async()=>({partners:rows}),update:write},auditLog:{create:audit}};
+ const tx={$executeRaw:lock,$queryRaw:ownerLock,user:{findUnique:async()=>publicOwner},studioRegistry:{findUnique:async()=>null},studioApplication:{findFirst:findApp},
+  siteSettings:{findUnique:async()=>({partners:rows,legal:ownerLegal}),update:write},auditLog:{create:audit}};
  const svc=new StudioApplicationsService({$transaction:(callback:(arg:typeof tx)=>unknown)=>callback(tx)} as never);
  const revision=catalogRevision(rows[0]),hide={revision,hidden:true};
  delete process.env[flag];

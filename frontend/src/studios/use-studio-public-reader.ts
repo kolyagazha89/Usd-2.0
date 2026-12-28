@@ -39,8 +39,9 @@ export function useStudioPublicReader(path:string,visibilityChange:number,mode:S
  useEffect(()=>{
   if(!needed)return;
   const restore=(event:PageTransitionEvent)=>{if(event.persisted)advance(value=>value+1)};
-  window.addEventListener('pageshow',restore);
-  return()=>window.removeEventListener('pageshow',restore);
+  const foreground=()=>{if(document.visibilityState==='visible')advance(value=>value+1)};
+  window.addEventListener('pageshow',restore);document.addEventListener('visibilitychange',foreground);window.addEventListener('usd:participant-publication-changed',foreground);
+  return()=>{window.removeEventListener('pageshow',restore);document.removeEventListener('visibilitychange',foreground);window.removeEventListener('usd:participant-publication-changed',foreground)};
  },[needed]);
  const current=snapshot.entry===entry?snapshot:undefined;
  return {needed,data:current?.data,pending:needed&&!current?.data&&!current?.failed,

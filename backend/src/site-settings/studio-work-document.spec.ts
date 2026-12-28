@@ -6,6 +6,11 @@ import {writeStudioDocument,type StudioDocumentInput} from './studio-work-docume
 import {StudioApplicationsService} from './studio-applications.service';
 import {publicPartner} from './studio-placement';
 import {catalogRevision} from './catalog-concurrency';
+
+const ownerLegal={legalApproved:true,legalVersion:'fixture-v1',documents:{photoProfileConsent:{url:'https://example.test/consent',targetId:'legal-document-photoProfileConsent-fixture'}}};
+const publicOwner={isActive:true,participant:{id:'fixture-participant',firstName:'Иван',lastName:'Тестов',middleName:null,photoUrl:null,mergeAsSource:null,isPublic:true,publicationConsent:{identity:true},publicationConsentAt:new Date('2025-01-01'),publicationConsentVersion:'publication-vfixture-v1@legal-document-photoProfileConsent-fixture',publicationRestrictions:null}};
+const ownerLock=async(strings:TemplateStringsArray)=>/FROM "User"|FROM "Participant"/.test(strings.join(''))?[{id:'fixture-owner'}]:[];
+
 const id='bad2b66a-f448-4210-a88f-63a1fe4dcb40',img='c99eddd0-677b-4072-98db-ac3ee7688e75';
 const studio='studio-'+id;
 const doc:StudioDocumentInput={title:'Референсный фронт',mode:'create',blocks:[
@@ -44,9 +49,9 @@ test('rejects unknown authoring formats, unrelated assets, duplicate creates, im
  expect(()=>writeStudioDocument(Array.from({length:8},(_,i)=>({title:'Архив',url:'https://example.test/'+i})),id,doc,set)).toThrow();
 });
 test('before replacing anything, service locks the catalogue and checks accepted ownership and exact revision',async()=>{
- const update=jest.fn();const findFirst=jest.fn<any>();const query=jest.fn<any>().mockResolvedValue([]);
+ const update=jest.fn();const findFirst=jest.fn<any>();const query=jest.fn<any>().mockImplementation(ownerLock);
  let catalogEnabled=true;
- const tx={studioRegistry:{findUnique:async()=>null},studioApplication:{findFirst},siteSettings:{findUnique:async()=>({partners:[card],navigation:{featureControls:{usdPro:catalogEnabled}}}),update},$queryRaw:query,$executeRaw:query};
+ const tx={user:{findUnique:async()=>publicOwner},studioRegistry:{findUnique:async()=>null},studioApplication:{findFirst},siteSettings:{findUnique:async()=>({partners:[card],legal:ownerLegal,navigation:{featureControls:{usdPro:catalogEnabled}}}),update},$queryRaw:query,$executeRaw:query};
  const db={$transaction:(fn:(t:typeof tx)=>unknown)=>fn(tx)},svc=new StudioApplicationsService(db as never);
  const user={sub:'fixture',role:'PARTICIPANT'} as never;
  const input={...doc,revision:catalogRevision(card)};

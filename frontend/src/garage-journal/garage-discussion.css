@@ -20,6 +20,8 @@
 .garage-comment-meta,.garage-comment-actions,.garage-comment-manage{display:flex;align-items:center;flex-wrap:wrap}
 .garage-comment-meta{gap:.25rem .75rem;align-items:baseline;line-height:1.35}
 .garage-comment-meta strong,.garage-comment-target{overflow-wrap:anywhere;min-width:0}
+.garage-comment-meta strong a{color:inherit;text-decoration:underline;text-underline-offset:.2em}
+.garage-comment-meta strong a:focus-visible{outline:2px solid currentColor;outline-offset:3px;border-radius:3px}
 .garage-comment-meta time,.garage-comment-target,.garage-comment-likes,.garage-discussion-feedback{color:var(--usd-muted,#b0bdcf)}
 .garage-comment-meta time,.garage-comment-target,.garage-comment-likes,.garage-discussion-action{font-size:.875rem}
 .garage-comment-meta time{font-variant-numeric:tabular-nums}

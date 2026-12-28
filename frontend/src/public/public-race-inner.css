@@ -1,3 +1,43 @@
+/* Team and article detail base styles belong to the same lazy inner routes. */
+
+.usd-live .p-team-card{padding:28px;display:flex;flex-direction:column;gap:20px;min-height:250px;background:radial-gradient(ellipse at 100% 0,#b3173720,transparent 70%),#0b141a}
+.usd-live .p-team-card>svg{color:#c8d2d9}
+.usd-live .p-team-card h2{font-size:30px;overflow-wrap:anywhere}
+.usd-live .p-team-card p{color:#a4b0b7;font-size:13px;line-height:1.6}
+.usd-live .p-team-card>span{margin-top:auto;font-size:11px}
+.usd-live .p-team-intro{display:flex;align-items:center;gap:28px;padding:32px;margin-bottom:28px}
+.usd-live .p-team-intro h2{font-size:40px;margin:12px 0}
+.usd-live .p-team-intro p{color:#a4b0b7}
+.usd-live .p-article{max-width:960px;margin:auto}
+.usd-live .p-article>time{font-size:11px;color:#a4b0b7;display:block;margin-top:15px}
+.usd-live .p-article>h2{font-size:clamp(30px,4vw,50px);margin:22px 0;letter-spacing:-.035em;line-height:1.1}
+@media (max-width:740px){
+ .usd-live .p-team-intro{padding:25px;gap:20px}
+.usd-live .p-team-intro>svg{width:33px}
+.usd-live .p-team-intro h2{font-size:30px}
+.usd-live .p-article>h2{font-size:34px}
+}
+/* About-only base styles are loaded with the inner route, never the homepage. */
+
+.usd-live .p-about-hero{display:grid;grid-template-columns:1fr 1.3fr;align-items:center;gap:70px;padding:55px;background:radial-gradient(ellipse at 0 100%,#861d3233,transparent 65%),#0c151b}
+.usd-live .p-about-hero img{width:100%;height:auto;filter:drop-shadow(0 20px 30px #000)}
+.usd-live .p-about-hero h2{font-size:clamp(35px,5vw,65px);margin:25px 0}
+.usd-live .p-about-hero p{font-size:16px;line-height:1.85;color:#afc0cb;margin-bottom:26px}
+.usd-live .p-about-card{padding:30px;position:relative;display:flex;flex-direction:column;gap:20px}
+.usd-live .p-about-card>small{color:#ee3c5e;font-size:13px}
+.usd-live .p-about-card h3{font-size:28px}
+.usd-live .p-about-card p{line-height:1.7;color:#a4b0b7}
+.usd-live .p-about-card svg{align-self:flex-end}
+@media (max-width:1100px){
+ .usd-live .p-about-hero{gap:35px;padding:35px}
+}
+@media (max-width:740px){
+ .usd-live .p-about-hero{grid-template-columns:1fr;padding:26px;gap:35px}
+.usd-live .p-about-hero img{width:75%;margin:auto}
+.usd-live .p-about-hero h2{font-size:45px}
+.usd-live .p-about-hero p{font-size:15px}
+.usd-live .p-about-card{padding:25px}
+}
 /* Interior public layout; loaded with SectionContent, not on the homepage. */
 body .usd-live :is(.usd-calendar-filters,.ath-filters,.sport-hall-workbar){
  padding:clamp(12px,1.35vw,18px);
@@ -122,12 +162,42 @@ body .usd-live .p-article>time{margin-top:0}
 body .usd-live .usd-contact-approved{align-items:start}
 body .usd-live .usd-contact-approved>:is(.p-contacts,.p-contact-story){width:100%;min-width:0}
 body .usd-live .usd-contact-approved .p-contacts strong{overflow-wrap:anywhere}
-body .usd-live .p-about-hero>img{max-width:min(100%,360px);justify-self:center}
+/* About is a distinct section, not another tile in the following grid.
+   public-race-layout removes generic p-section padding intentionally; give
+   this particular adjacent module its own responsive spacing instead. */
+body .usd-live .p-inner-page>.p-about-hero{
+ grid-template-columns:minmax(0,.72fr) minmax(0,1.3fr);
+ gap:clamp(20px,3vw,48px);
+ padding:clamp(24px,3.2vw,44px);
+}
+body .usd-live .p-about-hero>img{width:min(100%,280px);height:auto;max-width:100%;justify-self:center}
+body .usd-live .p-about-hero>div{max-width:48rem}
+body .usd-live .p-about-hero h2{font-size:clamp(35px,3.5vw,58px);line-height:1.08;margin:14px 0 20px}
+body .usd-live .p-about-hero p{line-height:1.65;margin:0 0 16px}
+body .usd-live .p-about-hero + .p-section{margin-block-start:clamp(16px,1.75vw,28px)}
+body .usd-live .p-about-hero + .p-section>.p-about-card{
+ gap:12px;padding:clamp(20px,2vw,28px);
+ background:linear-gradient(145deg,var(--usd-panel-surface),var(--usd-panel-surface-deep))!important;
+}
+body .usd-live .p-about-hero + .p-section>.p-about-card svg{margin-block-start:auto}
+/* Keep the clickable card still; the arrow carries the affordance. */
+body .usd-live .p-about-hero + .p-section>.p-about-card:hover{transform:none}
+@media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+ body .usd-live .p-about-hero + .p-section>.p-about-card svg{transition:translate 160ms ease-out}
+ body .usd-live .p-about-hero + .p-section>.p-about-card:hover svg{translate:2px -2px}
+}
+@media(prefers-reduced-motion:no-preference){
+ body .usd-live .p-about-hero .u-btn:not([aria-disabled=true]):not(:disabled):active{transform:translateY(1px) scale(.99)}
+}
+
+
 @media(max-width:760px){
  body .usd-live :is(.public-page-privacy,.public-page-terms,.public-page-consent)>.public-page-heading h1{
   font-size:clamp(28px,8.6vw,36px)!important;
  }
- body .usd-live .p-about-hero{gap:12px;padding:20px!important}
+ body .usd-live .p-inner-page>.p-about-hero{grid-template-columns:minmax(0,1fr);gap:20px;padding:20px!important}
  body .usd-live .p-about-hero>div{order:0}
- body .usd-live .p-about-hero>img{order:1;width:min(60%,180px)}
+ body .usd-live .p-about-hero>img{order:1;width:min(48%,148px)}
+ body .usd-live .p-about-hero h2{font-size:clamp(32px,8.5vw,42px);margin:12px 0 16px}
+ body .usd-live .p-about-hero p{margin-bottom:14px}
 }

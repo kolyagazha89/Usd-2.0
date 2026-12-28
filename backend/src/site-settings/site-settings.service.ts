@@ -1,3 +1,5 @@
+import {studioPublicOwnerIds} from './studio-public-owner';
+import {publicationVersion as studioPublicationVersion} from '../participants/publication-consent';
 import {newsPhotoReferences,readNewsBlocks} from './news-article';
 import {effectiveFeatures,featureControlsFromNavigation,patchFeatureControls,type FeatureControls} from './feature-controls';
 import {commercialModePresent,customerStorefrontPaused,parseMarketStorefront,readMarketStorefront,pickupStageStatus,storefrontDefaults,type MarketStorefront} from '../market/market-storefront-policy';
@@ -416,15 +418,26 @@ export class SiteSettingsService{
       const row=await tx.siteSettings.findUnique({where:{id:'default'}});
       if(!row)return null;
       const snapshot=await studioAuthoritySnapshot(tx,row.partners);
-      if(!publicOnly||!snapshot.active.size)return {...row,partners:snapshot.effective};
+      if(!publicOnly)return {...row,partners:snapshot.effective};
+      // Dynamic authority is independent of historical publication flags. Keep
+      // ordinary/BOTH partner logos, but never project an unowned studio profile.
+      const ids=snapshot.effective.flatMap(value=>{const partner=asStudioObject(value);return partner.tier==='STUDIO'&&typeof partner.id==='string'?[partner.id]:[]});
+      const eligible=await studioPublicOwnerIds(tx,ids,studioPublicationVersion(row.legal));
+      const partners=snapshot.effective.flatMap(value=>{
+        const partner=asStudioObject(value);
+        if(partner.tier!=='STUDIO'||eligible.has(partner.id as string))return [value];
+        const logo=publicPartnerCard(partner,false);
+        return logo?[logo as Prisma.JsonValue]:[];
+      });
+      if(!snapshot.active.size)return {...row,partners};
       // The old publisher must never serve an archived/edited frozen work
       // after relational cutover. Its profile metadata remains compatible;
       // full portfolio is retrieved only through the dedicated public API.
-      const ids=[...snapshot.active.keys()];
+      const activeIds=[...snapshot.active.keys()];
       const authorities=await tx.$queryRaw<{studioId:string}[]>`SELECT "studioId" FROM "StudioPortfolioAuthority"
-       WHERE active AND "studioId" IN (${Prisma.join(ids)})`;
+       WHERE active AND "studioId" IN (${Prisma.join(activeIds)})`;
       const active=new Set(authorities.map(entry=>entry.studioId));
-      return {...row,partners:snapshot.effective.map(partner=>active.has(asStudioObject(partner).id as string)?studioMetadataOnly(partner):partner)};
+      return {...row,partners:partners.map(partner=>active.has(asStudioObject(partner).id as string)?studioMetadataOnly(partner):partner)};
     },{isolationLevel:'RepeatableRead'});
   }
   async getAdmin(){const row=await this.effectiveSettingsSource();const settings=this.shape(row);settings.catalogs={...settings.catalogs,_revision:catalogRevision(row?.catalogs)};return {success:true,settings:{...settings,_newsArticleFormat:2,_newsRevision:siteContentRevision(settings.news),_partnersRevision:siteContentRevision(settings.partners),_marketRevision:siteContentRevision([settings.market])}};}

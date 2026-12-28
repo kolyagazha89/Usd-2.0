@@ -874,7 +874,7 @@ export class ParticipantsService {
               phone,
               photoUrl,
               isPublic:
-                body.isPublic ?? true,
+                body.isPublic ?? false,
             },
           });
 
@@ -948,7 +948,7 @@ export class ParticipantsService {
     const [participant, settings] = await Promise.all([
       this.prisma.participant.findUnique({
         where: { id: participantId },
-        select: { isPublic: true, publicationConsent: true, publicationConsentAt: true, publicationConsentVersion: true, publicationRestrictions: true },
+        select: { isPublic: true, publicationConsent: true, publicationConsentAt: true, publicationConsentVersion: true, publicationRestrictions: true, mergeAsSource: { select: { targetId: true } } },
       }),
       this.prisma.siteSettings.findUnique({ where: { id: 'default' }, select: { legal: true } }),
     ]);
@@ -962,7 +962,8 @@ export class ParticipantsService {
       recordedAt: confirmed ? participant.publicationConsentAt : null,
       restrictions: confirmed ? participant.publicationRestrictions ?? '' : '',
       publicationPendingReview: Boolean(confirmed && participant.publicationRestrictions?.trim()),
-      publicProfileEnabled: participant.isPublic,
+      participantId,
+      publicProfileEnabled: !participant.mergeAsSource && mayPublish(participant, 'identity', version),
     };
   }
 
@@ -975,15 +976,43 @@ export class ParticipantsService {
       throw new BadRequestException('Условия распространения должны быть текстом длиной до 4000 символов');
     }
     const restrictions = suppliedRestrictions.trim();
-    const settings = await this.prisma.siteSettings.findUnique({
-      where: { id: 'default' }, select: { legal: true },
-    });
-    const version = publicationVersion(settings?.legal);
-    if (!version) throw new BadRequestException('Документ о публикации не утверждён организатором USD');
-    const recordedAt = new Date();
-    await this.prisma.$transaction(async tx => {
-      const person = await tx.participant.findUnique({ where: { id: participantId }, select: { id: true, birthDate: true } });
-      if (!person) throw new NotFoundException('Профиль участника не найден');
+    const identityVisibility = (body as { identityVisibility?: unknown } | null)?.identityVisibility;
+    const expectedVersion = (body as { expectedVersion?: unknown } | null)?.expectedVersion;
+    const expectedPublicProfileEnabled = (body as { expectedPublicProfileEnabled?: unknown } | null)?.expectedPublicProfileEnabled;
+    const expectedRecordedAt = (body as { expectedRecordedAt?: unknown } | null)?.expectedRecordedAt;
+    const compareSnapshot = expectedPublicProfileEnabled !== undefined || expectedRecordedAt !== undefined;
+    if (compareSnapshot && (typeof expectedPublicProfileEnabled !== 'boolean' || (expectedRecordedAt !== null && typeof expectedRecordedAt !== 'string')))
+      throw new BadRequestException('Укажите актуальное состояние согласий');
+    if ((identityVisibility === true || expectedVersion !== undefined) && typeof expectedVersion !== 'string')
+      throw new BadRequestException('Укажите редакцию документа о публикации');
+    if (identityVisibility !== undefined && (typeof identityVisibility !== 'boolean' || identityVisibility !== choices.identity))
+      throw new BadRequestException('Изменение видимости должно соответствовать выбранному разрешению на публикацию ФИО');
+    return this.prisma.$transaction(async tx => {
+      // Publication and social writes share the active legal-document lock.
+      // Profile linking/merging uses the same claim lock: a decision must never
+      // be written to a historical participant which no longer owns this account.
+      await tx.$queryRaw`SELECT id FROM "SiteSettings" WHERE id='default' FOR SHARE`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'participant-claim:'+participantId}))`;
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id=${user.id} FOR SHARE`;
+      const account = await tx.user.findUnique({ where: { id: user.id }, select: { isActive: true, participantId: true } });
+      if (!account?.isActive || account.participantId !== participantId)
+        throw new ForbiddenException('Привязка профиля изменилась. Обновите личный кабинет.');
+      const settings = await tx.siteSettings.findUnique({ where: { id: 'default' }, select: { legal: true } });
+      const version = publicationVersion(settings?.legal);
+      if (!version) throw new BadRequestException('Документ о публикации не утверждён организатором USD');
+      if (expectedVersion !== undefined && expectedVersion !== version)
+        throw new ConflictException('Документ о публикации изменился. Обновите согласия и повторите выбор.');
+      await tx.$queryRaw`SELECT id FROM "Participant" WHERE id=${participantId} FOR UPDATE`;
+      const person = await tx.participant.findUnique({ where: { id: participantId }, select: { id: true, birthDate: true, isPublic: true, publicationConsent: true, publicationConsentAt: true, publicationConsentVersion: true, publicationRestrictions: true, mergeAsSource: { select: { targetId: true } } } });
+      if (!person || person.mergeAsSource) throw new NotFoundException('Профиль участника не найден');
+      // A newer tab/organizer may change visibility between the UI's fresh GET
+      // and the PATCH. Compare the effective snapshot with the row locked. Old
+      // clients can still withdraw permissions without these optional fields.
+      const currentRecordedAt = person.publicationConsentAt && consentMatchesPublicationDocument(person.publicationConsentVersion, version)
+        ? person.publicationConsentAt.toISOString() : null;
+      if (compareSnapshot && (expectedPublicProfileEnabled !== mayPublish(person, 'identity', version) || expectedRecordedAt !== currentRecordedAt))
+        throw new ConflictException('Настройки видимости изменились. Обновите согласия и повторите выбор.');
+      const recordedAt = new Date();
       // Explicit publication consent must be the participant's own adult act.
       // Under-age or unverified age requires a representative, not a self-check.
       // Revoking every optional permission must remain possible at any age.
@@ -997,18 +1026,25 @@ export class ParticipantsService {
         if (!Number.isFinite(born.getTime())||age<18)
           throw new BadRequestException('Разрешение несовершеннолетнего оформляет законный представитель через организатора');
       }
+      // Identity permission is the participant's single public-profile control.
+      // Keep isPublic as a real server-side privacy gate, atomically synchronized
+      // with the signed choice. Restrictions suspend all optional publication.
+      // Existing/legacy full-choice saves must never silently open a raw-private
+      // profile. The updated consent UI sends explicit identityVisibility=true
+      // only for a deliberate opt-in; identity withdrawal/restrictions always close.
+      const publicProfileEnabled = choices.identity === true && !restrictions && (mayPublish(person, 'identity', version) || identityVisibility === true);
       await tx.participant.update({
         where: { id: participantId },
-        data: { publicationConsent: choices, publicationConsentAt: recordedAt,
+        data: { isPublic: publicProfileEnabled, publicationConsent: choices, publicationConsentAt: recordedAt,
           publicationConsentVersion: version, publicationRestrictions: restrictions },
       });
       await tx.auditLog.create({
         data: { userId: user.id, action: 'PARTICIPANT_PUBLICATION_CONSENT',
           entity: 'Participant', entityId: participantId,
-          metadata: { version, choices, restrictions, recordedAt: recordedAt.toISOString(), source: 'participant-profile' } },
+          metadata: { version, choices, restrictions, publicProfileEnabled, identityVisibility: identityVisibility ?? null, recordedAt: recordedAt.toISOString(), source: 'participant-profile' } },
       });
+      return { participantId, publicProfileEnabled, choices, restrictions, currentVersion: version, confirmed: true, recordedAt, publicationPendingReview: Boolean(restrictions) };
     });
-    return { choices, restrictions, currentVersion: version, confirmed: true, recordedAt, publicationPendingReview: Boolean(restrictions) };
   }
 
   async updateMe(
@@ -1033,7 +1069,9 @@ export class ParticipantsService {
         user.participantId,
       );
 
-    const validatedBody = { ...body };
+    // Legacy clients may still close a profile. Opening requires explicit,
+    // current publication consent, never a stale ordinary personal-data save.
+    const validatedBody = { ...body, isPublic: body.isPublic === false ? false : undefined };
     if (Object.prototype.hasOwnProperty.call(body, 'team') && body.team !== undefined) {
       validatedBody.team = await this.validateTeam(body.team);
     }
@@ -1144,7 +1182,7 @@ export class ParticipantsService {
 
   return this.updateParticipantInternal(
     id,
-    body,
+    user.role === 'PARTICIPANT' ? { ...body, isPublic: body.isPublic === false ? false : undefined } : body,
   );
 }
 

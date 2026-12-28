@@ -213,7 +213,6 @@ integration('live competition journey on isolated PostgreSQL 18', () => {
         city: 'Тестовый город',
         phone: '+79991234567',
         birthDate: '1990-01-01',
-        isPublic: true,
       })
       .expect(201);
     member.participantId = profile.body.id;
@@ -223,10 +222,13 @@ integration('live competition journey on isolated PostgreSQL 18', () => {
     const status=await api('get','/auth/protocol-consent',member).expect(200);
     expect(status.body.accepted).toBe(true);
     // Voluntary profile/photo publication is independent of required sport results.
+    const before=(await api('get','/participants/me/publication-consent',member).expect(200)).body;
+    expect(before).toMatchObject({participantId:member.participantId,publicProfileEnabled:false});
+    expect((await db.participant.findUniqueOrThrow({where:{id:member.participantId}})).isPublic).toBe(false);
     const publication=await api('patch','/participants/me/publication-consent',member)
       .send({choices:{identity:true,city:true,team:true,results:true,car:true,profilePhoto:false,
-       carPhoto:false,eventPhoto:false,promotionPhoto:false},restrictions:''}).expect(200);
-    expect(publication.body.confirmed).toBe(true);
+       carPhoto:false,eventPhoto:false,promotionPhoto:false},restrictions:'',identityVisibility:true,expectedVersion:before.currentVersion,expectedPublicProfileEnabled:false,expectedRecordedAt:before.recordedAt}).expect(200);
+    expect(publication.body).toMatchObject({confirmed:true,publicProfileEnabled:true});
     const car = await api('post', '/participants/me/cars', member)
       .send({
         brand: 'Toyota',
@@ -671,9 +673,12 @@ integration('live competition journey on isolated PostgreSQL 18', () => {
     await api('patch', `/cars/${participant.carId}`, participant)
       .send({ isPublic: false })
       .expect(200);
-    await api('patch', '/participants/me', participant)
-      .send({ isPublic: false })
-      .expect(200);
+    const prior=(await api('get','/participants/me/publication-consent',participant).expect(200)).body;
+    expect(prior).toMatchObject({participantId:participant.participantId,publicProfileEnabled:true});
+    const closed=await api('patch','/participants/me/publication-consent',participant)
+      .send({choices:{...prior.choices,identity:false},restrictions:'',identityVisibility:false,expectedVersion:prior.currentVersion,expectedPublicProfileEnabled:true,expectedRecordedAt:prior.recordedAt}).expect(200);
+    expect(closed.body).toMatchObject({publicProfileEnabled:false,choices:{identity:false}});
+    expect((await db.participant.findUniqueOrThrow({where:{id:participant.participantId}})).isPublic).toBe(false);
     await api('get', `/participants/${participant.participantId}`).expect(404);
     const redacted = (await api('get', `/results/${result.id}`).expect(200))
       .body;
@@ -707,6 +712,21 @@ integration('live competition journey on isolated PostgreSQL 18', () => {
     await api('patch', '/participants/me', participant)
       .send({ isPublic: true })
       .expect(200);
+    await api('get', `/participants/${participant.participantId}`).expect(404);
+    const consent=(await api('get','/participants/me/publication-consent',participant).expect(200)).body;
+    expect(consent).toMatchObject({participantId:participant.participantId,publicProfileEnabled:false});
+    await api('patch','/participants/me/publication-consent',participant)
+      .send({choices:prior.choices,restrictions:''}).expect(200);
+    await api('get', `/participants/${participant.participantId}`).expect(404);
+    await api('patch','/participants/me/publication-consent',participant)
+      .send({choices:prior.choices,restrictions:'',identityVisibility:true,expectedVersion:'stale-document'}).expect(409);
+    await api('get', `/participants/${participant.participantId}`).expect(404);
+    const latest=(await api('get','/participants/me/publication-consent',participant).expect(200)).body;
+    await api('patch','/participants/me/publication-consent',participant)
+      .send({choices:prior.choices,restrictions:'',identityVisibility:true,expectedVersion:latest.currentVersion,expectedPublicProfileEnabled:false,expectedRecordedAt:latest.recordedAt}).expect(200);
+    await api('patch','/participants/me/publication-consent',participant)
+      .send({choices:{...prior.choices,identity:false},restrictions:'',identityVisibility:false,expectedVersion:latest.currentVersion,expectedPublicProfileEnabled:false,expectedRecordedAt:latest.recordedAt}).expect(409);
+    await api('get', `/participants/${participant.participantId}`).expect(200);
     await api('patch', `/cars/${participant.carId}`, participant)
       .send({ isPublic: true })
       .expect(200);

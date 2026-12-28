@@ -112,6 +112,7 @@ export async function runSignedInPublicAccess(){
   if(path.startsWith('/participants/directory'))return {data:[person],nextCursor:null};
   if(path==='/participants/other-person')return person;
   if(path==='/participants/me')return {participant:{id:'my-person',firstName:'Мой профиль'}};
+  if(path==='/participants/me/publication-consent')return {participantId:'my-person',publicProfileEnabled:true};
   if(path.startsWith('/stages/public?')&&new URLSearchParams(path.split('?')[1]).get('view')==='calendar')return {data:stages,nextCursor:null,seasons:[2026]};
     if(path==='/stages/public')return stages;
   if(path.startsWith('/site-settings/public'))return {settings:{}};

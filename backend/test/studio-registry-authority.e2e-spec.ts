@@ -1,3 +1,4 @@
+import {preparePopulatedStudioOwners,canonicalLegacyStudio,acceptedPublicFixtureCards,publicStudioFixtureLegal,openFixtureProfile,fixtureParticipantId} from './studio-public-owner-fixture';
 import {ValidationPipe,type INestApplication} from '@nestjs/common';
 import {Reflector} from '@nestjs/core';
 import {JwtService} from '@nestjs/jwt';
@@ -43,6 +44,7 @@ suite('per-studio canonical authority on populated disposable PostgreSQL 18',()=
     {provide:MediaService,useValue:{readStudioPhoto:async()=>Buffer.from('synthetic-studio-photo'),writeStudioPhoto:async()=>{}}}]}).compile();
   db=module.get(PrismaService);app=module.createNestApplication();await db.$connect();
   if(await db.studioRegistry.count()!==261||await db.studioRegistry.count({where:{active:true}})!==0||await db.user.count()!==263)throw new Error('Run qa-studio-registry-upgrade.mjs first');
+  await preparePopulatedStudioOwners(db);
   const jwt=new JwtService({secret:'disposable-studio-registry-fixture'}),reflector=module.get(Reflector);
   app.useGlobalGuards(new JwtAuthGuard(jwt,reflector,db),new RolesGuard(reflector,db));
   app.useGlobalPipes(new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true}));await app.init();
@@ -263,13 +265,14 @@ suite('per-studio canonical authority on populated disposable PostgreSQL 18',()=
   const workDiscussion='/studio-discussions/studios/'+id+'/works/'+project;
   await patch('/works/'+project+'/document',{revision:(await own()).revision,mode:'create',title:'Независимая работа',blocks:[{kind:'image',assetId:asset,caption:'QA',alt:'',cover:true}]}).expect(200);
   await http.get(photoUrl).expect(200);expect((await http.get(workPath).expect(200)).body.item.studioProfile.works[0].id).toBe(project);
-  // A published studio or a logged-in account alone cannot write a comment.
-  await http.post(workDiscussion+'/comments').set('Authorization',tokens[other]).send({requestKey:'d0000000-0000-4000-8000-000000000098',body:'Нет профиля'}).expect(403);
-  const publicationDoc='legal-document-photoProfileConsent-discussion-fixture';
-  await db.siteSettings.update({where:{id:'default'},data:{legal:{legalApproved:true,legalVersion:'1',documents:{photoProfileConsent:{targetId:publicationDoc,url:'/test/consent'}}}}});
-  await db.participant.create({data:{id:other+'-participant',firstName:'Комментатор',lastName:'Тестовый',
-   publicationConsent:{identity:true},publicationConsentAt:new Date(),publicationConsentVersion:'publication-v1@'+publicationDoc}});
-  await db.user.update({where:{id:other},data:{participantId:other+'-participant'}});
+  // The actual historical commentator is initially public. Closing their
+  // profile must deny a new comment without inventing a second identity.
+  const commenter=await db.user.findUniqueOrThrow({where:{id:other},select:{participantId:true}});
+  expect(commenter.participantId).toBe('fixture-public-'+other);
+  await db.participant.update({where:{id:commenter.participantId!},data:{isPublic:false}});
+  try{
+   await http.post(workDiscussion+'/comments').set('Authorization',tokens[other]).send({requestKey:'d0000000-0000-4000-8000-000000000098',body:'Закрытый профиль'}).expect(403);
+  }finally{await db.participant.update({where:{id:commenter.participantId!},data:{isPublic:true}});}
   const added=(await http.post(workDiscussion+'/comments').set('Authorization',tokens[other]).send({requestKey:'d0000000-0000-4000-8000-000000000099',body:'Новый комментарий'}).expect(201)).body;
   await http.put(workDiscussion+'/reaction').set('Authorization',tokens[other]).expect(200);
   const topic=id+':'+project;

@@ -21,7 +21,7 @@ export async function runParticipantNavigation(){
  const stage={id:'stage1',name:'Этап USD',date:'2026-11-21T12:00:00Z',registrationOpen:true,status:'PUBLISHED'};
  const car={id:'car1',brand:'Lada',model:'Vesta',isActive:true,configurations:[]};
  state.__getPublic=async(path:string)=>{
-  if(path==='/participants/me')return {participant:{id:'p1',firstName:'Иван',lastName:'Тестовый',city:'Тюмень',phone:'+79001111008',team:'Synthetic Existing Team'}};
+  if(path==='/participants/me')return {participant:{id:'p1',firstName:'Иван',lastName:'Тестовый',city:'Тюмень',phone:'+79001111008',team:'Synthetic Existing Team',isPublic:true}};
   if(path==='/stages/public')return [stage];
   if(path==='/participants/me/cars')return [car];
   if(path==='/participants/me/usd-id')return {token:'a'.repeat(48),path:'/usd-id/'+'a'.repeat(48)};
@@ -34,7 +34,7 @@ export async function runParticipantNavigation(){
   if(path==='/auth/legal-consent')return {legalReady:false};
   if(path==='/auth/newsletter-consent')return {consent:false};
   if(path==='/auth/protocol-consent')return {legalReady:true,version:'fixture',accepted:false};
-   if(path==='/participants/me/publication-consent')return {confirmed:false,currentVersion:null,choices:{}};
+   if(path==='/participants/me/publication-consent')return {participantId:'p1',publicProfileEnabled:true,confirmed:true,currentVersion:'fixture-publication',recordedAt:'2026-11-20T12:00:00Z',restrictions:'',publicationPendingReview:false,choices:{identity:true,city:false,team:false,results:false,car:false,profilePhoto:false,carPhoto:false,eventPhoto:false,promotionPhoto:false}};
   return [];
  };
  history.replaceState({},'','/participant?tab=profile');
@@ -43,7 +43,7 @@ export async function runParticipantNavigation(){
   await act(async()=>root.render(<App/>));await flush();active('Профиль');assert.equal(document.querySelector('main h1')?.textContent,'Мой профиль');
   assert.equal([...document.querySelectorAll('label')].some(label=>label.textContent?.startsWith('Команда')),false,'team membership is managed in its dedicated tab, not personal data');
   const saveProfile=[...document.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.textContent==='Сохранить профиль');await click(saveProfile!);active('Профиль');assert.match(document.querySelector('[role="status"]')?.textContent??'',/Профиль сохранён/);
-  assert.deepEqual(profilePatch,{firstName:'Иван',lastName:'Тестовый',middleName:null,birthDate:null,city:'Тюмень',phone:'+79001111008',isPublic:true},'personal-data save must not write or clear the existing team');
+  assert.deepEqual(profilePatch,{firstName:'Иван',lastName:'Тестовый',middleName:null,birthDate:null,city:'Тюмень',phone:'+79001111008'},'personal-data save must not write or clear the existing team or unchanged profile visibility');
   assert.equal(link('Команда').getAttribute('href'),'/participant?tab=team');
   const profileLink=(title:string)=>[...document.querySelectorAll<HTMLAnchorElement>('.participant-profile-nav a')].find(a=>a.textContent?.includes(title))!;
   assert.ok(profileLink('Согласия'),'profile offers its own consents section');
@@ -63,7 +63,8 @@ export async function runParticipantNavigation(){
   assert.equal(document.querySelector('.newsletter-settings'),null,'notification controls contain PUSH, not marketing consent');
   await click(profileLink('Личные данные'));
 
-  await click(document.querySelector<HTMLInputElement>('.participant-public-toggle input')!);assert.equal(document.querySelector('[role="status"]'),null,'changing profile visibility clears the saved confirmation');
+  assert.equal(document.querySelector('.participant-public-toggle input'),null,'personal details have no duplicate public-profile checkbox');
+  assert.ok(document.querySelector('a[href="/participant?tab=profile&section=consents"]'),'visibility is managed in Consents');
   assert.equal(link('Гараж').getAttribute('href'),'/participant?tab=cars');
   await click(link('Гараж'));assert.equal(location.search,'?tab=cars');active('Гараж');assert.equal(document.querySelector('main h1')?.textContent,'Гараж');
   await click(link('Регистрации'));assert.equal(location.search,'?tab=registrations');active('Регистрации');

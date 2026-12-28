@@ -1,3 +1,4 @@
+import StudioPublicProfileNotice from './StudioPublicProfileNotice';
 import {parseStudioCatalog,studioCatalogRequest} from './studio-catalog-model';
 import './studios.css';
 import {useState,type FormEvent} from 'react';
@@ -26,9 +27,10 @@ function validLink(value:string){
 
 export function StudioApplicationForm({accountId,returnPath=studioPath,publishedStudioIds,compactCatalog=false}:{accountId?:string;returnPath?:string;publishedStudioIds?:ReadonlySet<string>;compactCatalog?:boolean}){
  const [minePage,setMinePage]=useState(0);
- const mine=usePublicResource<{items:Application[];page?:number;hasMore?:boolean}>(accountId?path+'/me'+(minePage?'?page='+minePage:''):'');
+ const mine=usePublicResource<{items:Application[];page?:number;hasMore?:boolean;ownerPublicProfile?:boolean}>(accountId?path+'/me'+(minePage?'?page='+minePage:''):'');
  const readable=Array.isArray(mine.data?.items);
  const unavailable=mine.failed||!!mine.data&&!readable;
+ const blocked=mine.data?.ownerPublicProfile===false;
  const [draft,setDraft]=useState({name:'',city:'',services:'',contactUrl:'',portfolioUrl:'',description:''});
  const [consent,setConsent]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
  const [fieldErrors,setFieldErrors]=useState<Partial<Record<Field,string>>>({});
@@ -40,7 +42,7 @@ export function StudioApplicationForm({accountId,returnPath=studioPath,published
  const fieldError=(key:Field)=>fieldErrors[key]&&<small id={'studio-application-error-'+key} role="alert">{fieldErrors[key]}</small>;
  async function submit(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
-  if(!consent||busy)return;
+  if(!consent||busy||blocked)return;
   const services=draft.services.split(';').map(value=>value.trim()).filter(Boolean);
   const description=draft.description.replace(/[\r\n]+/g,' ');
   const errors:Partial<Record<Field,string>>={};
@@ -60,7 +62,7 @@ export function StudioApplicationForm({accountId,returnPath=studioPath,published
    const result=await apiPost<Application>(path+'/me',{...draft,name:draft.name.trim(),city:draft.city.trim(),contactUrl:draft.contactUrl.trim(),portfolioUrl:draft.portfolioUrl.trim(),description,services,acknowledged:true});
    setNotice(result.state==='PENDING'?'Заявка передана редакции. Карточка пока не опубликована.':status[result.state]);
    setConsent(false);if(minePage)setMinePage(0);else mine.retry();
-  }catch(e){setError(e instanceof Error?e.message:'Не удалось отправить заявку.')}
+  }catch(e){setError(e instanceof Error?e.message:'Не удалось отправить заявку.');if((e as {status?:number})?.status===403)mine.retry()}
   finally{setBusy(false)}
  }
  return <section className="u-panel public-equipment-card usd-studio-application" aria-label="Заявка на добавление студии">
@@ -70,7 +72,7 @@ export function StudioApplicationForm({accountId,returnPath=studioPath,published
    <Link className="u-btn u-primary" to={'/login?next='+encodeURIComponent(returnPath+'&apply=1')}>Войти в USD</Link></>:<>
     <p>Расскажите о студии и укажите, как с ней связаться. После подтверждения редакцией откроется кабинет, а карточка появится в каталоге студий автозвука, если каталог включён. Статус можно посмотреть ниже, в «Моих заявках».</p>
     {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
-    <form noValidate className="usd-studio-fields" onSubmit={event=>void submit(event)}>
+    {blocked?<StudioPublicProfileNotice application/>:<form noValidate className="usd-studio-fields" onSubmit={event=>void submit(event)}>
      <label>Название студии<input value={draft.name} name="name" aria-invalid={Boolean(fieldErrors.name)} aria-describedby={fieldDescription('name')} onChange={event=>patch('name',event.target.value)} maxLength={120} required disabled={busy}/></label>{fieldError('name')}
      <label>Город<input value={draft.city} name="city" aria-invalid={Boolean(fieldErrors.city)} aria-describedby={fieldDescription('city')} onChange={event=>patch('city',event.target.value)} maxLength={80} placeholder="Например, Тюмень" required disabled={busy}/></label>{fieldError('city')}
      <div className="usd-studio-field">
@@ -85,7 +87,7 @@ export function StudioApplicationForm({accountId,returnPath=studioPath,published
      <label className="usd-studio-consent"><input type="checkbox" checked={consent} onChange={event=>setConsent(event.target.checked)} disabled={busy}/>
       Разрешаю редакции проверить контакт и данные студии для каталога.</label>
      <button className="u-btn u-primary" type="submit" disabled={busy||!consent}>Отправить заявку</button>
-    </form>
+    </form>}
     {mine.loading&&!mine.data&&<p role="status">Загружаем ваши заявки…</p>}
     {unavailable&&<p role="alert">Заявки не загрузились. <button className="u-btn u-quiet" onClick={mine.retry}>Повторить</button></p>}
     {readable&&Boolean(mine.data?.items.length)&&<div><h3>Мои заявки</h3><ul>{mine.data!.items.map(row=><StudioApplicationEntry key={row.id} row={row} compactCatalog={compactCatalog} publishedStudioIds={publishedStudioIds}/>)}</ul></div>}

@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {studioApplicationSubmitter,studioSubmitterSelect} from './studio-identities';
+import {requireStudioPublicProfile,studioActorPublicProfile,studioHasPublicOwner} from './studio-public-owner';
 import {fromStudioApplication,studioOwnerVisibilityVersion} from './studio-placement';
 import {reorderStudioWorks} from './studio-work-order';
 import {archivedStudioWorkId,writeStudioDocument,moveStudioDocument} from './studio-work-document';
@@ -34,7 +35,7 @@ function at(value?:string,size=limit){
  return Number(value??0);
 }
 
-function cabinetRow(value:unknown,portfolioActive=false){
+function cabinetRow(value:unknown,portfolioActive=false,ownerPublicProfile=true){
  if(!value||typeof value!=='object'||Array.isArray(value))return null;
  const row=value as Record<string,unknown>;
  if(row.tier!=='STUDIO'||typeof row.id!=='string'||typeof row.name!=='string')return null;
@@ -44,7 +45,7 @@ function cabinetRow(value:unknown,portfolioActive=false){
  // A legacy cabinet can echo a stable UUID even before the first edit.
  profile.works?.forEach((work,index)=>{work.id??=cabinetWorkId(work,index);});
  return {id:row.id,name:row.name,description:typeof row.description==='string'?row.description:'',profile,...(portfolioActive?{portfolioProtocol:2 as const}:{}),
-  canComposeStudioWork:true,canOrderStudioWorks:true,canManageStudioLogo:true,
+  ownerPublicProfile,canComposeStudioWork:ownerPublicProfile,canOrderStudioWorks:ownerPublicProfile,canManageStudioLogo:ownerPublicProfile,
   ...(typeof row.photoUrl==='string'&&row.photoUrl?{photoUrl:row.photoUrl}:{}),ownerHidden:row.hiddenByOwner===true,canManageStudioVisibility:canManageStudioVisibility(),
   ownerVisibilityVersion:studioOwnerVisibilityVersion(row),
   revision:catalogRevision(value),isPublished:row.isPublished===true,isActive:row.isActive!==false};
@@ -113,8 +114,10 @@ export class StudioApplicationsService{
  constructor(private readonly db:PrismaService){}
  async mine(actor:Actor,page?:string){
   requireAvailable();const size=25,position=at(page,size);
-  const rows=await this.db.studioApplication.findMany({where:{userId:actor.sub},select,orderBy:[{createdAt:'desc'},{id:'desc'}],skip:position*size,take:size+1});
-  return {items:rows.slice(0,size).map(stripPrivateUploads),page:position,hasMore:rows.length>size};
+  return this.db.$transaction(async tx=>{
+   const rows=await tx.studioApplication.findMany({where:{userId:actor.sub},select,orderBy:[{createdAt:'desc'},{id:'desc'}],skip:position*size,take:size+1});
+   return {items:rows.slice(0,size).map(stripPrivateUploads),page:position,hasMore:rows.length>size,ownerPublicProfile:await studioActorPublicProfile(tx,actor.sub)};
+  },{isolationLevel:'RepeatableRead'});
  }
  async cabinet(actor:Actor){
   requireAvailable();
@@ -123,18 +126,19 @@ export class StudioApplicationsService{
   return this.db.$transaction(async tx=>{
    const apps=await tx.studioApplication.findMany({where:{userId:actor.sub,state:'ACCEPTED',partnerId:{not:null}},select:{id:true,partnerId:true,profile:true},take:200});
    const owned=new Map(apps.filter(app=>app.partnerId==='studio-'+app.id).map(app=>[app.partnerId,asStudioObject(app.profile).studioWorkArchive]));
-   if(!owned.size)return {items:[]};
+   const ownerPublicProfile=await studioActorPublicProfile(tx,actor.sub);
+   if(!owned.size)return {items:[],ownerPublicProfile};
    const ids=[...owned.keys()].filter((id):id is string=>typeof id==='string');
    const active=await canonicalPortfolioStates(tx,ids.filter(id=>fromStudioApplication(id)&&id===id.toLowerCase()));
    const items=(await ownedStudioRows(tx,ids)).flatMap(value=>{
     const id=asStudioObject(value).id;
     if(typeof id!=='string'||!owned.has(id))return [];
-    const canonical=active.has(id);const row=cabinetRow(value,canonical);
+    const canonical=active.has(id);const row=cabinetRow(value,canonical,ownerPublicProfile);
     if(!row)return [];
     const archive=owned.get(id);
     return [{...row,archivedWorks:!canonical&&Array.isArray(archive)?archive.map(asStudioObject).map(w=>({id:archivedStudioWorkId(w)??w.id,title:w.title})):[]}];
    });
-   return {items};
+   return {items,ownerPublicProfile};
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
  async saveCabinet(actor:Actor,id:string,input:StudioCabinetDto){
@@ -150,6 +154,7 @@ export class StudioApplicationsService{
    const source=await lockStudioSource(tx,id);
    const app=await tx.studioApplication.findFirst({where:{id:id.slice(7),userId:actor.sub,state:'ACCEPTED',partnerId:id},select:{id:true,profile:true}});
    if(!app)throw new NotFoundException('Студия не найдена.');
+   await requireStudioPublicProfile(tx,actor.sub);
    const portfolioActive=source.canonical&&!!await canonicalPortfolioState(tx,id);
    if(portfolioActive&&!profileOnly)throw legacyPortfolioClosed();
    const current=cabinetRow(source.row,portfolioActive);
@@ -194,6 +199,7 @@ export class StudioApplicationsService{
    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'usd-studio-gallery:'+id}))`;
    const app=await tx.studioApplication.findFirst({where:{id:id.slice(7),userId:actor.sub,state:'ACCEPTED',partnerId:id},select:{id:true,profile:true}});
    if(!app)throw new NotFoundException('Студия не найдена.');
+   await requireStudioPublicProfile(tx,actor.sub);
    const row=source.row,portfolioActive=source.canonical&&!!await canonicalPortfolioState(tx,id),current=cabinetRow(row,portfolioActive);
    if(!current)throw new NotFoundException('Студия не найдена.');
    if(input.revision!==current.revision)throw new ConflictException('Кабинет изменился. Обновите страницу и повторите действие.');
@@ -217,7 +223,10 @@ export class StudioApplicationsService{
    const source=await lockStudioSource(tx,id);
    const app=await tx.studioApplication.findFirst({where:{id:id.slice(7),userId:actor.sub,state:'ACCEPTED',partnerId:id},select:{id:true}});
    if(!app)throw new NotFoundException('Студия не найдена.');
-   const row=source.row,portfolioActive=source.canonical&&!!await canonicalPortfolioState(tx,id),current=cabinetRow(row,portfolioActive);
+   // Closing a studio remains a privacy action even if the participant closed their profile.
+   if(!input.hidden)await requireStudioPublicProfile(tx,actor.sub);
+   const ownerPublicProfile=await studioActorPublicProfile(tx,actor.sub);
+   const row=source.row,portfolioActive=source.canonical&&!!await canonicalPortfolioState(tx,id),current=cabinetRow(row,portfolioActive,ownerPublicProfile);
    if(!current)throw new NotFoundException('Студия не найдена.');
    if(input.revision!==current.revision)throw new ConflictException('Кабинет изменился. Обновите страницу и повторите действие.');
    if(input.hidden===current.ownerHidden)return current;
@@ -229,7 +238,7 @@ export class StudioApplicationsService{
    const saved=await source.save(update);
    await tx.auditLog.create({data:{userId:actor.sub,action:'STUDIO_OWNER_VISIBILITY_CHANGED',entity:'StudioApplication',entityId:app.id,
     metadata:{hidden:input.hidden}}});
-   return cabinetRow(saved,portfolioActive);
+   return cabinetRow(saved,portfolioActive,ownerPublicProfile);
   });
  }
  async saveDocument(actor:Actor,id:string,workId:string,input:StudioWorkDocumentDto|StudioWorkVisibilityDto){
@@ -243,6 +252,7 @@ export class StudioApplicationsService{
    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'usd-studio-gallery:'+id}))`;
    const app=await tx.studioApplication.findFirst({where:{id:id.slice(7),userId:actor.sub,state:'ACCEPTED',partnerId:id},select:{profile:true}});
    if(!app)throw new NotFoundException('Студия не найдена.');
+   await requireStudioPublicProfile(tx,actor.sub);
    if(source.canonical&&await canonicalPortfolioState(tx,id))throw legacyPortfolioClosed();
    if(!featureEnabled('usdPro',featureControlsFromNavigation(source.navigation)))throw new NotFoundException('Редактор работ студии сейчас недоступен.');
    const row=source.row,current=cabinetRow(row);
@@ -268,6 +278,7 @@ export class StudioApplicationsService{
    const source=await lockStudioSource(tx,id);
    const app=await tx.studioApplication.findFirst({where:{id:id.slice(7),userId:actor.sub,state:'ACCEPTED',partnerId:id},select:{id:true}});
    if(!app)throw new NotFoundException('Студия не найдена.');
+   await requireStudioPublicProfile(tx,actor.sub);
    if(source.canonical&&await canonicalPortfolioState(tx,id))throw legacyPortfolioClosed();
    if(!featureEnabled('usdPro',featureControlsFromNavigation(source.navigation)))throw new NotFoundException('Редактор работ студии сейчас недоступен.');
    const row=source.row,current=cabinetRow(row);
@@ -323,8 +334,7 @@ export class StudioApplicationsService{
   // Recheck the account after waiting on source/portfolio locks and pin its
   // active state through the write or durable replay. Account moderation
   // cannot deactivate this owner halfway through a committed mutation.
-  const active=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id=${actor.sub} AND "isActive"=true FOR SHARE`;
-  if(!active.length)throw new ForbiddenException();
+  await requireStudioPublicProfile(tx,actor.sub);
   await this.portfolioOwner(tx,actor,id);
   if(!featureEnabled('usdPro',featureControlsFromNavigation(source.navigation)))throw new NotFoundException('Редактор работ студии сейчас недоступен.');
   return state;
@@ -381,10 +391,12 @@ export class StudioApplicationsService{
   requireAvailable();
   const data=normalizeStudioApplication(input);
   return this.db.$transaction(async tx=>{
+   await tx.$queryRaw`SELECT id FROM "SiteSettings" WHERE id='default' FOR SHARE`;
    if(!await siteFeatureEnabled(tx,'usdPro'))throw new NotFoundException('Приём заявок в каталоге студий автозвука пока приостановлен.');
    // Serialise applicant limits, even when two tabs submit at the same time.
    const user=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id=${actor.sub} AND "isActive"=true FOR UPDATE`;
    if(!user.length)throw new ForbiddenException();
+   await requireStudioPublicProfile(tx,actor.sub);
    const key={userId:actor.sub,nameKey:data.nameKey};
    const existing=await tx.studioApplication.findUnique({where:{userId_nameKey:key},select});
    if(existing)return stripPrivateUploads(existing);
@@ -422,6 +434,7 @@ export class StudioApplicationsService{
    const source=await lockStudioSource(tx,id),current=registryAdminRow(source.row);
    if(input.revision!==current.revision)throw new ConflictException('Кабинет изменился. Обновите записи.');
    if(current.isPublished===input.isPublished&&current.isActive===input.isActive)return current;
+   if(input.isPublished&&input.isActive&&!await studioHasPublicOwner(tx,id))throw new ConflictException('Владелец должен открыть публичный профиль участника, прежде чем студия сможет быть опубликована.');
    const saved=await source.save({...source.row,isPublished:input.isPublished,isActive:input.isActive,editorialVisibilityRevision:randomUUID()});
    await tx.auditLog.create({data:{userId:actor.sub,action:'STUDIO_EDITORIAL_VISIBILITY_CHANGED',entity:'StudioApplication',entityId:id.slice(7),
     metadata:{isPublished:input.isPublished,isActive:input.isActive}}});
@@ -444,6 +457,7 @@ export class StudioApplicationsService{
    const now=new Date(),verifiedOn=now.toISOString().slice(0,10);
    let partnerId:string|null=null;let standaloneDraft:Prisma.InputJsonObject|undefined;
    if(input.action==='ACCEPT'){
+    await requireStudioPublicProfile(tx,request.userId);
     const raw=typeof request.profile==='object'&&request.profile!==null&&!Array.isArray(request.profile)?request.profile:{};
     const studioProfile=readStudioProfile({...raw,verifiedOn},now.getTime());
     if(!studioProfile)throw new ConflictException('Данные студии не прошли проверку.');

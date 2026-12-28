@@ -5,6 +5,7 @@ import { RecordsService } from '../src/records/records.service';
 import { ResultsRankingService } from '../src/results/results-ranking.service';
 import { MediaService } from '../src/media/media.service';
 import {StudioApplicationsService} from '../src/site-settings/studio-applications.service';
+import {openFixtureProfile,publicStudioFixtureLegal} from './studio-public-owner-fixture';
 import { AdminDeletionService } from '../src/admin-deletion/admin-deletion.service';
 import type { AuthenticatedRequest } from '../src/auth/authenticated-request';
 
@@ -755,8 +756,9 @@ integration('permanent admin deletion on isolated PostgreSQL', () => {
     const data={id,userId:participant.id,name:'Мастерская '+tag,nameKey:tag,
       profile:{city:'Тюмень',services:['DSP'],contactUrl:'https://example.test/contact'}};
     await db.studioApplication.create({data});
-    await db.siteSettings.upsert({where:{id:'default'},update:{},create:{id:'default',branding:{},homepage:{},stream:{},
-      liveResults:{},navigation:{},contacts:{},social:{},seo:{},legal:{},footer:{},registration:{},partners:[]}});
+    await db.siteSettings.upsert({where:{id:'default'},update:{legal:publicStudioFixtureLegal},create:{id:'default',branding:{},homepage:{},stream:{},
+      liveResults:{},navigation:{},contacts:{},social:{},seo:{},legal:publicStudioFixtureLegal,footer:{},registration:{},partners:[]}});
+    await openFixtureProfile(db,participant.id);
     const editor=new StudioApplicationsService(db),decide=(action:'ACCEPT'|'DECLINE')=>
       editor.decide(request.user,id,{action,reason:'Синтетическая проверка'});
     const preview=await service.preview('user',participant.id,request);
@@ -774,6 +776,11 @@ integration('permanent admin deletion on isolated PostgreSQL', () => {
     await expect(service.preview('user',participant.id,request)).rejects.toThrow('подтверждённой студии');
     expect((await db.studioApplication.findUniqueOrThrow({where:{id}})).profile).toEqual(profile);
     expect(await db.user.count({where:{id:participant.id}})).toBe(1);
+    const linked=await db.user.findUniqueOrThrow({where:{id:participant.id},select:{participantId:true}});
+    expect(linked.participantId).toBeTruthy();
+    await db.participant.update({where:{id:linked.participantId!},data:{isPublic:false}});
+    await expect(service.preview('user',participant.id,request)).rejects.toThrow('подтверждённой студии');
+    expect((await db.studioApplication.findUniqueOrThrow({where:{id}})).profile).toEqual(profile);
   });
 
   it('does not prevent deletion of a pending or declined applicant with no confirmed studio',async()=>{

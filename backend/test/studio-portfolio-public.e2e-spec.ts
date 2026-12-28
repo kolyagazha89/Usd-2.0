@@ -1,3 +1,4 @@
+import {preparePopulatedStudioOwners,canonicalLegacyStudio,acceptedPublicFixtureCards,publicStudioFixtureLegal,openFixtureProfile,fixtureParticipantId} from './studio-public-owner-fixture';
 import {type INestApplication} from '@nestjs/common';
 import {Reflector} from '@nestjs/core';
 import {JwtService} from '@nestjs/jwt';
@@ -39,6 +40,7 @@ suite('public relational portfolio authority on a populated disposable PG18',()=
   db=module.get(PrismaService);app=module.createNestApplication();await db.$connect();
   const version=await db.$queryRaw<{n:string}[]>`SELECT current_setting('server_version_num') AS n`;
   if(!version[0].n.startsWith('18')||await db.user.count()!==263)throw Error('Fresh populated PG18 fixture required');
+  await preparePopulatedStudioOwners(db);
   const jwt=new JwtService({secret:'disposable-studio-portfolio-public-fixture'}),reflector=module.get(Reflector);
   app.useGlobalGuards(new JwtAuthGuard(jwt,reflector,db),new RolesGuard(reflector,db));await app.init();
   const fid='fixture-portfolio-public-'+user;
@@ -135,6 +137,16 @@ suite('public relational portfolio authority on a populated disposable PG18',()=
   expect(all.slice(1).every(x=>x.description.length<=240&&x.publishedAt&&!Object.hasOwn(x,'articleBlocks'))).toBe(true);
   const direct=(await http().get(detail+'/works/'+all[1].id).expect(200)).body.item.studioProfile.works;
   expect(direct).toHaveLength(1);expect(direct[0].description).toHaveLength(500);
+  const owner=await db.studioApplication.findUniqueOrThrow({where:{id:studioId.slice(7)},select:{user:{select:{participantId:true}}}});
+  const participant=owner.user.participantId!;expect(participant).toBeTruthy();
+  await db.participant.update({where:{id:participant},data:{isPublic:false}});
+  try{
+   expect((await http().get(detail+'/portfolio?page=0').expect(200)).body).toMatchObject({relational:false,enabled:false,total:0,items:[]});
+   expect((await http().get(detail+'/works/project-1').expect(200)).body.item).toBeNull();
+   await http().get(discussion).expect(404);
+  }finally{await db.participant.update({where:{id:participant},data:{isPublic:true}});}
+  expect((await http().get(detail+'/portfolio?page=0').expect(200)).body).toEqual(first);
+  await http().get(discussion).expect(200);
   await http().get(detail+'/portfolio?page=-1').expect(400);
  });
 });

@@ -1,4 +1,4 @@
-import {useId,useRef,useState,type FormEvent} from 'react';
+import {useEffect,useId,useRef,useState,type FormEvent} from 'react';
 import {Flag,Heart,MessageCircle} from 'lucide-react';
 import {apiDelete,apiPost,apiPut} from '../api';
 import {Link} from '../public/PremiumUI';
@@ -26,11 +26,22 @@ export function ArticleDiscussion({base,returnPath,accountId,studio=false}:{base
  const [report,setReport]=useState<Report|null>(null);
  const [reaction,setReaction]=useState<CommentReaction|null>(null),[busy,setBusy]=useState(false),[feedback,setFeedback]=useState(''),[failure,setFailure]=useState('');
  const request=useRef<{key:string;body:string}|null>(null),submitting=useRef(false);
- const {data:response,error,refresh}=useJournalPage<GarageComment,Thread>(base+'/discussion'+(accountId?'/me':'')+'?page='+page,{keepOnFailure:true});
+ // Comments are public only while their author remains eligible. Do not retain
+ // an old response when a revalidation fails; refetch on return to the tab.
+ const {data:response,error,refresh}=useJournalPage<GarageComment,Thread>(base+'/discussion'+(accountId?'/me':'')+'?page='+page);
+ const refreshRef=useRef(refresh);refreshRef.current=refresh;
+ useEffect(()=>{
+  const visible=()=>{if(document.visibilityState==='visible')refreshRef.current();};
+  const restored=(event:PageTransitionEvent)=>{if(event.persisted)refreshRef.current();};
+  const changed=()=>refreshRef.current();
+  document.addEventListener('visibilitychange',visible);window.addEventListener('pageshow',restored);window.addEventListener('usd:participant-publication-changed',changed);
+  return()=>{document.removeEventListener('visibilitychange',visible);window.removeEventListener('pageshow',restored);window.removeEventListener('usd:participant-publication-changed',changed);};
+ },[]);
  // The optional discussion must never take down the published article when an
  // older/caching proxy supplies an incompatible 200 response.
  const invalid=response!=null&&!readableThread(response);
  const data=invalid?null:response;
+ useEffect(()=>{setReaction(null)},[data?.likes,data?.liked,data?.canComment]);
  const canComment=Boolean(accountId&&data?.canComment===true);
  const returnTo='/login?next='+encodeURIComponent(returnPath);
  const liked=reaction?.liked??data?.liked??false;
@@ -64,11 +75,12 @@ export function ArticleDiscussion({base,returnPath,accountId,studio=false}:{base
   <header className="garage-journal-heading garage-reader-heading">
    <h2 id={titleId}>Обсуждение</h2>
    {data&&<div className="garage-journal-actions">
-    {accountId?<button type="button" className={'u-btn '+(studio?'u-quiet studio-work-like':liked?'u-primary':'u-quiet')} aria-label={'Отметка «Нравится», '+likes}
+    {accountId&&canComment?<button type="button" className={'u-btn '+(studio?'u-quiet studio-work-like':liked?'u-primary':'u-quiet')} aria-label={'Отметка «Нравится», '+likes}
      aria-pressed={liked} disabled={busy} onClick={()=>void run(async()=>{
       setReaction(liked?await apiDelete<CommentReaction>(base+'/reaction'):await apiPut<CommentReaction>(base+'/reaction',{}));
       return '';
      })}><Heart size={17} aria-hidden fill={liked?'currentColor':'none'}/> {likes} <span>Нравится</span></button>:
+     accountId?<span className="u-btn u-quiet"><Heart size={17} aria-hidden/> {likes} <span>Нравится</span></span>:
      <Link className="u-btn u-quiet" to={returnTo}><Heart size={17} aria-hidden/> {likes} <span>Войти и оценить</span></Link>}
     {accountId&&!studio&&<button type="button" className="u-btn u-quiet" disabled={busy} onClick={()=>setReport({reason:'SPAM',note:''})}>
      <Flag size={16} aria-hidden/> Пожаловаться на статью
@@ -94,7 +106,7 @@ export function ArticleDiscussion({base,returnPath,accountId,studio=false}:{base
     <button type="button" className="u-btn u-quiet" onClick={()=>setReport(null)} disabled={busy}>Отмена</button></div>
   </form>}
   {accountId&&data&&data.canComment===false&&<div className="garage-discussion-feedback" role="status">
-   <p className="garage-discussion-profile-hint">Чтобы писать комментарии и ответы, откройте публичный профиль участника USD.</p>
+   <p className="garage-discussion-profile-hint">Чтобы писать комментарии, отвечать и оставлять реакции, откройте публичный профиль участника USD.</p>
    <div className="garage-discussion-profile-links">
     <Link to="/participant?tab=profile&section=personal">Настройки профиля</Link>
     <Link to="/participant?tab=profile&section=consents">Согласия на публикацию</Link>

@@ -30,10 +30,13 @@ test('admin drawer restores background scroll after dismissal, route change or e
  assert.match(shell,/window\.removeEventListener\('resize',resize\)/);
 });
 
-test('floating menus are opaque; public, admin and modal backdrops cover the screen with the correct layer order',async()=>{
+test('floating menus remain opaque; desktop public backdrop stays translucent and modal backdrops maintain layer order',async()=>{
  const [css,admin,grouped]=await Promise.all([read('../src/dark-velocity-sitewide.css'),read('../src/admin/admin-shell-layout.css'),read('../src/navigation/grouped-public-navigation.css')]);
  assert.match(grouped,/position:fixed;inset:0;z-index:105/);
  assert.match(grouped,/background:rgba\(3,7,13,\.77\)/);
+ assert.match(grouped,/background:rgba\(3,7,13,\.30\)/);
+ assert.match(grouped,/backdrop-filter:blur\(5px\)/);
+ assert.match(grouped,/data-open=false\]\{visibility:hidden;opacity:0\}/);
  assert.match(grouped,/\.p-public-header\{position:sticky;isolation:isolate;z-index:110!important/);
  assert.match(grouped,/\.grouped-nav-panel\[data-open=true\]\{/);
  assert.match(grouped,/background:#141d28!important/);

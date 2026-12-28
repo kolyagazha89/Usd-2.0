@@ -2,15 +2,19 @@ import {jest} from '@jest/globals';
 import {StudioGalleryService} from './studio-gallery.service';
 import {readStudioWorks} from './studio-profile';
 
+const ownerLegal={legalApproved:true,legalVersion:'fixture-v1',documents:{photoProfileConsent:{url:'https://example.test/consent',targetId:'legal-document-photoProfileConsent-fixture'}}};
+const publicOwner={isActive:true,participant:{id:'fixture-participant',firstName:'Иван',lastName:'Тестов',middleName:null,photoUrl:null,mergeAsSource:null,isPublic:true,publicationConsent:{identity:true},publicationConsentAt:new Date('2025-01-01'),publicationConsentVersion:'publication-vfixture-v1@legal-document-photoProfileConsent-fixture',publicationRestrictions:null}};
+
+
 const applicationId='a0000000-0000-0000-0000-000000000001';
 const studioId='studio-'+applicationId;
 const photoId='b0000000-0000-0000-0000-000000000002';
 const photo={id:photoId,caption:'Установка'};
 function fixture(){
  const profile:any={city:'Тюмень',verifiedOn:'2025-01-01',services:['Настройка'],contactUrl:'https://example.test/contact'};
- const app:any={id:applicationId,profile:{studioWorkUploads:[{id:photoId,contentType:'image/png'}]}};
+ const app:any={id:applicationId,user:structuredClone(publicOwner),profile:{studioWorkUploads:[{id:photoId,contentType:'image/png'}]}};
  const card={id:studioId,name:'Студия',tier:'STUDIO',isActive:true,isPublished:true,studioProfile:profile};
- const settings:any={navigation:{featureControls:{usdPro:true}},partners:[card]};
+ const settings:any={legal:ownerLegal,navigation:{featureControls:{usdPro:true}},partners:[card]};
  const db:any={
   studioRegistry:{findUnique:async()=>null},
   siteSettings:{findUnique:async()=>settings},
@@ -105,6 +109,15 @@ test('owner pause blocks direct public image bytes before storage access, withou
  expect(media.readStudioPhoto).toHaveBeenCalledTimes(2);
 });
 
+test('a participant profile closed while public image bytes are fetched invalidates the response',async()=>{
+ const {service,app,profile,media}=fixture();
+ profile.works=[{title:'Публичная работа',photos:[photo]}];
+ media.readStudioPhoto.mockImplementation(async()=>{app.user.participant.isPublic=false;return Buffer.from('picture');});
+ await expect(service.publicPhoto(studioId,photoId)).rejects.toMatchObject({status:404});
+ expect(media.readStudioPhoto).toHaveBeenCalledTimes(1);
+ await expect(service.ownerPhoto('owner',studioId,photoId)).resolves.toMatchObject({contentType:'image/png'});
+});
+
 test('gallery permission and metadata come from one database snapshot; object storage is read after it closes',async()=>{
  const {service,db,profile,media,settings}=fixture();
  profile.works=[{title:'Публичная работа',photos:[photo]}];
@@ -120,11 +133,12 @@ test('gallery permission and metadata come from one database snapshot; object st
  db.$transaction=snapshot;
  media.readStudioPhoto.mockImplementation(async()=>{expect(inSnapshot).toBe(false);return Buffer.from('picture');});
  await expect(service.publicPhoto(studioId,photoId)).resolves.toMatchObject({contentType:'image/png'});
- expect(readSettings).toHaveBeenCalledTimes(2);
+ expect(readSettings).toHaveBeenCalledTimes(6);
  expect(readSettings.mock.calls[0][0].select).toEqual({navigation:true});
- expect(readSettings.mock.calls[1][0].select).toEqual({partners:true});
+ expect(readSettings.mock.calls[1][0].select).toEqual({legal:true});
+ expect(readSettings.mock.calls[2][0].select).toEqual({partners:true});
  await expect(service.ownerPhoto('owner',studioId,photoId)).resolves.toMatchObject({contentType:'image/png'});
- expect(snapshot).toHaveBeenCalledTimes(2);
+ expect(snapshot).toHaveBeenCalledTimes(3);
  expect(media.readStudioPhoto).toHaveBeenCalledTimes(2);
 });
 

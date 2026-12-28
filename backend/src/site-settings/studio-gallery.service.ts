@@ -7,6 +7,7 @@ import {readStudioProfile} from './studio-profile';
 import {asStudioObject,readStudioLogoUploads,readStudioWorkUploads,studioLogoLimit,studioLogoStorageKey,studioPhotoStorageKey} from './studio-photo-registry';
 import {featureEnabled,featureControlsFromNavigation} from './feature-controls';
 import {fromStudioApplication,publicPartner} from './studio-placement';
+import {studioHasPublicOwner} from './studio-public-owner';
 
 import {lockStudioForPublicWrite,sourceStudioRows} from './studio-source';
 import {lockCanonicalPortfolio,readCanonicalAsset,insertCanonicalAsset,readCanonicalListedWorkByAsset} from './studio-portfolio-repository';
@@ -27,7 +28,7 @@ export class StudioGalleryService {
   if(!app)throw fileMissing();
   if(owner===undefined){
    const settings=await db.siteSettings.findUnique({where:{id:'default'},select:{navigation:true}});
-   if(!featureEnabled('usdPro',featureControlsFromNavigation(settings?.navigation)))throw fileMissing();
+   if(!featureEnabled('usdPro',featureControlsFromNavigation(settings?.navigation))||!await studioHasPublicOwner(db,id))throw fileMissing();
   }
   const rows=await sourceStudioRows(db,id);
   const raw=rows.length===1?asStudioObject(rows[0]):undefined;
@@ -83,11 +84,11 @@ export class StudioGalleryService {
    },{timeout:17000});
  }
 
- private async photo(id:string,photoId:string,owner?:string){
+ private async photoReference(id:string,photoId:string,owner?:string){
   if(!validPhoto(photoId))throw fileMissing();
   // Never combine an earlier publication flag with a later work/registry.
   // Read only the authorization metadata inside MVCC, not the object bytes.
-  const reference=await this.db.$transaction(async tx=>{
+  return this.db.$transaction(async tx=>{
    const {applicationId,storedProfile,row,canonical}=await this.studio(tx,id,owner);
    const workPhoto=canonical?await readCanonicalAsset(tx,id,photoId):readStudioWorkUploads(storedProfile).find(item=>item.id===photoId);
    const logoPhoto=readStudioLogoUploads(storedProfile).find(item=>item.id===photoId);
@@ -104,7 +105,15 @@ export class StudioGalleryService {
    const photo=(logoPhoto??workPhoto)!;
    return {key:(logoPhoto?studioLogoStorageKey:studioPhotoStorageKey)(applicationId,photoId),contentType:photo.contentType};
   },{isolationLevel:'RepeatableRead'});
-  return {body:await this.media.readStudioPhoto(reference.key),contentType:reference.contentType};
+ }
+ private async photo(id:string,photoId:string,owner?:string){
+  const reference=await this.photoReference(id,photoId,owner);
+  const body=await this.media.readStudioPhoto(reference.key);
+  if(owner===undefined){
+   const current=await this.photoReference(id,photoId);
+   if(current.key!==reference.key||current.contentType!==reference.contentType)throw fileMissing();
+  }
+  return {body,contentType:reference.contentType};
  }
 
  ownerPhoto(owner:string,id:string,photoId:string){return this.photo(id,photoId,owner);}

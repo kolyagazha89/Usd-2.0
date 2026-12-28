@@ -14,7 +14,7 @@ function subscribeViewport(notify:()=>void){const queries=typeof window.matchMed
  queries.forEach(q=>{if(typeof q.addEventListener==='function')q.addEventListener('change',notify);else q.addListener?.(notify)});window.addEventListener('online',notify);window.addEventListener('offline',notify);window.addEventListener('pageshow',notify);
  return()=>{queries.forEach(q=>{if(typeof q.removeEventListener==='function')q.removeEventListener('change',notify);else q.removeListener?.(notify)});window.removeEventListener('online',notify);window.removeEventListener('offline',notify);window.removeEventListener('pageshow',notify);};}
 const viewportSnapshot=()=>JSON.stringify(viewportState());
-function obstructed(){const active=document.activeElement;return !!(active instanceof HTMLElement&&active.matches('input, textarea, select, [contenteditable="true"]')||document.querySelector('.cookie-notice,dialog[open],[aria-modal="true"],.grouped-nav-toggle[aria-expanded="true"]'));}
+function obstructed(){const active=document.activeElement;return !!(active instanceof HTMLElement&&active.matches('input, textarea, select, [contenteditable="true"]')||document.querySelector('.cookie-notice,.usd-profile-privacy-notice,dialog[open],[aria-modal="true"],.grouped-nav-toggle[aria-expanded="true"]'));}
 let documentDismissed=false;
 export default function PwaInstallHint({path,loggedIn=false}:{path:string;loggedIn?:boolean}){
  const viewport=JSON.parse(useSyncExternalStore(subscribeViewport,viewportSnapshot,()=>'{"platform":null,"mobile":false}')) as ReturnType<typeof viewportState>;
