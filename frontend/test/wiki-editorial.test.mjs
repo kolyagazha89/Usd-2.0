@@ -26,3 +26,11 @@ test('editorial Wiki scope separates articles, matches an author and suggests re
  assert.deepEqual(wikiEditorialRows(rows,'news','').map(x=>x.id),['general']);
  assert.deepEqual(wikiRelatedArticles(rows.filter(x=>x.wiki),rows[0]).map(x=>x.id),['other']);
 });
+
+test('legacy wiki search includes actual body, rich blocks and normalized spelling, not unpublished metadata',()=>{
+ const wiki={...newWikiEditorial(),topic:'INSTALLATION'};
+ const rows=[{id:'body',title:'Монтаж',body:'Ёмкость усилителя',wiki},{id:'blocks',title:'Настройка',blocks:[{kind:'list',items:['Частота среза']},{kind:'image',caption:'График измерений'}],wiki}];
+ assert.deepEqual(wikiFilter(rows,'','ЕМКОСТЬ').map(r=>r.id),['body']);
+ assert.deepEqual(wikiFilter(rows,'INSTALLATION','частота среза').map(r=>r.id),['blocks']);
+ assert.deepEqual(wikiFilter(rows,'','график').map(r=>r.id),['blocks']);
+});

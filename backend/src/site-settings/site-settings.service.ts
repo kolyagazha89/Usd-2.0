@@ -249,7 +249,7 @@ export class SiteSettingsService{
         throw new BadRequestException('Неверная дата публикации новости.');
       if(item.wiki!==null&&item.wiki!==undefined&&item.isPublished===true&&
          (!readWikiEditorial(item.wiki)||typeof item.body!=='string'||!item.body.trim())){
-        throw new BadRequestException('Для публикации в USD Wiki заполните текст, автора, дату проверки и от 1 до 5 источников HTTPS.');
+        throw new BadRequestException('Для публикации в базе знаний заполните текст, автора, дату проверки и от 1 до 5 источников HTTPS.');
       }
       for(const asset of newsPhotoReferences(item,true))assets.add(asset);
       for(const field of ['url','photoUrl']){

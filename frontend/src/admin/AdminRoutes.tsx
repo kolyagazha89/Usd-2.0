@@ -1,3 +1,4 @@
+import WikiForumAdmin from '../wiki-forum/WikiForumAdmin';
 import {adminVehicleTeamRouteDenial,adminLandingPath} from '../navigation/accountAccess';
 import AdminMarket from '../market/AdminMarket';
 import GarageJournalModeration from '../garage-journal/GarageJournalModeration';
@@ -98,6 +99,7 @@ function AdminRouteContent({path,go,user,PageFrame,ErrorPanel,LoadingPage,Empty,
   if(adminRouteMatches(path,'/admin/audit'))return <AuditPage PageFrame={PageFrame} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} Empty={Empty} enumLabel={enumLabel} formatDate={formatDate} roleName={roleName}/>;
   if(adminRouteMatches(path,'/admin/data-quality'))return <QualityPage PageFrame={PageFrame} Empty={Empty} ErrorPanel={ErrorPanel} enumLabel={enumLabel} humanize={humanize} humanizeAuditKey={humanizeAuditKey}/>;
   if(adminRouteMatches(path,'/admin/partners'))return <PartnersPage key={path} studioOnly={new URLSearchParams(path.split('?')[1]??'').get('section')==='usd-pro'} PageFrame={PageFrame} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} Empty={Empty}/>;
+  if(path.split('?')[0]==='/admin/wiki-forum')return user.role==='ADMIN'?<WikiForumAdmin PageFrame={PageFrame}/>:<PageFrame title="Форум базы знаний"><p role="alert">Доступно только ADMIN</p></PageFrame>;
   if(adminRouteMatches(path,'/admin/news'))return <NewsPage key={user.id} accountId={user.id} go={go} initialScope={new URLSearchParams(path.split('?')[1]??'').get('section')==='wiki'?'wiki':'all'} PageFrame={PageFrame} PanelTitle={PanelTitle} LoadingPage={LoadingPage} Empty={Empty} formatDate={formatDate}/>;
   if(adminRouteMatches(path,'/admin/vibration'))return <CatalogPage mode="vibration" PageFrame={PageFrame} PanelTitle={PanelTitle} LoadingPage={LoadingPage} Empty={Empty}/>;
   if(adminRouteMatches(path,'/admin/components'))return <CatalogPage mode="components" routePath={path} PageFrame={PageFrame} PanelTitle={PanelTitle} LoadingPage={LoadingPage} Empty={Empty}/>;

@@ -55,8 +55,8 @@ try{
    if(url.pathname.includes('/studio-discussions/')&&url.pathname.endsWith('/discussion'))return route.fulfill({json:discussionAvailable?{enabled:true,items:[],likes:0,hasMore:false}:[]});
    if(url.pathname.includes('/photos/')){
     reads.push(url.pathname);
-    if(failNextImage){failNextImage=false;return route.fulfill({status:503,headers:{'Cache-Control':'no-store'},body:''})}
-    if(url.pathname.startsWith('/studio-applications/public/'+id+'/photos/'))return route.fulfill({contentType:'image/png',body:studioPng});
+    if(failNextImage&&url.pathname==='/studio-applications/public/'+id+'/photos/bound-photo'&&!url.searchParams.has('retry')){failNextImage=false;return route.fulfill({status:503,headers:{'Cache-Control':'no-store'},body:''})}
+    if(url.pathname.startsWith('/studio-applications/public/'+id+'/photos/'))return route.fulfill({contentType:'image/png',headers:{'Cache-Control':'no-store'},body:studioPng});
     return route.fulfill({status:404,json:{}});
    }
    if(url.pathname.startsWith('/auth/'))return route.fulfill({status:401,json:{}});
@@ -98,7 +98,13 @@ try{
   // A project is still readable when its media request fails. Retry just the
   // affected public asset, not the page, session or other images.
   failNextImage=true;
+  const failedPhoto=page.waitForResponse(response=>new URL(response.url()).pathname==='/studio-applications/public/'+id+'/photos/bound-photo'&&response.status()===503);
   await page.reload();
+  // The actual article image is lazy-loaded. At 320px WebKit may not
+  // request it until the reader scrolls. Its caption survives media failure.
+  await article.locator('figcaption').scrollIntoViewIfNeeded();
+  await failedPhoto;
+  assert.equal(failNextImage,false,'fail the actual structured photo, not an unrelated image');
   const retry=article.getByRole('button',{name:'Повторить загрузку фотографии'});
   await retry.waitFor();await article.getByText('Второй шаг').waitFor();
   assert.equal(await article.locator('figcaption').textContent(),'Подпись');

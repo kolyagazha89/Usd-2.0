@@ -16,3 +16,268 @@
 .usd-wiki-sources{padding:18px;margin-block:18px}
 .usd-wiki-sources li{overflow-wrap:anywhere}
 .usd-wiki-sources a{min-height:44px;display:inline-flex;align-items:center;gap:5px}
+
+/* Knowledge hub uses the existing USD theme, not a second background. */
+.usd-wiki-hub {display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0}
+.usd-wiki-hub>.wiki-forum {width:100%;min-width:0}
+.usd-wiki-hub-nav {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.usd-wiki-main-tabs {display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--usd-line,var(--border,#303b40));padding-bottom:6px}
+.usd-wiki-main-tabs a,.usd-wiki-main-tabs button {display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border:0;border-radius:6px;color:inherit;background:transparent;text-decoration:none}
+.usd-wiki-main-tabs [aria-current=page],.usd-wiki-main-tabs [aria-pressed=true] {background:var(--usd-card,var(--panel,#151d27));box-shadow:inset 0 -2px var(--usd-red,#ed2638);font-weight:600}
+.usd-wiki-list {display:grid;gap:0;min-width:0;border:1px solid var(--border,#303b40);border-radius:10px;overflow:hidden}
+.usd-wiki-list .usd-wiki-card {background:var(--usd-card,var(--panel,#151d27));border-bottom:1px solid var(--border,#303b40);padding:16px 18px;gap:5px}
+.usd-wiki-list .usd-wiki-card:last-child {border-bottom:0}
+.usd-wiki-list .usd-wiki-card h3 {margin:0;overflow-wrap:anywhere}
+.usd-wiki-list .usd-wiki-card p {max-width:76ch;color:var(--u-muted,#b0b8c4);overflow-wrap:anywhere}
+.usd-wiki-muted {color:var(--u-muted,var(--muted,#b0b8c4));overflow-wrap:anywhere}
+.usd-wiki-author,.usd-wiki-review,.usd-wiki-moderation {display:grid;gap:16px;min-width:0}
+.usd-wiki-editor-toolbar,.usd-wiki-author .u-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.usd-wiki-editor-toolbar button,.usd-wiki-author button {min-height:44px}
+.usd-wiki-state {color:var(--u-muted,#b0b8c4);font-size:.875rem}
+.usd-wiki-source-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0}
+.usd-wiki-source-fields label,.usd-wiki-reason {display:grid;gap:6px;min-width:0}
+.usd-wiki-source-fields input,.usd-wiki-source-fields select,.usd-wiki-reason textarea {min-width:0;width:100%;padding:10px 12px;border:1px solid var(--border,#303b40);background:var(--panel2,#10181c);color:var(--usd-copy,#f5f6f8);border-radius:8px;min-height:44px;box-sizing:border-box}
+.usd-wiki-reason textarea {min-height:100px;resize:vertical}
+.usd-wiki-source-editor {display:grid;gap:12px}
+.usd-wiki-source-editor h3,.usd-wiki-source-editor p {margin:0}
+.usd-wiki-composer {min-width:0;max-width:100%;overflow:hidden}
+.usd-wiki-reader {max-width:80ch;width:100%;margin-inline:auto;overflow-wrap:anywhere}
+.usd-wiki-review {overflow-wrap:anywhere}
+.usd-wiki-check {display:flex;align-items:center;gap:10px;min-height:44px}
+@media(max-width:600px){.usd-wiki-source-fields{grid-template-columns:minmax(0,1fr)}.usd-wiki-hub-nav{align-items:flex-start}.usd-wiki-list .usd-wiki-card{padding:14px}}
+.usd-wiki-reader .garage-article-body,.usd-wiki-review .garage-article-body{min-width:0;max-width:100%}
+.usd-wiki-reader .garage-article-photo,.usd-wiki-review .garage-article-photo{margin:12px 0;min-width:0;max-width:100%}
+.usd-wiki-reader .garage-article-photo img,.usd-wiki-review .garage-article-photo img{display:block;width:100%;max-width:100%;height:auto;max-height:70vh;object-fit:contain;border-radius:8px}
+.usd-wiki-reader .garage-article-gallery,.usd-wiki-review .garage-article-gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0}
+@media (max-width:480px){.usd-wiki-reader .garage-article-gallery,.usd-wiki-review .garage-article-gallery{grid-template-columns:minmax(0,1fr)}}
+
+/* USD Wiki is a working library, not a marketing landing page. Compact the
+   inherited news header only on the Wiki route and use the same material scale
+   as the sports archive. All controls remain native links and form fields. */
+body .usd-live .public-page-community:has(.usd-wiki-hub)>.public-page-heading {
+ max-width:1180px;width:100%;margin:0 auto 8px;padding-block:12px 8px;border:0;
+}
+body .usd-live .public-page-community:has(.usd-wiki-hub)>.public-page-heading h1 {
+ margin:0;font:760 clamp(2rem,4.2vw,3.5rem)/1.04 'Roboto Condensed','Exo 2',sans-serif!important;letter-spacing:-.025em;
+}
+body .usd-live .public-page-community:has(.usd-wiki-hub)>.public-page-heading .public-page-kicker {display:none}
+body .usd-live .public-page-community:has(.usd-wiki-hub) .garage-news-tabs {max-width:1180px;margin:0 auto 12px;width:100%;min-height:44px}
+body .usd-live .public-page-community .usd-wiki-hub {max-width:1180px!important; margin-inline:auto!important}
+.usd-wiki-hub {max-width:1180px;width:100%;margin-inline:auto;gap:12px;--wiki-copy:#f4f6f8;--wiki-muted:#b2bdca;--wiki-line:#303a47;--wiki-surface:#171f2a;--wiki-surface-high:#202a38;--wiki-red:#ed2638}
+.usd-wiki-hub-nav {gap:12px;border-bottom:1px solid var(--wiki-line);padding:0 0 12px;min-width:0}
+.usd-wiki-main-tabs {border:0;padding:0;gap:6px;min-width:0}
+.usd-wiki-hub .usd-wiki-main-tabs a {display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:8px 14px;border:1px solid transparent;border-radius:8px;color:var(--wiki-muted);font-weight:650;font-size:14px;transition:background .18s ease,color .18s ease,border-color .18s ease}
+.usd-wiki-hub .usd-wiki-main-tabs a[aria-current=page] {background:var(--wiki-surface-high);border-color:#3a4655;color:var(--wiki-copy);box-shadow:none}
+.usd-wiki-hub .usd-wiki-main-tabs a[aria-current=page] svg {color:#ff5969}
+.usd-wiki-hub .usd-wiki-main-tabs a:hover:not([aria-current=page]) {background:var(--wiki-surface);color:var(--wiki-copy)}
+.usd-wiki-hub-nav .u-actions {display:flex;gap:8px;margin:0;min-width:0}
+.usd-wiki-hub-nav .u-actions .u-btn {display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;margin:0;white-space:normal}
+.usd-live .usd-wiki-hub .usd-wiki.p-section {padding-block:0 24px;gap:20px}
+.usd-wiki-search-deck {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:24px;align-items:center;padding:clamp(18px,3vw,30px);border:1px solid var(--wiki-line);border-radius:14px;background:var(--wiki-surface);min-width:0}
+.usd-wiki-search-deck h2 {margin:0 0 8px;color:var(--wiki-copy);font:730 clamp(1.65rem,3vw,2.4rem)/1.08 'Roboto Condensed','Exo 2',sans-serif;letter-spacing:-.02em}
+.usd-wiki-search-deck p {margin:0;color:var(--wiki-muted);font-size:14px;line-height:1.55;max-width:52ch}
+.usd-wiki-search-deck form {min-width:0;margin:0}
+.usd-wiki-search-deck .usd-wiki-search {display:grid;max-width:none;gap:7px;font-size:13px;font-weight:600;color:var(--wiki-copy)}
+.usd-wiki-search-field {display:flex;align-items:center;gap:12px;min-height:54px;padding:0 14px;border:1px solid #465260;border-radius:9px;background:#111923;color:var(--wiki-muted);min-width:0;transition:border-color .18s ease}
+.usd-wiki-search-field:focus-within {border-color:#ff5969;outline:1px solid #ff5969}
+.usd-wiki-search-field svg {flex:none}
+#root .usd-live .usd-wiki-search-field input {flex:1;min-width:0;width:100%;min-height:52px;padding:8px 0!important;margin:0!important;border:0!important;border-radius:0!important;outline:none!important;box-shadow:none!important;background:transparent!important;color:var(--wiki-copy)!important;font-size:16px!important}
+.usd-wiki-search-field input::placeholder {color:#aab8c8;opacity:1}
+.usd-wiki-catalog-layout {display:grid;grid-template-columns:minmax(190px,235px) minmax(0,1fr);gap:26px;min-width:0;align-items:start}
+.usd-wiki-catalog-rail {min-width:0}
+.usd-wiki-topic-select {display:none}
+.usd-wiki-catalog-rail h3,.usd-wiki-results-head h3 {margin:0;color:var(--wiki-copy);font:700 1.15rem/1.2 'Exo 2',sans-serif;letter-spacing:-.015em}
+.usd-wiki-catalog-rail h3 {padding:8px 0 12px;border-bottom:1px solid var(--wiki-line)}
+.usd-wiki-catalog .usd-wiki-topics {display:grid;gap:4px;margin:8px 0 0;min-width:0}
+.usd-wiki-catalog .usd-wiki-topics a {display:flex;align-items:center;justify-content:flex-start!important;text-align:start;gap:10px;min-width:0;min-height:44px;padding:9px 12px;border:1px solid transparent;border-radius:7px;color:var(--wiki-muted);background:transparent;font-size:14px;font-weight:600;text-decoration:none!important;transition:background .18s,border-color .18s,color .18s}
+.usd-wiki-catalog .usd-wiki-topics a svg {flex:none;color:#91a0b2}
+.usd-wiki-catalog .usd-wiki-topics a[aria-current=page] {border-color:#3a4655;background:var(--wiki-surface-high);color:var(--wiki-copy)}
+.usd-wiki-catalog .usd-wiki-topics a[aria-current=page] svg {color:#ff5969}
+.usd-wiki-catalog .usd-wiki-topics a:hover:not([aria-current=page]) {background:var(--wiki-surface);color:var(--wiki-copy)}
+.usd-wiki-catalog-results {min-width:0}
+.usd-wiki-results-head {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;min-height:40px;padding:0 0 8px;border-bottom:1px solid var(--wiki-line)}
+.usd-wiki-results-head .usd-wiki-count {color:var(--wiki-muted);font-size:13px;font-variant-numeric:tabular-nums;margin:0}
+.usd-wiki-catalog .usd-wiki-list {display:grid;gap:0;border:0;border-radius:0;overflow:visible}
+.usd-wiki-catalog .usd-wiki-list .usd-wiki-card {display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:12px;position:relative;min-width:0;margin:0;background:transparent!important;border:0;border-bottom:1px solid var(--wiki-line);border-radius:0;padding:18px 60px 18px 4px;box-shadow:none!important;transition:background .18s ease}
+.usd-wiki-catalog .usd-wiki-list .usd-wiki-card:last-child {border-bottom:1px solid var(--wiki-line)}
+.usd-wiki-card-content {display:grid;gap:7px;min-width:0}
+.usd-wiki-category {display:block;color:#ff8790;font-size:12px;font-weight:700;line-height:1.25}
+.usd-wiki-catalog .usd-wiki-card h2 {margin:0;font:740 clamp(1.18rem,2.5vw,1.55rem)/1.18 'Roboto Condensed','Exo 2',sans-serif;letter-spacing:-.012em}
+.usd-wiki-catalog .usd-wiki-card h2 a {display:block;min-height:0;color:var(--wiki-copy);text-decoration:none}
+.usd-wiki-catalog .usd-wiki-card h2 a:hover {text-decoration:underline;text-underline-offset:3px}
+.usd-wiki-catalog .usd-wiki-card p {margin:0;color:var(--wiki-muted);font-size:14px;line-height:1.5;max-width:74ch;overflow-wrap:anywhere}
+.usd-wiki-card-meta {display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;color:#aab6c6;font-size:12px;line-height:1.35}
+.usd-wiki-card-meta a {display:inline-flex;min-height:24px;align-items:center;color:#e4e9ef;font-weight:650;text-decoration:none}
+.usd-wiki-card-meta a:hover {text-decoration:underline;text-underline-offset:3px}
+.usd-wiki-catalog .usd-wiki-card-arrow {position:absolute;top:50%;right:4px;transform:translateY(-50%);display:grid;place-items:center;width:44px;height:44px;min-height:44px;border-radius:8px;color:#aab6c6;border:1px solid var(--wiki-line);text-decoration:none;transition:color .18s,background .18s,border-color .18s}
+.usd-wiki-catalog .usd-wiki-card h2 a:hover .usd-wiki-card-arrow {color:white;background:var(--wiki-surface-high);border-color:#546274}
+.usd-wiki-catalog-results>.u-actions {margin-top:12px}
+.usd-wiki-hub :is(a,button):focus-visible {outline:2px solid #ff5969;outline-offset:3px}
+@keyframes wiki-entry-in {from {opacity:.55;transform:translateY(4px)}to {opacity:1;transform:none}}
+.usd-wiki-catalog .usd-wiki-list {animation:wiki-entry-in .2s cubic-bezier(.2,.8,.2,1) both}
+/* Reading and writing are distinct from the CMS: dark, unframed prose. */
+body .usd-live article.usd-wiki-reader.p-article {max-width:880px;width:100%;margin-inline:auto;padding:16px 0 24px;background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important;overflow-wrap:anywhere}
+body .usd-live .usd-wiki-reader>h1 {font:760 clamp(2rem,4.8vw,3.5rem)/1.08 'Roboto Condensed','Exo 2',sans-serif!important;letter-spacing:-.025em;margin:16px 0 12px!important;color:#f4f6f8}
+.usd-wiki-reader>.usd-wiki-byline {align-items:center;gap:8px 16px;margin:0 0 16px;color:#b1bfce;font-size:13px}
+.usd-wiki-reader>.p-lead {font-size:clamp(1rem,2vw,1.2rem);line-height:1.6;color:#c0cbd7;margin:0 0 24px}
+.usd-wiki-reader .garage-article-body {line-height:1.7;color:#e4e9ef}
+.usd-wiki-reader .usd-wiki-sources {background:transparent!important;border:0!important;border-top:1px solid #344250!important;box-shadow:none!important;border-radius:0!important;padding:20px 0 0;margin-top:24px}
+.usd-wiki-reader .usd-wiki-sources h2 {font:700 1.3rem/1.25 'Exo 2',sans-serif;margin:0 0 8px}
+.usd-wiki-reader .usd-wiki-sources ul {padding-inline-start:18px;margin:0}
+.usd-wiki-author {max-width:960px;width:100%;margin-inline:auto;gap:16px}
+.usd-wiki-author>.u-actions .u-back {margin:0}
+.usd-wiki-editor-toolbar {justify-content:flex-end;gap:8px}
+.usd-wiki-composer .editorial-unified {max-width:none;width:100%;border:1px solid #303a47;border-radius:12px;overflow:hidden;background:#171a1f;color:#f4f4f5}
+#root .usd-live .usd-wiki-composer .editorial-unified textarea.editorial-unified-title {display:block;width:100%!important;max-width:100%;margin:0 auto;box-sizing:border-box;padding:clamp(18px,3vw,32px) clamp(18px,4vw,36px) 12px!important;min-height:0!important;resize:none;overflow:hidden;border:0!important;border-radius:0!important;background:transparent!important;color:#f4f4f5!important;box-shadow:none!important;font-family:'Exo 2',system-ui,sans-serif;font-weight:700!important;font-size:clamp(1.45rem,3.4vw,2.15rem)!important;line-height:1.24!important}
+#root .usd-live .usd-wiki-composer .editorial-unified-title::placeholder {color:#b0b9c5;opacity:1}
+#root .usd-live .usd-wiki-composer .editorial-unified-title:focus-visible {outline:2px solid #ff5969;outline-offset:-3px}
+.usd-wiki-composer .usd-unified-column {max-width:74ch;padding-block:18px 28px}
+.usd-wiki-composer .usd-unified-toolbar {border-bottom-color:#36414d}
+.usd-wiki-composer .usd-unified-article {min-height:14rem}
+.usd-wiki-moderation .usd-wiki-main-tabs {display:flex;gap:8px;padding:0 0 12px;border-bottom:1px solid #d5dbe3}
+.usd-wiki-moderation .usd-wiki-main-tabs button {border:1px solid #d5dbe3;border-radius:8px;background:#f3f5f7;color:#344053;font-weight:650;padding:8px 14px}
+.usd-wiki-moderation .usd-wiki-main-tabs button[aria-pressed=true] {border-color:#ed2638;background:#ed2638;color:#fff;box-shadow:none}
+.usd-wiki-moderation .usd-wiki-list {border:0;border-radius:0;gap:12px}
+.usd-wiki-moderation .usd-wiki-list .usd-wiki-card {background:#fff;border:1px solid #dde2e8;border-radius:10px;gap:8px;padding:16px}
+.usd-wiki-moderation .usd-wiki-card .secondary-button {justify-self:start;margin:0}
+@media (max-width:850px){
+ .usd-wiki-search-deck {grid-template-columns:minmax(0,1fr);gap:14px}
+ .usd-wiki-catalog-layout {grid-template-columns:minmax(0,1fr);gap:16px}
+ .usd-wiki-catalog-rail h3 {padding:0 0 6px;border:0;font-size:14px;color:var(--wiki-muted)}
+ .usd-wiki-catalog .usd-wiki-topics {display:flex;flex-wrap:wrap;gap:5px;margin:0}
+ .usd-wiki-catalog .usd-wiki-topics a {min-height:44px;padding:8px 10px;border-color:var(--wiki-line);font-size:13px;gap:6px}
+ .usd-wiki-catalog .usd-wiki-topics a svg {width:15px;height:15px}
+}
+@media(max-width:600px){
+ body .usd-live .public-page-community:has(.usd-wiki-hub)>.public-page-heading {padding:4px 0;margin-bottom:4px}
+ body .usd-live .public-page-community:has(.usd-wiki-hub) .garage-news-tabs {margin-bottom:6px;min-height:38px}
+ .usd-wiki-hub {gap:12px}
+ .usd-wiki-hub-nav {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding-bottom:10px}
+ .usd-wiki-hub .usd-wiki-main-tabs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .usd-wiki-hub .usd-wiki-main-tabs a {min-height:44px;font-size:14px}
+ .usd-wiki-hub-nav .u-actions {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+ .usd-wiki-hub-nav .u-actions .u-btn {font-size:12px;padding:8px 10px;min-height:44px}
+ .usd-live .usd-wiki-hub .usd-wiki.p-section {gap:16px}
+ .usd-wiki-search-deck {padding:12px 14px;border-radius:12px;gap:10px}
+ .usd-wiki-search-deck p {font-size:12px;line-height:1.4;max-width:42ch}
+ .usd-wiki-search-deck h2 {font-size:1.55rem;margin-bottom:5px}
+ .usd-wiki-catalog-rail h3,.usd-wiki-catalog .usd-wiki-topics {display:none}
+ .usd-wiki-topic-select {display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;color:var(--wiki-muted);font-weight:600}
+ .usd-wiki-topic-select select {min-width:0;width:min(70%,245px);min-height:44px;padding:8px 12px;border:1px solid var(--wiki-line);border-radius:8px;color:var(--wiki-copy);background:var(--wiki-surface);font-size:16px!important}
+ .usd-wiki-catalog-layout {gap:12px}
+ .usd-wiki-catalog .usd-wiki-list .usd-wiki-card {gap:6px;padding:14px 40px 14px 0;grid-template-columns:minmax(0,1fr)}
+ .usd-wiki-catalog .usd-wiki-card-arrow {width:34px;border:0;right:0}
+ .usd-wiki-card-content {gap:6px}
+ .usd-wiki-catalog .usd-wiki-card p {font-size:13px}
+ .usd-wiki-card-meta {gap:2px 8px;font-size:11px}
+ .usd-wiki-editor-toolbar {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:stretch}
+ .usd-wiki-editor-toolbar .u-primary {grid-column:1/-1}
+ .usd-wiki-editor-toolbar button {min-width:0;white-space:normal;line-height:1.3}
+ .usd-wiki-author {gap:12px}
+ body .usd-live article.usd-wiki-reader.p-article {padding:8px 0 20px}
+ .usd-wiki-reader>.usd-wiki-byline {gap:5px 10px;font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){.usd-wiki-catalog .usd-wiki-list {animation:none}.usd-wiki-hub :is(a,button),.usd-wiki-search-field {transition:none!important}}
+
+/* Focused reading/writing avoids a second tier of news navigation. The same
+ * content column now aligns the heading, tabs, document title and prose. */
+body .usd-live .public-page-community:has(.usd-wiki-hub[data-wiki-focus=true]) {padding-top:12px!important}
+body .usd-live .public-page-community:has(.usd-wiki-hub[data-wiki-focus=true])>.public-page-heading {
+ max-width:900px;margin-bottom:4px;padding-block:4px 6px;
+}
+body .usd-live .public-page-community:has(.usd-wiki-hub[data-wiki-focus=true])>.public-page-heading h1 {font-size:clamp(1.55rem,3vw,2.25rem)!important}
+body .usd-live .public-page-community:has(.usd-wiki-hub[data-wiki-focus=true]) .garage-news-tabs {display:none!important}
+body .usd-live .public-page-community .usd-wiki-hub[data-wiki-focus=true] {max-width:900px!important;gap:12px}
+.usd-wiki-hub[data-wiki-focus=true] .usd-wiki-hub-nav {padding-bottom:8px}
+.usd-wiki-hub[data-wiki-focus=true] .usd-wiki-author {max-width:none;gap:14px}
+.usd-wiki-hub[data-wiki-focus=true] :is(.forum-thread-view,.forum-new) {max-width:none;width:100%;margin-inline:auto;padding-top:0}
+body .usd-live .public-page-community:has(.usd-wiki-reader):not(:has(.usd-wiki-hub)) {padding-top:clamp(14px,2vw,24px)!important}
+body .usd-live .public-page-community:has(.usd-wiki-reader):not(:has(.usd-wiki-hub))>.public-page-heading {display:none!important}
+body .usd-live article.usd-wiki-reader.p-article {max-width:780px!important;padding:0 0 24px!important;width:100%;background:none!important}
+body .usd-live .usd-wiki-reader>.u-back {display:inline-flex;align-items:center;gap:5px;min-height:44px;margin:0!important;padding:0;color:#b6c1cf;font-size:14px;line-height:1.35;text-decoration:none}
+body .usd-live .usd-wiki-reader>h1 {font-size:clamp(2rem,4.2vw,3rem)!important;margin:10px 0 14px!important}
+body .usd-live .usd-wiki-reader>.usd-wiki-byline {margin:0 0 18px;font-size:13px}
+body .usd-live .usd-wiki-reader>.p-lead {font-size:clamp(1rem,1.5vw,1.2rem)!important;line-height:1.65!important;margin:0 0 26px!important}
+body .usd-live .usd-wiki-reader :is(.garage-article-body,.editorial-body) :is(p,li,blockquote) {font-size:clamp(16px,1.35vw,18px)!important;line-height:1.72!important}
+body .usd-live .usd-wiki-reader :is(.garage-article-body,.editorial-body) :is(h2,h3) {font:720 clamp(1.3rem,2.4vw,1.8rem)/1.2 'Exo 2',sans-serif!important;margin:24px 0 10px!important;letter-spacing:-.02em}
+body .usd-live .usd-wiki-reader :is(.garage-article-body,.editorial-body)>:first-child {margin-top:0!important}
+body .usd-live .usd-wiki-reader .usd-wiki-sources {margin:24px 0 0!important;padding:18px 0 0!important;border:0!important;border-top:1px solid #344250!important;border-radius:0!important;background:none!important;box-shadow:none!important}
+body .usd-live .usd-wiki-reader .usd-wiki-sources::before,body .usd-live .usd-wiki-reader .usd-wiki-sources::after {display:none!important}
+body .usd-live .usd-wiki-reader .usd-wiki-sources h2 {margin:0 0 8px!important}
+.usd-wiki-composer .editorial-unified {--wiki-writing-column:740px;--wiki-writing-inset:clamp(16px,3vw,28px)}
+#root .usd-live .usd-wiki-composer .editorial-unified textarea.editorial-unified-title {
+ padding:clamp(18px,3vw,28px) max(var(--wiki-writing-inset),calc((100% - var(--wiki-writing-column))/2 + var(--wiki-writing-inset))) 12px!important;
+}
+.usd-wiki-composer .usd-unified-column {max-width:var(--wiki-writing-column);padding:18px var(--wiki-writing-inset) 28px}
+.usd-wiki-composer .usd-document-surface :is(h2,h3):first-child {margin-top:0}
+.usd-wiki-composer .usd-document-surface:focus-visible {outline:1px solid #ff5969;outline-offset:3px}
+.usd-wiki-editor-toolbar {align-items:stretch}
+.usd-wiki-author>.u-actions:first-child {margin-bottom:0;gap:8px}
+.usd-wiki-moderation .usd-wiki-reason textarea {background:#fff;color:#1b2737;border-color:#cdd5e0}
+.usd-wiki-moderation :is(.usd-wiki-muted,.usd-wiki-review .usd-wiki-muted) {color:#46556a}
+@media(max-width:600px){
+ body .usd-live .public-page-community:has(.usd-wiki-hub) {padding-top:12px!important}
+ body .usd-live .public-page-community:has(.usd-wiki-hub[data-wiki-focus=true])>.public-page-heading {margin-bottom:2px;padding:2px 0 4px}
+ .usd-wiki-hub[data-wiki-focus=true] {gap:8px}
+ .usd-wiki-search-deck {padding:12px;gap:10px}
+ .usd-wiki-catalog .usd-wiki-list .usd-wiki-card {padding-block:14px;gap:6px}
+ body .usd-live .usd-wiki-reader>h1 {margin:6px 0 10px!important}
+ body .usd-live .usd-wiki-reader>.usd-wiki-byline {margin-bottom:14px}
+ body .usd-live .usd-wiki-reader>.p-lead {margin-bottom:20px!important}
+ body .usd-live .usd-wiki-reader :is(.garage-article-body,.editorial-body) :is(h2,h3) {margin:18px 0 8px!important}
+ .usd-wiki-editor-toolbar .u-primary {min-height:46px}
+}
+
+/* Author workspace: actual revision state, submission readiness and recovery.
+   Keep the document itself visually dominant; controls share the existing USD scale. */
+.usd-wiki-author-head{display:flex;align-items:center;gap:8px 13px;flex-wrap:wrap;min-width:0}
+.usd-wiki-author-head .u-text-link{display:inline-flex;align-items:center;gap:4px;margin-left:auto;min-height:44px}
+.usd-wiki-author-head time{font-size:12px;color:var(--wiki-muted);margin-left:auto}
+.usd-wiki-author .usd-wiki-state{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--wiki-line);padding:4px 8px;border-radius:6px;font-size:12px;color:var(--wiki-copy);line-height:1.35;white-space:normal}
+.usd-wiki-author .usd-wiki-state:before{content:'';width:6px;height:6px;border-radius:50%;background:#aab8ca;flex:none}
+.usd-wiki-author .usd-wiki-state[data-state=SUBMITTED]:before,.usd-wiki-author .usd-wiki-state[data-state=RETURNED]:before{background:#ffbf69}
+.usd-wiki-author .usd-wiki-state[data-state=PUBLISHED]:before{background:#85d2a3}
+.usd-wiki-author .usd-wiki-state[data-state=REJECTED]:before{background:#ff8790}
+.usd-wiki-save-state{font-size:13px;color:var(--wiki-muted);line-height:1.4;margin-top:-8px;min-width:0;overflow-wrap:anywhere}
+.usd-wiki-readiness{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;border-block:1px solid var(--wiki-line);padding:10px 0;font-size:13px;min-width:0}
+.usd-wiki-readiness strong{font-weight:650;color:var(--wiki-copy)}
+.usd-wiki-readiness ul{display:flex;gap:7px 16px;flex-wrap:wrap;padding:0;margin:0;list-style:none;min-width:0}
+.usd-wiki-readiness li{display:inline-flex;align-items:center;gap:5px;color:var(--wiki-muted);line-height:1.4}
+.usd-wiki-readiness li svg{flex:none;color:#8998a9}
+.usd-wiki-readiness li[data-complete=true] svg{color:#8ad6aa}
+.usd-wiki-readiness li[data-complete=true]{color:var(--wiki-copy)}
+.usd-wiki-sr{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.usd-wiki-editorial-feedback{display:grid;gap:10px;padding:16px;border:1px solid #495563;border-radius:10px;background:var(--wiki-surface);outline-offset:3px;overflow-wrap:anywhere}
+.usd-wiki-editorial-feedback strong{display:flex;align-items:center;gap:7px;color:var(--wiki-copy)}
+.usd-wiki-editorial-feedback strong svg{color:#ffbf69;flex:none}
+.usd-wiki-editorial-feedback p{margin:0;line-height:1.5;color:var(--wiki-muted)}
+.usd-wiki-cabinet-intro h2{margin:0 0 8px;font:730 clamp(1.65rem,3vw,2.25rem)/1.12 'Roboto Condensed','Exo 2',sans-serif}
+.usd-wiki-cabinet-intro p{margin:0;max-width:65ch;line-height:1.5}
+.usd-wiki-author-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;padding:0;margin:4px 0;list-style:none;border-block:1px solid var(--wiki-line)}
+.usd-wiki-author-steps li{display:grid;align-content:start;gap:7px;padding:16px 0;min-width:0}
+.usd-wiki-author-steps svg{color:#ff8790}
+.usd-wiki-author-steps strong{font-size:14px;color:var(--wiki-copy)}
+.usd-wiki-author-steps span{font-size:13px;line-height:1.45;color:var(--wiki-muted)}
+.usd-wiki-author-list{border:0;border-radius:0}
+.usd-wiki-author-list .usd-wiki-card{padding:14px 0;background:transparent!important;border:0;border-bottom:1px solid var(--wiki-line);gap:8px}
+.usd-wiki-author-list .usd-wiki-card:last-child{border-bottom:1px solid var(--wiki-line)}
+.usd-wiki-author-list .usd-wiki-card h3{margin:0;font:700 1.25rem/1.2 'Roboto Condensed','Exo 2',sans-serif}
+.usd-wiki-author-list .usd-wiki-card h3 a{min-height:44px}
+@media(max-width:600px){.usd-wiki-readiness{gap:7px;padding:9px 0}.usd-wiki-readiness strong{flex-basis:100%}.usd-wiki-readiness ul{gap:6px 12px}.usd-wiki-author-head .u-text-link{margin-left:0}.usd-wiki-author-steps{grid-template-columns:minmax(0,1fr);gap:0}.usd-wiki-author-steps li{grid-template-columns:24px minmax(0,1fr);gap:4px 8px;padding:12px 0;border-bottom:1px solid var(--wiki-line)}.usd-wiki-author-steps li:last-child{border-bottom:0}.usd-wiki-author-steps li svg{grid-row:1/3}.usd-wiki-author-steps li span{grid-column:2}.usd-wiki-editorial-feedback{padding:12px}.usd-wiki-save-state{margin-top:-4px}}
+.usd-wiki-related{display:grid;gap:12px;margin:26px 0 0;padding-top:20px;border-top:1px solid #303a47}
+.usd-wiki-related>div{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap}
+.usd-wiki-related>div h2{margin:0;font:700 1.25rem/1.2 'Exo 2',sans-serif}
+.usd-wiki-related a{display:flex;align-items:center;gap:8px;min-height:44px;text-decoration:none}
+.usd-wiki-related ul{display:grid;list-style:none;padding:0;margin:0}
+.usd-wiki-related li{border-bottom:1px solid #303a47}
+.usd-wiki-related li a{justify-content:space-between;padding:10px 0;line-height:1.45}
+.usd-wiki-related li a svg{flex:none;color:#aab6c6}
+/* The author header inherits the public reader's back-link margin. In a row
+   this creates a false baseline and pushes the actual document down. */
+body .usd-live .usd-wiki-author-head>.u-back{display:inline-flex;align-items:center;min-height:44px;margin:0!important;padding:0!important;line-height:1.35}
+@media(max-width:600px){
+ .usd-wiki-hub[data-wiki-focus=true] .usd-wiki-author{gap:10px}
+ .usd-live .usd-wiki-editor-toolbar button{min-height:46px;padding:8px 10px!important;font-size:13px!important;line-height:1.3}
+ .usd-wiki-readiness ul{gap:6px 10px;font-size:12px}
+ .usd-wiki-readiness:has(li[data-complete=true]:nth-child(1)):has(li[data-complete=true]:nth-child(2)):has(li[data-complete=true]:nth-child(3))>strong{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+}

@@ -1,0 +1,42 @@
+.usd-wiki-moderation .wiki-review-header {display:grid;gap:6px;min-width:0}
+.usd-wiki-moderation :is(.wiki-review-header,.wiki-review-detail-head>div,.wiki-review-sources,.wiki-review-decision,.wiki-review-confirm,.wiki-review-error,.usd-wiki-list .usd-wiki-card)>:is(h2,h3,p) {margin:0}
+.usd-wiki-moderation .wiki-review-meta {display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:#526174;line-height:1.45}
+.usd-wiki-moderation .wiki-review-previous {display:grid;gap:4px;padding:10px 12px;border:1px solid #d5dce5;border-radius:8px;background:#f4f6f9;line-height:1.45}
+.usd-wiki-moderation .wiki-review-previous a {font-weight:650;color:#213b5d;text-decoration:underline;text-underline-offset:2px}
+.usd-wiki-moderation .wiki-review-previous small {color:#526174}
+.usd-wiki-moderation .wiki-review-detail-head {display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding-bottom:14px;border-bottom:1px solid #d5dce5}
+.usd-wiki-moderation .wiki-review-detail-head>div {display:grid;min-width:0;gap:6px}
+.usd-wiki-moderation .wiki-review-detail-head>button {flex:none;margin:0}
+.usd-wiki-moderation :is(.wiki-review-sources,.wiki-review-decision) {display:grid;gap:12px;min-width:0;padding:16px;border:1px solid #d5dce5;border-radius:10px;background:#f7f8fa}
+.usd-wiki-moderation .wiki-review-sources ol {margin:0;padding-inline-start:24px;overflow-wrap:anywhere;line-height:1.6}
+.usd-wiki-moderation .wiki-review-sources label {display:flex;gap:10px;align-items:center;min-height:44px;background:white;padding:10px 12px;border:1px solid #d5dce5;border-radius:8px}
+.usd-wiki-moderation .wiki-review-sources label input {flex:none}
+.usd-wiki-moderation .usd-wiki-reason small {color:#526174;font-size:12px;line-height:1.5;font-weight:400}
+.usd-wiki-moderation .wiki-review-confirm {display:grid;gap:12px;padding:12px;border:1px solid #d5dce5;border-radius:8px;background:#fff}
+.usd-wiki-moderation .wiki-review-pager {display:flex;align-items:center;gap:10px;color:#536174;font-size:13px}
+.usd-wiki-moderation .wiki-review-receipt,.usd-wiki-moderation .wiki-review-info,.usd-wiki-moderation .wiki-review-error {display:grid;gap:8px;padding:12px;border:1px solid #d5dce5;border-radius:8px;background:#f4f6f9;color:#344053;font-size:14px;line-height:1.45}
+.usd-wiki-moderation .wiki-review-receipt {background:#edf6f1;border-color:#bad7c5;color:#244b36}
+.usd-wiki-moderation .wiki-review-error {background:#fff1f2;border-color:#efc6cc;color:#922d40}
+.usd-wiki-moderation :is(.wiki-review-error,.wiki-review-pager) button {justify-self:start;margin:0}
+.usd-wiki-moderation .wiki-review-decision .page-actions {margin:0;gap:8px;align-items:stretch}
+.usd-wiki-moderation button {min-height:44px}
+@media(max-width:600px){
+ .usd-wiki-moderation .wiki-review-detail-head {display:grid;gap:10px}
+ .usd-wiki-moderation .wiki-review-detail-head>button {justify-self:start}
+ .usd-wiki-moderation :is(.wiki-review-sources,.wiki-review-decision) {padding:12px;gap:10px}
+ .usd-wiki-moderation .wiki-review-decision .page-actions {display:grid;grid-template-columns:1fr}
+}
+.usd-wiki-moderation .wiki-review-versions {display:flex;flex-wrap:wrap;gap:8px;align-items:stretch}
+.usd-wiki-moderation .wiki-review-versions button {max-width:100%;margin:0;white-space:normal}
+.usd-wiki-moderation .wiki-review-approved {display:grid;gap:16px;min-width:0;padding:16px;border:1px solid #d5dce5;border-radius:10px;background:#fff}
+.usd-wiki-moderation .wiki-review-approved-head {display:grid;gap:6px;padding-bottom:12px;border-bottom:1px solid #d5dce5}
+.usd-wiki-moderation .wiki-review-approved-head :is(h3,p) {margin:0}
+.usd-wiki-moderation .wiki-review-source-check {display:flex;gap:10px;align-items:center;min-height:44px;background:white;padding:10px 12px;border:1px solid #d5dce5;border-radius:8px}
+.usd-wiki-moderation .wiki-review-source-check input {flex:none}
+.usd-wiki-moderation .wiki-review-previous button {justify-self:start;margin:0;white-space:normal;text-align:left}
+@media(max-width:600px){.usd-wiki-moderation .wiki-review-approved {padding:12px;gap:12px}.usd-wiki-moderation .wiki-review-versions {display:grid;grid-template-columns:1fr}}
+/* Document review uses reading rhythm, not generic admin-panel spacing. */
+.usd-wiki-moderation .usd-wiki-review .garage-article-body{gap:12px;max-width:80ch;font-size:15px;line-height:1.55}
+.usd-wiki-moderation .usd-wiki-review .garage-article-body>:is(p,h2,h3,h4,blockquote,ul,ol){margin:0!important;line-height:1.55}
+.usd-wiki-moderation .usd-wiki-review .garage-article-body>:is(h2,h3,h4){margin-top:8px!important;line-height:1.2}
+.usd-wiki-moderation .usd-wiki-review .garage-article-body>:first-child{margin-top:0!important}

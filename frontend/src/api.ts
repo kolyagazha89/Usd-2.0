@@ -228,6 +228,20 @@ export function uploadStudioLogo(studioId:string,file:File){
 export function getPrivateStudioWorkPhoto(studioId:string,photoId:string){
   return getPrivateMediaAtPath(studioPhotoPath(studioId)+'/'+encodeURIComponent(photoId));
 }
+// Wiki manuscripts and images have their own authority; never reuse public
+// editorial SITE_ASSET upload or garage photo access for private drafts.
+export function apiReadWiki<T>(path:string){return request<T>(path,{cache:'no-store'});}
+export function uploadWikiContributionPhoto(id:string,file:File){
+ const form=new FormData();form.append('file',file);
+ return request<{id:string}>('/wiki/me/'+encodeURIComponent(id)+'/photos',{method:'POST',body:form});
+}
+export function getPrivateWikiContributionPhoto(scope:'me'|'admin'|'admin-published',id:string,photoId:string){
+ return getPrivateMediaAtPath('/wiki/'+(scope==='admin-published'?'admin':scope)+'/'+encodeURIComponent(id)+(scope==='admin-published'?'/published':'')+'/photos/'+encodeURIComponent(photoId));
+}
+export function getPublicWikiContributionPhoto(id:string,photoId:string){
+ return API_BASE+'/wiki/public/'+encodeURIComponent(id)+'/photos/'+encodeURIComponent(photoId);
+}
+
 export function getCommercialMarketDocumentUrl(order:string,kind:'waybill'|'barcode'){
   if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(order)||!['waybill','barcode'].includes(kind))return Promise.reject(new Error('Некорректный документ СДЭК.'));
   return getPrivateMediaAtPath('/market/admin/commercial/orders/'+encodeURIComponent(order)+'/delivery/documents/'+kind,'application/pdf');

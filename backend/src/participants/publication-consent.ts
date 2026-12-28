@@ -7,6 +7,10 @@ export const PUBLICATION_CONSENT_KEYS = [
 export type PublicationConsentKey = (typeof PUBLICATION_CONSENT_KEYS)[number];
 export type PublicationConsentChoices = Record<PublicationConsentKey, boolean>;
 
+// PostgreSQL parameterized regex for the exact ECMAScript trim whitespace set.
+// Public feeds must filter blank names/restrictions before pagination/counts.
+export const PUBLICATION_BLANK_PATTERN = '^[\\u0009-\\u000d \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]*$'.replace(/\\u([0-9a-f]{4})/g,(_match,value)=>String.fromCharCode(parseInt(value,16)));
+
 export const emptyPublicationConsent = (): PublicationConsentChoices => ({
   identity: false, city: false, team: false, results: false,
   car: false, profilePhoto: false, carPhoto: false,

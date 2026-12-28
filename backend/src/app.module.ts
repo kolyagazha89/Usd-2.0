@@ -1,3 +1,4 @@
+import {WikiForumModule} from './wiki-forum/wiki-forum.module';
 import { MarketModule } from './market/market.module';
 import {MarketPaidCancellationModule} from './market/market-paid-cancellation.controller';
 import { AudioToolsModule } from './audio-tools/audio-tools.module';
@@ -46,6 +47,7 @@ import { ExternalAchievementsModule } from './external-achievements/external-ach
 @Module({
   imports: [
     PrismaModule,
+    WikiForumModule,
     SystemHealthModule,
     SeoModule,
     AdminNotificationsModule,

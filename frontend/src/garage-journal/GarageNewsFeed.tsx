@@ -40,7 +40,7 @@ export default function GarageNewsFeed({showGarage,following,accountId,official,
   <nav className="garage-journal-actions garage-news-tabs" aria-label="Ленты USD">
    <Link aria-current={!showGarage&&!showWiki?'page':undefined} to="/news">Новости USD</Link>
    {garageVisible&&<Link aria-current={showGarage?'page':undefined} to="/news?feed=garage">Бортжурналы</Link>}
-   {wikiEnabled&&<Link aria-current={showWiki?'page':undefined} to="/news?feed=wiki">USD Wiki</Link>}
+   {wikiEnabled&&<Link aria-current={showWiki?'page':undefined} to="/news?feed=wiki">База знаний</Link>}
   </nav>
   {!showGarage?official:<section className="p-section garage-news" aria-label="Лента бортжурналов">
    <div className="garage-journal-heading garage-reader-heading">

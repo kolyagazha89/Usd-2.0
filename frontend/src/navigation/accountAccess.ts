@@ -50,6 +50,9 @@ export function accountLanding(user:User,requested:string|null,enteredAdmin=fals
  const safe=requested?.startsWith('/')&&!requested.startsWith('//')&&!requested.includes('\\')?requested:null;
  // Only explicitly supported public destinations, never arbitrary redirect paths.
  if(safe===studioCabinetPath)return safe;
+ // Wiki login return is limited to generated local author/forum URLs.
+ if(safe&&safe===safe.trim()&&(/^\/news\?feed=wiki&view=write(?:&(?:new=1|article=[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}))?$/.test(safe)||
+  /^\/news\?feed=wiki&view=forum(?:&(?:thread=[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}|new=1(?:&category=[a-z0-9][a-z0-9-]{0,63})?))?$/.test(safe)))return safe;
  const work=safe?studioWorkRoute(safe):null;
  if(work&&!work.legacyQuery&&publicStudioWorkId.test(work.workId)&&safe===studioWorkPath(work.studioId,work.workId))return safe;
  if(safe&&(/^\/cars\/[A-Za-z0-9_-]{1,128}(?:\?journal=[A-Za-z0-9_-]{1,128})?$/.test(safe)||

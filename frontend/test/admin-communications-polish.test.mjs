@@ -68,8 +68,8 @@ test('news has reversible list filters without altering publication state or dra
  const panel=await source('NewsPage.tsx');
  assert.match(panel,/wikiEditorialRows\(items,scope,''\)/);
  assert.match(panel,/filterNewsItems\(wikiEditorialRows\(scoped,'all',query\),'',publicationFilter\)/);
- assert.match(panel,/aria-label="Поиск новостей"/);
- assert.match(panel,/aria-label="Статус публикации новости"/);
+ assert.match(panel,/aria-label=\{scope==='wiki'\?'Поиск статей':'Поиск новостей'\}/);
+ assert.match(panel,/aria-label=\{scope==='wiki'\?'Статус публикации статьи':'Статус публикации новости'\}/);
  assert.match(panel,/Сбросить фильтры новостей/);
  assert.match(panel,/newNewsDraft\(\)/);
  assert.match(panel,/switchNewsPublication/);

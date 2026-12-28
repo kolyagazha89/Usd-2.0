@@ -43,6 +43,7 @@ const nav = [
  {workspace:'people',label:'Комплектующие и запросы',path:'/admin/components',icon:Package,roles:['ADMIN']},
  {workspace:'people',label:'Виброизоляция',path:'/admin/vibration',icon:Layers,roles:['ADMIN']},
  {workspace:'content',label:'Новости',path:'/admin/news',icon:Bell,roles:['ADMIN']},
+ {workspace:'content',label:'Форум',path:'/admin/wiki-forum',icon:FileText,roles:['ADMIN']},
  {workspace:'content',label:'Бортжурнал',path:'/admin/garage-journal',icon:FileText,roles:['ADMIN']},
  {workspace:'content',label:'Студии автозвука',path:'/admin/partners?section=usd-pro',icon:Users,roles:['ADMIN']},
  {workspace:'content',label:'Партнёры',path:'/admin/partners',icon:Users,roles:['ADMIN']},
@@ -248,6 +249,7 @@ export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageC
  },[venueMode,user.role]);
  const visibleNav=nav.filter(item=>{
   if(!venueAdminMenuAllowed(item.path,venueMode))return false;
+  if(item.path==='/admin/wiki-forum'&&user.role!=='ADMIN')return false;
   if(item.path==='/admin/market'&&(user.role!=='ADMIN'||(!marketPilot&&routePath!=='/admin/market')))return false;
   if(user.role==='ADMIN')return true;
   if(user.customRoleId){
