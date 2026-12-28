@@ -13,6 +13,16 @@ APP = 'https://app.usd-russia.ru'
 PRIMARY = 'https://usd-russia.ru'
 API = 'https://api.usd-russia.ru'
 MAX_BYTES = 10 * 1024 * 1024  # same hard limit as accepted image uploads
+SCRIPT_TYPES = ('text/javascript', 'application/javascript')
+STYLE_TYPES = ('text/css',)
+RUNTIME_ASSETS = {
+    '/usd-legacy-redirect.js': SCRIPT_TYPES,
+    '/usd-venue-config.js': SCRIPT_TYPES,
+    '/usd/maintenance.js': SCRIPT_TYPES,
+    '/usd/maintenance.css': STYLE_TYPES,
+}
+BUILT_ASSET = re.compile(r'/assets/[A-Za-z0-9_-]+-[A-Za-z0-9_-]{8}\.(js|css)')
+
 
 
 def allowed_origin(url: str) -> str:
@@ -27,6 +37,10 @@ class PrereleaseRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         source = allowed_origin(req.full_url)
         target = allowed_origin(newurl)
+        # Asset evidence must refer to the exact URL declared by the page.
+        source_path = urllib.parse.urlsplit(req.full_url).path
+        if source_path in RUNTIME_ASSETS or BUILT_ASSET.fullmatch(source_path):
+            raise ValueError('Public frontend asset redirect refused')
         # The only cross-origin hop is the owner's eventual app -> apex 301.
         # Never allow API redirects or arbitrary external redirects.
         if target != source and not (source == APP and target == PRIMARY and code in (301, 308)):
@@ -71,9 +85,13 @@ class Entrypoints(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         values = dict(attrs)
+        if tag in ('script', 'link') and len(values) != len(attrs):
+            raise ValueError('Public frontend contains ambiguous built asset attributes')
+        if tag == 'base' and 'href' in values:
+            raise ValueError('Public frontend contains an unexpected base URL')
         self.root = self.root or values.get('id') == 'root'
-        if tag == 'script' and values.get('type') == 'module' and values.get('src'):
-            self.scripts.append(values['src'])
+        if tag == 'script' and values.get('src'):
+            self.scripts.append((values['src'], values.get('type') == 'module'))
         if tag == 'link' and 'stylesheet' in values.get('rel', '').split() and values.get('href'):
             self.styles.append(values['href'])
 
@@ -88,11 +106,24 @@ def verify_frontend() -> None:
         page.feed(body.decode('utf-8'))
         if not page.root or not page.scripts or not page.styles:
             raise ValueError('Public frontend does not contain built application entrypoints: ' + route)
-        for path, types in [(p, ('text/javascript', 'application/javascript')) for p in page.scripts] + [(p, ('text/css',)) for p in page.styles]:
-            url = urllib.parse.urljoin(PRIMARY + '/', path)
-            if allowed_origin(url) != PRIMARY or not urllib.parse.urlsplit(url).path.startswith('/assets/'):
+        built_types = set()
+        for reference, types, app_entry in (
+            [(p, SCRIPT_TYPES, is_module) for p, is_module in page.scripts]
+            + [(p, STYLE_TYPES, True) for p in page.styles]
+        ):
+            # Do not normalize references: traversal, percent escapes, query,
+            # fragments, protocol-relative and other origins must not qualify.
+            path = reference[len(PRIMARY):] if reference.startswith(PRIMARY + '/') else reference
+            if RUNTIME_ASSETS.get(path) == types:
+                pass
+            elif (app_entry and BUILT_ASSET.fullmatch(path)
+                  and path.endswith('.js' if types == SCRIPT_TYPES else '.css')):
+                built_types.add(types)
+            else:
                 raise ValueError('Public frontend contains an unexpected built asset')
-            assets[url] = types
+            assets[PRIMARY + path] = types
+        if built_types != {SCRIPT_TYPES, STYLE_TYPES}:
+            raise ValueError('Public frontend does not contain built application entrypoints: ' + route)
     for url, types in assets.items():
         status, content_type, body = fetch(url, ', '.join(types))
         if status != 200 or content_type not in types or not body.strip():
