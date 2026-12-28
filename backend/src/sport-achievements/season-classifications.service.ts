@@ -114,7 +114,7 @@ export class SeasonClassificationsService {
         WHERE e."participantId"=profile.id AND car."isPublic" AND car."isActive" AND NULLIF(car."photoUrl",'') IS NOT NULL
           AND (page."sourceStageId" IS NULL OR (g.id=page."sourceStageId" AND m.place=page.place))
           AND (ec."classId"=page."classId" OR (page.nomination='KING_OF_BASSRACE'
-            AND meta."publishedBassRaceClasses" ? ec."classId" AND m.place=1))
+            AND (CASE WHEN jsonb_typeof(meta."publishedBassRaceClasses")='array' THEN meta."publishedBassRaceClasses" ELSE meta."publishedBassRaceClasses"->'classIds' END) ? ec."classId" AND m.place=1))
           AND ${verifiedSportResult()}
         ORDER BY g.date DESC,car.id LIMIT 1
       ) END AS "seasonCar"`:Prisma.empty;

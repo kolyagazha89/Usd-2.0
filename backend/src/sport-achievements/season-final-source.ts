@@ -41,10 +41,21 @@ export function seasonFinalSource(year:number|null,classId:string|null,direction
    -- Check conflicting places before filtering out unconfirmed rows.
    HAVING COUNT(*) FILTER(WHERE place=1 AND eligible)=1
     AND COUNT(*)=COUNT(DISTINCT place) AND COUNT(*)=COUNT(DISTINCT "participantId")
+  ), king_programmes AS (
+   SELECT id AS "sourceStageId",
+    CASE WHEN jsonb_typeof("publishedBassRaceClasses")='array' THEN "publishedBassRaceClasses"
+         WHEN "publishedBassRaceClasses"->'version'='2'::jsonb
+          AND jsonb_typeof("publishedBassRaceClasses"->'classIds')='array'
+          AND jsonb_typeof("publishedBassRaceClasses"->'otherClasses')='object'
+         THEN "publishedBassRaceClasses"->'classIds'
+         ELSE '[]'::jsonb END AS classes,
+    CASE WHEN "publishedBassRaceClasses"->'version'='2'::jsonb
+         THEN "publishedBassRaceClasses"->'otherClasses' END AS others
+   FROM season_finals
   ), king_classes AS (
-   SELECT g.id AS "sourceStageId",program."classId"
-   FROM season_finals g
-   CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(g."publishedBassRaceClasses")='array' THEN g."publishedBassRaceClasses" ELSE '[]'::jsonb END) program("classId")
+   SELECT g."sourceStageId",program."classId"
+   FROM king_programmes g
+   CROSS JOIN LATERAL jsonb_array_elements_text(g.classes) program("classId")
   ), checked_king_classes AS (
    SELECT k."sourceStageId",k."classId",MIN(f."participantId") FILTER(WHERE f.place=1) AS "winnerId"
    FROM king_classes k LEFT JOIN official_placements f
@@ -56,13 +67,27 @@ export function seasonFinalSource(year:number|null,classId:string|null,direction
   ), kings AS (
    SELECT k."sourceStageId",MIN(c."winnerId") AS "participantId"
    FROM king_classes k LEFT JOIN checked_king_classes c USING("sourceStageId","classId")
+   JOIN king_programmes programme ON programme."sourceStageId"=k."sourceStageId"
    WHERE NOT EXISTS (
      SELECT 1 FROM official_placements f
      JOIN "Class" extra ON extra.id=f."classId"
      JOIN "Direction" d ON d.id=extra."directionId"
      WHERE f."sourceStageId"=k."sourceStageId"
-      AND regexp_replace(lower(d.name),'[[:space:]_-]','','g')='bassrace'
+      AND (
+       (programme.others IS NULL AND regexp_replace(lower(d.name),'[[:space:]_-]','','g')='bassrace')
+       OR (programme.others IS NOT NULL AND programme.others->extra.id
+           IS DISTINCT FROM jsonb_build_array(extra."directionId",d.name,extra.code,extra.name))
+      )
       AND NOT EXISTS (SELECT 1 FROM king_classes enrolled WHERE enrolled."sourceStageId"=k."sourceStageId" AND enrolled."classId"=f."classId")
+   )
+   AND NOT EXISTS (
+     SELECT 1 FROM "StageClass" assigned
+     JOIN "Class" extra ON extra.id=assigned."classId"
+     JOIN "Direction" d ON d.id=extra."directionId"
+     WHERE assigned."stageId"=k."sourceStageId" AND assigned."isActive"
+      AND programme.others IS NOT NULL
+      AND programme.others->extra.id IS DISTINCT FROM jsonb_build_array(extra."directionId",d.name,extra.code,extra.name)
+      AND NOT EXISTS (SELECT 1 FROM king_classes enrolled WHERE enrolled."sourceStageId"=k."sourceStageId" AND enrolled."classId"=extra.id)
    )
    GROUP BY k."sourceStageId"
    HAVING COUNT(*)=COUNT(DISTINCT k."classId") AND COUNT(*)=COUNT(c."winnerId")
