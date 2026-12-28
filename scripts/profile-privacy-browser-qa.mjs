@@ -174,10 +174,16 @@ try{
    await page.goto(base+'/');
    const notice=page.locator(privacy);
    await notice.getByText('Ваш профиль скрыт',{exact:true}).waitFor();
+   const settingsLink=notice.getByRole('link',{name:'Открыть настройки'});
+   // Screenshot capture on shared CI may exceed the intentional 5s lifetime.
+   // Exercise the real keyboard focus pause before taking geometry and evidence;
+   // the independent un-focused expiry cases below still assert the 5s duration.
+   await settingsLink.focus();
+   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.usd-profile-privacy-track>span')).animationPlayState==='paused');
    await checkGeometry(page);
    assert.equal(await notice.locator('.usd-profile-privacy-track>span').evaluate(e=>getComputedStyle(e).animationDuration),'5s');
    await page.screenshot({path:path.join(output,`${engine}-${width}-public-notice.png`)});
-   await notice.getByRole('link',{name:'Открыть настройки'}).click();
+   await settingsLink.click();
    await page.waitForURL('**'+settings);
    await page.getByRole('button',{name:saveLabel,exact:true}).waitFor();
    await checkConsentSpacing(page,width);
