@@ -46,8 +46,8 @@ test('account and entry flow expose actionable next-stage guard, while backend r
  assert.match(app,/overdueEquipment\(registrations,stage\.id\)/,'the first stage-action checks outstanding equipment');
  assert.match(app,/overdueEquipment\(registrations,s\.id\)/,'stage-list actions explain disabled registration');
  assert.match(app,/PREVIOUS_CONFIGURATION_REQUIRED/,'a stale client still handles a backend conflict');
- assert.match(app,/tab==='overview'&&!loading&&overdueEquipment\(registrations\)/,'the missing configuration is visible on account home');
- assert.match(app,/tab==='registrations'.*?overdueEquipment\(registrations\)/,'the member can find the pending requirement in registrations');
+ assert.match(app,/tab==='overview'&&!paneGate&&!loading&&overdueEquipment\(registrations\)/,'the missing configuration is visible on account home only with verified fresh resources');
+ assert.match(app,/tab==='registrations'&&!paneGate.*?overdueEquipment\(registrations\)/,'the member can find the pending requirement in verified registrations');
  assert.match(panel,/\/participant\/configurations\?carId=/);
  assert.match(panel,/apiPatch\('\/registrations\/'\+encodeURIComponent\(registration\.id\)\+'\/configuration'/);
  assert.match(panel,/isUndocumentedEquipment\(registration\.configurationSnapshot,registration\.classes\)/);

@@ -151,3 +151,24 @@ body .participant-portal.usd-member .member-personal-profile .participant-profil
  }
  body .participant-portal.usd-member .member-personal-profile .member-profile-summary .text-button {max-width:116px;font-size:12px}
 }
+/* Security and devices are separate profile sections, not a second theme. */
+body .participant-portal.usd-member .member-profile-settings .participant-account-security {
+ --account-border:var(--ui-line);--account-muted:var(--usd-member-muted);
+ margin:0 0 var(--profile-space);gap:var(--profile-space);
+}
+body .participant-portal.usd-member .member-profile-settings .participant-account-security .account-security-heading {padding:0;gap:12px;align-items:center}
+body .participant-portal.usd-member .member-profile-settings .participant-account-security .account-security-mark {width:40px;height:40px;flex-basis:40px;border-radius:10px}
+body .participant-portal.usd-member .member-profile-settings .participant-account-security .account-security-heading h2 {margin:4px 0 6px;font-size:21px!important;line-height:1.25}
+body .participant-portal.usd-member .member-profile-settings .participant-account-security :is(.account-security-grid,.account-security-sessions) {gap:var(--profile-space)}
+body .participant-portal.usd-member .member-profile-settings .participant-account-security .account-security-card {
+ background:var(--ui-panel);border:1px solid var(--ui-line);border-radius:12px;
+ padding:var(--profile-inset);box-shadow:none;
+}
+body .participant-portal.usd-member .member-profile-settings .participant-account-security .account-security-card-title {margin:0 0 12px}
+body .participant-portal.usd-member .member-profile-settings .participant-account-security .account-security-sessions-heading .account-security-card-title {margin:0}
+body .participant-portal.usd-member .member-profile-settings .participant-account-security .account-security-copy {margin-bottom:16px;line-height:1.5}
+body .participant-portal.usd-member .member-profile-settings .participant-account-security .account-security-sessions .account-security-copy {margin:0}
+body .participant-portal.usd-member .member-profile-settings .participant-account-security form {gap:12px}
+body .participant-portal.usd-member .member-profile-settings .participant-account-security .account-security-email {background:var(--usd-member-deep);border-color:var(--ui-line);margin-bottom:14px;padding:12px 14px;border-radius:10px}
+body .participant-portal.usd-member .member-profile-settings .participant-account-security .account-security-session-list>li:not(.account-security-session-result) {background:var(--usd-member-deep);border-radius:10px;padding:14px;gap:12px}
+body .participant-portal.usd-member .member-profile-settings .participant-account-security .account-security-empty {background:var(--usd-member-deep);border:1px solid var(--ui-line);border-radius:10px;padding:16px}

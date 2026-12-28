@@ -117,13 +117,16 @@ try{
    assert.equal(await page.getByRole('link',{name:/^Уведомления:/}).count(),0,'participant cannot see ADMIN inbox controls');
    await page.screenshot({path:path.join(output,'member-loaded-'+width+'-'+standalone+'.png')});
    if(width<=760){
-    // Refresh keeps the existing dashboard visible with a compact status.
+    // A held identity/resource refresh must not expose stale private sport
+    // data before the response verifies the current linked participant.
     // The same navigation node must remain mounted and keep its geometry.
     await dock.evaluate(e=>{window.__loadingDock=e});releaseProfile=null;
     await page.getByRole('button',{name:'Обновить данные',exact:true}).click();
-    await page.waitForFunction(()=>document.querySelector('.participant-loading'));
+    const refreshSkeleton=page.locator('.usd-skeleton[data-layout="dashboard"][role="status"]');
+    await refreshSkeleton.waitFor({state:'visible'});
+    assert.equal(await refreshSkeleton.locator('button,input,select,a').count(),0,'refresh placeholders must not be interactive');
     assert.equal(await dock.evaluate(e=>e===window.__loadingDock),true,'refresh must retain the navigation element');
-    assert.equal(await page.locator('.member-sport-overview').count(),1,'refresh must preserve the already loaded sports overview');
+    assert.equal(await page.locator('.member-sport-overview').count(),0,'refresh must not render stale private sports overview');
     assert.deepEqual(await dock.boundingBox(),loading,'refresh must not lift the dock');
     await verifyBootPaint();
     for(const viewport of [{width:390,height:568},{width:740,height:390},{width:390,height:844}]){
@@ -132,7 +135,8 @@ try{
      const last=await dock.locator('a').last().boundingBox();
      assert.ok(last.y+last.height<=viewport.height-(standalone?34:0)+1,'buttons must clear the home indicator');
     }
-    releaseProfile();await page.waitForFunction(()=>!document.querySelector('.participant-loading'));
+    assert.equal(typeof releaseProfile,'function','refresh response remains held during safe-area assertions');
+    releaseProfile();await refreshSkeleton.waitFor({state:'detached'});await page.locator('.member-sport-overview').waitFor({state:'visible'});
     await page.evaluate(()=>scrollTo(0,400));
     const scrolled=await dock.boundingBox();assert.ok(Math.abs(scrolled.y+scrolled.height-(844-dockInset))<1,'page scrolling must not move the dock hit areas');
    }
