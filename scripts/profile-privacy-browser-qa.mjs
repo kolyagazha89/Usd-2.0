@@ -31,11 +31,16 @@ const base='http://127.0.0.1:'+server.address().port;
 const browser=await engines[engine].launch(getBrowserLaunchOptions());
 const participant={id:'fixture-participant',user:{id:'fixture-user'},firstName:'Тест',lastName:'Участник',phone:'+79000000000',isPublic:true};
 const user={id:'fixture-user',email:'fixture@example.test',role:'PARTICIPANT',participantId:participant.id};
-const settings='/participant?tab=profile&section=personal';
+const settings='/participant?tab=profile&section=consents';
+const personal='/participant?tab=profile&section=personal';
+const identityLabel='Публичный профиль: ФИО и публичный USD ID';
+const saveLabel='Сохранить разрешения';
+const warningLabel='Скрыть профиль и публичную активность?';
+const consentChoices=identity=>({identity,city:false,team:false,results:false,car:false,profilePhoto:false,carPhoto:false,eventPhoto:false,promotionPhoto:false});
 const privacy='.usd-profile-privacy-notice';
-async function session({width,publicProfile=false,guest=false,mismatch=false,reducedMotion='no-preference',cookie=true,mobile=false,record=false}){
+async function session({width,publicProfile=false,storedIdentity=publicProfile,guest=false,mismatch=false,reducedMotion='no-preference',cookie=true,mobile=false,record=false}){
  const context=await browser.newContext({viewport:{width,height:900},reducedMotion,...(record?{recordVideo:{dir:output,size:{width,height:900}}}:{}),...(mobile?{hasTouch:true,userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'}:{})});
- const state={profile:{...participant,isPublic:publicProfile,id:mismatch?'other-profile':participant.id},patches:[],errors:[],profileReads:0};
+ const state={profile:{...participant,isPublic:publicProfile},consent:{participantId:mismatch?'other-profile':participant.id,publicProfileEnabled:publicProfile,choices:consentChoices(storedIdentity),currentVersion:'fixture-v1',confirmed:true,recordedAt:'2026-12-27T00:00:00.000Z',restrictions:'',publicationPendingReview:false},patches:[],consentPatches:[],consentWrites:0,beforeConsentPatch:null,errors:[],profileReads:0,consentReads:0};
  await context.addInitScript(({cookie})=>{
   if(cookie){localStorage.setItem('usd_cookie_notice_dismissed','2026-11-analytics-v2');localStorage.setItem('usd_traffic_analytics_consent_v1','no')}
   window.__publicationChanges=0;
@@ -50,6 +55,20 @@ async function session({width,publicProfile=false,guest=false,mismatch=false,red
    if(p==='/auth/refresh')data=guest?{}:{accessToken:'synthetic-access',refreshToken:'synthetic-refresh',user};
    else if(p==='/participants/me'&&method==='GET'){state.profileReads++;data={participant:state.profile}}
    else if(p==='/participants/me'&&method==='PATCH'){const body=request.postDataJSON();state.patches.push(body);Object.assign(state.profile,body);data={participant:state.profile}}
+   else if(p==='/participants/me/publication-consent'&&method==='GET'){state.consentReads++;data=state.consent}
+   else if(p==='/participants/me/publication-consent'&&method==='PATCH'){
+    const body=request.postDataJSON();state.consentPatches.push(body);
+    state.beforeConsentPatch?.();
+    if(body.expectedVersion!==state.consent.currentVersion||body.expectedPublicProfileEnabled!==state.consent.publicProfileEnabled||body.expectedRecordedAt!==state.consent.recordedAt){status=409;data={message:'Consent state changed'}}
+    else if(Object.hasOwn(body,'identityVisibility')&&body.identityVisibility!==body.choices.identity){status=400;data={message:'Invalid visibility intent'}}
+    else{
+     state.consentWrites++;
+     const enabled=body.choices.identity&&!body.restrictions.trim()&&(state.profile.isPublic||body.identityVisibility===true);
+     state.profile.isPublic=enabled;
+     state.consent={...state.consent,choices:body.choices,restrictions:body.restrictions.trim(),publicProfileEnabled:enabled,publicationPendingReview:!!body.restrictions.trim(),recordedAt:new Date(Date.parse(state.consent.recordedAt)+1000).toISOString()};
+     data=state.consent;
+    }
+   }
    else if(p==='/site-settings/public')data={settings:{branding:{siteName:'USD'},homepage:{blocks:[]},catalogs:{},legal:{}}};
    else if(p==='/auth/legal-consent'||p==='/auth/protocol-consent')data={legalReady:false};
    else if(['/participants/me/cars','/stages/public','/participants/teams','/registrations/me','/disqualifications/me','/records/current'].includes(p))data=[];
@@ -81,23 +100,23 @@ try{
    await first.page.waitForTimeout(600);
    await first.page.reload();await notice.getByText('Ваш профиль скрыт',{exact:true}).waitFor();
    await first.page.waitForTimeout(900);await notice.getByRole('link',{name:'Открыть настройки'}).click();
-   await first.page.waitForURL('**'+settings);await first.page.getByRole('button',{name:'Сохранить профиль',exact:true}).waitFor();
+   await first.page.waitForURL('**'+settings);await first.page.getByRole('button',{name:saveLabel,exact:true}).waitFor();
    await first.page.waitForTimeout(900);
   }finally{const video=first.page.video();await first.context.close();await video.saveAs(path.join(output,'privacy-entry-mobile.webm'));}
   const second=await session({width:390,publicProfile:true,record:true});
   try{
    await second.page.goto(base+settings);
-   const toggle=second.page.getByRole('checkbox',{name:'Показывать профиль в публичной части USD'});
-   const save=second.page.getByRole('button',{name:'Сохранить профиль',exact:true});
-   const warning=second.page.getByRole('group',{name:'Скрыть профиль?'});
-   await toggle.waitFor();await second.page.waitForFunction(()=>document.querySelector('.member-profile-summary')?.textContent?.includes('Публичный профиль'));
+   const toggle=second.page.getByRole('checkbox',{name:identityLabel});
+   const save=second.page.getByRole('button',{name:saveLabel,exact:true});
+   const warning=second.page.getByRole('group',{name:warningLabel});
+   await toggle.waitFor();await second.page.waitForFunction(()=>document.querySelector('[aria-labelledby=publication-consent-title] .member-profile-summary')?.textContent?.includes('Профиль открыт'));
    await toggle.scrollIntoViewIfNeeded();await second.page.waitForTimeout(600);
    await toggle.uncheck();await save.click();await warning.waitFor();await second.page.waitForTimeout(1800);
    await warning.getByRole('button',{name:'Отмена',exact:true}).click();
    await second.page.waitForTimeout(500);await toggle.uncheck();await save.click();
    await warning.getByRole('button',{name:'Скрыть профиль',exact:true}).click();
-   await second.page.getByText('Профиль сохранён.',{exact:true}).waitFor();await second.page.waitForTimeout(900);
-   assert.equal(second.state.patches.length,1);
+   await second.page.getByText('Разрешения отозваны. Публичный профиль скрыт.',{exact:true}).waitFor();await second.page.waitForTimeout(900);
+   assert.equal(second.state.consentPatches.length,1);
   }finally{const video=second.page.video();await second.context.close();await video.saveAs(path.join(output,'privacy-confirmation-mobile.webm'));}
   console.log('Recorded actual silent privacy entry and explicit warning flows');
  }else{
@@ -112,12 +131,12 @@ try{
    await page.screenshot({path:path.join(output,`${engine}-${width}-public-notice.png`)});
    await notice.getByRole('link',{name:'Открыть настройки'}).click();
    await page.waitForURL('**'+settings);
-   await page.getByRole('button',{name:'Сохранить профиль',exact:true}).waitFor();
+   await page.getByRole('button',{name:saveLabel,exact:true}).waitFor();
    await page.getByRole('link',{name:'Обзор',exact:true}).click();
    await page.waitForURL('**/participant?tab=overview');
    await page.waitForTimeout(300);
    assert.equal(await page.locator(privacy).count(),0,'notice must not repeat after SPA navigation');
-   assert.equal(state.patches.length,0);
+   assert.equal(state.patches.length,0);assert.equal(state.consentPatches.length,0);
    assert.deepEqual(state.errors,[]);
    console.log(engine,width,'private homepage→settings→overview, geometry, one notice PASS');
   }finally{await context.close()}
@@ -126,58 +145,131 @@ try{
   const {context,page,state}=await session({width,publicProfile:true});
   try{
    await page.goto(base+settings);
-   const toggle=page.getByRole('checkbox',{name:'Показывать профиль в публичной части USD'});
-   const save=page.getByRole('button',{name:'Сохранить профиль',exact:true});
-   await toggle.waitFor();await page.waitForFunction(()=>document.querySelector('.member-profile-summary')?.textContent?.includes('Публичный профиль'));
-   await page.getByRole('textbox',{name:'Имя',exact:true}).fill('Иван');
+   const toggle=page.getByRole('checkbox',{name:identityLabel}),save=page.getByRole('button',{name:saveLabel,exact:true});
+   const city=page.getByRole('checkbox',{name:'Город или населённый пункт'});
+   await toggle.waitFor();await page.getByText('Профиль открыт',{exact:true}).waitFor();
+   await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));await page.waitForTimeout(120);
+   await page.screenshot({path:path.join(output,`${engine}-${width}-consent-top.png`)});await city.check();
+   await page.screenshot({path:path.join(output,`${engine}-${width}-consent-control.png`)});
    await toggle.uncheck();await save.click();
-   const warning=page.getByRole('group',{name:'Скрыть профиль?'});
+   const warning=page.getByRole('group',{name:warningLabel});
    await warning.waitFor();
-   assert.match(await warning.innerText(),/студии, работы, комментарии и ответы/);
-   assert.match(await warning.innerText(),/скрыты, но не удалены/);
+   assert.match(await warning.innerText(),/студии, работы, комментарии, ответы, реакции/);
+   assert.match(await warning.innerText(),/не удаляются/);
    assert.match(await warning.innerText(),/Официальные протоколы соревнований и личная история/);
-   assert.equal(state.patches.length,0);
+   assert.equal(state.consentPatches.length,0);
    await page.screenshot({path:path.join(output,`${engine}-${width}-warning.png`)});
    await warning.getByRole('button',{name:'Отмена',exact:true}).click();
-   assert.equal(await toggle.isChecked(),true);
-   assert.equal(await page.getByRole('textbox',{name:'Имя',exact:true}).inputValue(),'Иван');
-   assert.equal(state.patches.length,0);
+   assert.equal(await toggle.isChecked(),true);assert.equal(await city.isChecked(),true);
+   assert.equal(state.consentPatches.length,0);
    await toggle.uncheck();await save.click();await warning.getByRole('button',{name:'Скрыть профиль',exact:true}).click();
-   await page.getByText('Профиль сохранён.',{exact:true}).waitFor();
-   assert.equal(state.patches.length,1);assert.equal(state.patches[0].isPublic,false);assert.equal(state.patches[0].firstName,'Иван');
+   await page.getByText('Разрешения сохранены. Публичный профиль скрыт.',{exact:true}).waitFor();
+   assert.equal(state.consentPatches.length,1);assert.equal(state.consentPatches[0].identityVisibility,false);assert.equal(state.consentPatches[0].expectedVersion,'fixture-v1');assert.equal(state.consentPatches[0].choices.identity,false);assert.equal(state.consentPatches[0].choices.city,true);
    assert.equal(await page.evaluate(()=>window.__publicationChanges),1);
-   await page.getByRole('link',{name:'Обзор',exact:true}).click();
-   await page.waitForURL('**/participant?tab=overview');
-   await page.waitForTimeout(250);assert.equal(await page.locator(privacy).count(),0,'no stale entry reminder immediately after acknowledged privacy change');
-   assert.deepEqual(state.errors,[]);
-   console.log(engine,width,'explicit confirmation/cancel/draft preservation/one PATCH PASS');
-  }finally{await context.close()}
- }
- // Editing unrelated fields in a stale tab must never change visibility.
- for(const publicProfile of [false,true]){
-  const {context,page,state}=await session({width:390,publicProfile});
-  try{
-   await page.goto(base+settings);
+   await page.getByText('Профиль скрыт',{exact:true}).waitFor();
+   await toggle.check();await save.click();
+   await page.getByText('Разрешения сохранены. Публичный профиль открыт.',{exact:true}).waitFor();
+   assert.equal(state.consentPatches.length,2);assert.equal(state.consentPatches[1].identityVisibility,true);
+   assert.equal(await page.evaluate(()=>window.__publicationChanges),2);
+   await page.getByRole('navigation',{name:'Настройки профиля USD'}).getByRole('link',{name:/Личные данные/}).click();
+   await page.waitForURL('**'+personal);
    const name=page.getByRole('textbox',{name:'Имя',exact:true});await name.waitFor();
-   await page.waitForFunction(expected=>document.querySelector('.member-profile-summary')?.textContent?.includes(expected),publicProfile?'Публичный профиль':'Закрытый профиль');
-   state.profile.isPublic=!publicProfile; // Another tab changed visibility after this tab loaded.
-   await name.fill('Иван');
-   await page.getByRole('button',{name:'Сохранить профиль',exact:true}).click();
+   assert.equal(await page.getByRole('checkbox',{name:'Показывать профиль в публичной части USD'}).count(),0);
+   await page.getByRole('link',{name:'Настройки видимости'}).waitFor();
+   await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));await page.waitForTimeout(120);
+   await page.screenshot({path:path.join(output,`${engine}-${width}-personal-top.png`)});
+   await name.fill('Иван');await page.getByRole('button',{name:'Сохранить профиль',exact:true}).click();
    await page.getByText('Профиль сохранён.',{exact:true}).waitFor();
    assert.equal(state.patches.length,1);assert.equal(Object.hasOwn(state.patches[0],'isPublic'),false);
-   assert.equal(state.profile.isPublic,!publicProfile);assert.equal(await page.evaluate(()=>window.__publicationChanges),0);
-   assert.equal(await page.getByRole('group',{name:'Скрыть профиль?'}).count(),0);
+   await page.screenshot({path:path.join(output,`${engine}-${width}-personal-no-duplicate.png`)});
+   assert.deepEqual(state.errors,[]);
+   console.log(engine,width,'canonical consent warning/cancel/intent/reopen; Personal never changes privacy PASS');
+  }finally{await context.close()}
+ }
+ // A legacy stored identity=true hidden by an administrator must never be
+ // reopened by changing another publication category in the new UI.
+ for(const publicProfile of [false,true]){
+  const {context,page,state}=await session({width:390,publicProfile,storedIdentity:true});
+  try{
+   await page.goto(base+settings);
+   const toggle=page.getByRole('checkbox',{name:identityLabel});
+   await page.getByText(publicProfile?'Профиль открыт':'Профиль скрыт',{exact:true}).waitFor();
+   assert.equal(await toggle.isChecked(),publicProfile);
+   await page.getByRole('checkbox',{name:'Город или населённый пункт'}).check();
+   await page.getByRole('button',{name:saveLabel,exact:true}).click();
+   await page.getByText(publicProfile?'Разрешения сохранены. Публичный профиль открыт.':'Разрешения сохранены. Публичный профиль скрыт.',{exact:true}).waitFor();
+   assert.equal(state.consentPatches.length,1);assert.equal(Object.hasOwn(state.consentPatches[0],'identityVisibility'),false);
+   assert.equal(state.consentPatches[0].choices.identity,true);assert.equal(state.consent.publicProfileEnabled,publicProfile);
    assert.deepEqual(state.errors,[]);
   }finally{await context.close()}
  }
- console.log(engine,'stale cross-tab ordinary saves preserve newer visibility PASS');
+ console.log(engine,'unrelated consent saves preserve hidden legacy identity and omit open intent PASS');
+ // Stale baseline after another tab changed visibility must never overwrite
+ // that decision, including after the warning is already on screen.
+ for(const afterWarning of [false,true]){
+  const {context,page,state}=await session({width:390,publicProfile:afterWarning,storedIdentity:true});
+  try{
+   await page.goto(base+settings);await page.getByText(afterWarning?'Профиль открыт':'Профиль скрыт',{exact:true}).waitFor();
+   const toggle=page.getByRole('checkbox',{name:identityLabel}),save=page.getByRole('button',{name:saveLabel,exact:true});
+   const warning=page.getByRole('group',{name:warningLabel});
+   if(afterWarning){await toggle.uncheck();await save.click();await warning.waitFor();}
+   state.consent.publicProfileEnabled=!afterWarning;state.profile.isPublic=!afterWarning;
+   state.consent.recordedAt='2026-12-27T00:01:00.000Z';
+   if(afterWarning)await warning.getByRole('button',{name:'Скрыть профиль',exact:true}).click();
+   else{await page.getByRole('checkbox',{name:'Город или населённый пункт'}).check();await save.click()}
+   await page.getByText('Настройки изменились. Проверьте обновлённые разрешения и повторите сохранение.',{exact:true}).waitFor();
+   assert.equal(state.consentPatches.length,0);assert.equal(await toggle.isChecked(),!afterWarning);
+   assert.deepEqual(state.errors,[]);
+  }finally{await context.close()}
+ }
+ console.log(engine,'stale cross-tab consent baseline and post-warning change refused PASS');
+ // Even a concurrent change after the fresh GET cannot slip through the
+ // server lock: a 409 re-reads current state, never retries the mutation.
+ {
+  const {context,page,state}=await session({width:390,publicProfile:false,storedIdentity:false});
+  try{
+   await page.goto(base+settings);await page.getByText('Профиль скрыт',{exact:true}).waitFor();
+   await page.getByRole('checkbox',{name:'Город или населённый пункт'}).check();
+   state.beforeConsentPatch=()=>{
+    state.beforeConsentPatch=null;
+    state.profile.isPublic=true;state.consent.publicProfileEnabled=true;
+    state.consent.choices.identity=true;state.consent.recordedAt='2026-12-27T00:02:00.000Z';
+   };
+   await page.getByRole('button',{name:saveLabel,exact:true}).click();
+   await page.getByText('Настройки изменились. Проверьте обновлённые разрешения и повторите сохранение.',{exact:true}).waitFor();
+   assert.equal(state.consentPatches.length,1);assert.equal(state.consentWrites,0);
+   assert.equal(state.consentPatches[0].expectedPublicProfileEnabled,false);
+   assert.equal(state.consentPatches[0].expectedRecordedAt,'2026-12-27T00:00:00.000Z');
+   assert.equal(await page.getByRole('checkbox',{name:identityLabel}).isChecked(),true);
+   assert.equal(await page.evaluate(()=>window.__publicationChanges),0);
+   assert.deepEqual(state.errors,[]);
+  }finally{await context.close()}
+ }
+ console.log(engine,'atomic consent conflict 409 refreshes without retry or hidden change PASS');
+ // Restrictions and explicit revoke also hide through the same warning.
+ for(const revoke of [false,true]){
+  const {context,page,state}=await session({width:390,publicProfile:true});
+  try{
+   await page.goto(base+settings);await page.getByText('Профиль открыт',{exact:true}).waitFor();
+   if(revoke)await page.getByRole('button',{name:'Отозвать все разрешения'}).click();
+   else{await page.getByRole('textbox',{name:/Дополнительные запреты/}).fill('Не публиковать фотографии');await page.getByRole('button',{name:saveLabel,exact:true}).click()}
+   const warning=page.getByRole('group',{name:warningLabel});await warning.waitFor();assert.equal(state.consentPatches.length,0);
+   await warning.getByRole('button',{name:'Скрыть профиль',exact:true}).click();
+   await page.getByText('Профиль скрыт',{exact:true}).waitFor();assert.equal(state.consentPatches.length,1);
+   assert.equal(state.consent.publicProfileEnabled,false);
+   if(revoke){assert.equal(state.consentPatches[0].identityVisibility,false);assert.ok(Object.values(state.consent.choices).every(value=>value===false))}
+   else{assert.equal(Object.hasOwn(state.consentPatches[0],'identityVisibility'),false);assert.equal(state.consentPatches[0].choices.identity,true)}
+   assert.deepEqual(state.errors,[]);
+  }finally{await context.close()}
+ }
+ console.log(engine,'restrictions and revoke use same explicit warning PASS');
  const deferred=await session({width:390,cookie:false});
  try{
   await deferred.page.goto(base+'/');
   const cookie=deferred.page.getByRole('button',{name:'Только необходимые',exact:true});
   await cookie.waitFor();await deferred.page.waitForTimeout(300);
   assert.equal(await deferred.page.locator(privacy).count(),0);
-  deferred.state.profile.isPublic=true; // User reopened profile in another tab behind consent.
+  deferred.state.profile.isPublic=true;deferred.state.consent.publicProfileEnabled=true; // User reopened profile in another tab behind consent.
   await cookie.click();await deferred.page.waitForTimeout(1500);
   assert.equal(await deferred.page.locator(privacy).count(),0,'no stale privacy verdict after an obstruction');
   assert.deepEqual(deferred.state.errors,[]);
@@ -203,7 +295,7 @@ try{
   try{
    await page.goto(base+'/');await page.waitForTimeout(1800);
    assert.equal(await page.locator(privacy).count(),0);
-   if(opts.guest)assert.equal(state.profileReads,0);
+   if(opts.guest)assert.equal(state.consentReads,0);
    assert.deepEqual(state.errors,[]);
   }finally{await context.close()}
  }
@@ -217,8 +309,10 @@ try{
   await page.waitForTimeout(1800);assert.equal(await page.locator('.usd-install-hint').isVisible(),false,'PWA must not overlap privacy notice');
   await notice.getByRole('button',{name:'Закрыть уведомление'}).click();
   await notice.waitFor({state:'detached'});
-  if(await page.evaluate(()=>matchMedia('(max-width: 600px) and (pointer: coarse)').matches))
-   await page.locator('.usd-install-hint').waitFor({state:'visible',timeout:5000});
+  const installEligible=await page.evaluate(()=>window.isSecureContext&&navigator.onLine!==false&&
+    matchMedia('(max-width: 600px) and (pointer: coarse)').matches&&/iPhone|iPad|Android/i.test(navigator.userAgent)&&
+    !matchMedia('(display-mode: standalone)').matches&&navigator.standalone!==true);
+  if(installEligible)await page.locator('.usd-install-hint').waitFor({state:'visible',timeout:10000});
   assert.deepEqual(state.errors,[]);
   console.log(engine,'consent/PWA obstruction and close PASS');
  }finally{await context.close()}

@@ -34,7 +34,7 @@ export async function runParticipantNavigation(){
   if(path==='/auth/legal-consent')return {legalReady:false};
   if(path==='/auth/newsletter-consent')return {consent:false};
   if(path==='/auth/protocol-consent')return {legalReady:true,version:'fixture',accepted:false};
-   if(path==='/participants/me/publication-consent')return {confirmed:false,currentVersion:null,choices:{}};
+   if(path==='/participants/me/publication-consent')return {participantId:'p1',publicProfileEnabled:true,confirmed:true,currentVersion:'fixture-publication',recordedAt:'2026-11-20T12:00:00Z',restrictions:'',publicationPendingReview:false,choices:{identity:true,city:false,team:false,results:false,car:false,profilePhoto:false,carPhoto:false,eventPhoto:false,promotionPhoto:false}};
   return [];
  };
  history.replaceState({},'','/participant?tab=profile');
@@ -63,7 +63,8 @@ export async function runParticipantNavigation(){
   assert.equal(document.querySelector('.newsletter-settings'),null,'notification controls contain PUSH, not marketing consent');
   await click(profileLink('Личные данные'));
 
-  await click(document.querySelector<HTMLInputElement>('.participant-public-toggle input')!);assert.equal(document.querySelector('[role="status"]'),null,'changing profile visibility clears the saved confirmation');
+  assert.equal(document.querySelector('.participant-public-toggle input'),null,'personal details have no duplicate public-profile checkbox');
+  assert.ok(document.querySelector('a[href="/participant?tab=profile&section=consents"]'),'visibility is managed in Consents');
   assert.equal(link('Гараж').getAttribute('href'),'/participant?tab=cars');
   await click(link('Гараж'));assert.equal(location.search,'?tab=cars');active('Гараж');assert.equal(document.querySelector('main h1')?.textContent,'Гараж');
   await click(link('Регистрации'));assert.equal(location.search,'?tab=registrations');active('Регистрации');

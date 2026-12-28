@@ -6,10 +6,10 @@ import type {AuthenticatedRequest} from '../auth/authenticated-request';
 
 describe('personal-data PATCH preserves team membership',()=>{
  const pipe=new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true});
- async function update(body:Record<string,unknown>){
-  let stored={id:'participant-1',firstName:'Fixture',lastName:'Participant',city:'Тюмень',team:'Fixture Team'};
+ async function update(body:Record<string,unknown>,role='PARTICIPANT',viaId=false,publicBefore=false){
+  let stored={id:'participant-1',firstName:'Fixture',lastName:'Participant',city:'Тюмень',team:'Fixture Team',isPublic:publicBefore};
   const prisma:any={
-   user:{findUnique:jest.fn().mockResolvedValue({id:'user-1',isActive:true,participantId:stored.id}),updateMany:jest.fn().mockResolvedValue({count:1})},
+   user:{findUnique:jest.fn().mockResolvedValue({id:'user-1',isActive:true,role,participantId:stored.id}),updateMany:jest.fn().mockResolvedValue({count:1})},
    participant:{findUnique:jest.fn().mockImplementation(async()=>stored),
     findMany:jest.fn().mockImplementation(async()=>[{team:stored.team}]),
     update:jest.fn().mockImplementation(async(args:any)=>{stored={...stored,...args.data};return stored})},
@@ -17,7 +17,8 @@ describe('personal-data PATCH preserves team membership',()=>{
   };
   const dto=await pipe.transform(body,{type:'body',metatype:UpdateParticipantDto});
   const service=new ParticipantsService(prisma);
-  await service.updateMe({user:{sub:'user-1'}} as AuthenticatedRequest,dto);
+  if(viaId)await service.updateParticipant({user:{sub:'user-1'}} as AuthenticatedRequest,stored.id,dto);
+  else await service.updateMe({user:{sub:'user-1'}} as AuthenticatedRequest,dto);
   return {stored,dto};
  }
 
@@ -35,5 +36,18 @@ describe('personal-data PATCH preserves team membership',()=>{
 
  it('still validates and canonicalizes an explicitly supplied team',async()=>{
   expect((await update({team:'fixture team'})).stored.team).toBe('Fixture Team');
+ });
+
+ it('refuses legacy positive self visibility on both personal endpoints without removing old safe hide',async()=>{
+  for(const viaId of [false,true]){
+   expect((await update({city:'Омск',isPublic:true},'PARTICIPANT',viaId,false)).stored.isPublic).toBe(false);
+   expect((await update({city:'Омск',isPublic:false},'PARTICIPANT',viaId,true)).stored.isPublic).toBe(false);
+   expect((await update({city:'Омск'},'PARTICIPANT',viaId,true)).stored.isPublic).toBe(true);
+  }
+ });
+
+ it('retains the existing administrative visibility authority',async()=>{
+  expect((await update({isPublic:true},'ADMIN',true,false)).stored.isPublic).toBe(true);
+  expect((await update({isPublic:false},'ADMIN',true,true)).stored.isPublic).toBe(false);
  });
 });

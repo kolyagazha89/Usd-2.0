@@ -133,6 +133,16 @@ suite('paginated studio catalogue after incremental PostgreSQL 18 upgrade',()=>{
   await http.get('/studio-applications/public/'+studioId+'/photos/'+logo).expect(200);
   const state=(await http.get(discussion).expect(200)).body;
   expect(state).toMatchObject({likes:1,items:[{id:'old-comment',body:'Старый комментарий',likes:1}]});
+  const commenter=await pg.user.findUniqueOrThrow({where:{id:other},select:{participantId:true}});
+  expect(commenter.participantId).toBe('fixture-public-'+other);
+  await pg.participant.update({where:{id:commenter.participantId!},data:{isPublic:false}});
+  try{
+   expect((await http.get(discussion).expect(200)).body).toMatchObject({likes:0,items:[]});
+   expect(await pg.studioWorkComment.findUniqueOrThrow({where:{id:'old-comment'}})).toMatchObject({topic:studioId+':'+work,body:'Старый комментарий'});
+   expect(await pg.studioWorkReaction.count({where:{topic:studioId+':'+work}})).toBe(1);
+   expect(await pg.studioCommentReaction.count({where:{commentId:'old-comment'}})).toBe(1);
+  }finally{await pg.participant.update({where:{id:commenter.participantId!},data:{isPublic:true}});}
+  expect((await http.get(discussion).expect(200)).body).toEqual(state);
   const own=(await http.get(cabinet).set('Authorization',tokens[owner]).expect(200)).body.items[0];
   expect(own.profile.works[0].id).toBe(work);expect(own.archivedWorks).toEqual([{id:archive,title:'Архив не меняется'}]);
   expect((await http.get(cabinet).set('Authorization',tokens[other]).expect(200)).body.items).toEqual([]);

@@ -7,7 +7,7 @@ import {isHiddenProfileForParticipant} from './profile-privacy-model';
 import './profile-privacy-notice.css';
 
 export type PrivacyNoticeSession={participantId:string;shown:boolean;read:Promise<boolean>|null};
-const SETTINGS='/participant?tab=profile&section=personal';
+const SETTINGS='/participant?tab=profile&section=consents';
 const DURATION=5000,EXIT=220;
 function obstructed(){
  const active=document.activeElement;
@@ -25,7 +25,7 @@ export default function ProfilePrivacyNotice({session,member,go}:{session:Privac
    if(!active||session.shown||obstructed()||pending)return;
    // Read only just before an unobstructed display. Do not retain a stale
    // private verdict while a cookie/modal/form blocks the entry reminder.
-   const request=session.read??=apiGet<unknown>('/participants/me').then(result=>isHiddenProfileForParticipant(session.participantId,result)).catch(()=>false);
+   const request=session.read??=apiGet<unknown>('/participants/me/publication-consent').then(result=>isHiddenProfileForParticipant(session.participantId,result)).catch(()=>false);
    pending=request;
    void request.then(hidden=>{
     if(!active)return;

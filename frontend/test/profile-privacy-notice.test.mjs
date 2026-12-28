@@ -1,49 +1,59 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {profilePrivacyDecision,changedProfileVisibility,isHiddenProfileForParticipant} from '../src/participant/profile-privacy-model.ts';
+import {canonicalConsentDraft,effectivePublicationVisibility,isHiddenProfileForParticipant} from '../src/participant/profile-privacy-model.ts';
+import {emptyChoices} from '../src/participant/publication-consent-model.ts';
 import {readFile} from 'node:fs/promises';
 
-test('only explicit public-to-private switch of the linked profile needs confirmation',()=>{
- const actual={id:'linked',isPublic:true};
- assert.equal(profilePrivacyDecision('linked',actual,false),'confirm');
- assert.equal(profilePrivacyDecision('linked',{...actual,isPublic:false},false),'save');
- assert.equal(profilePrivacyDecision('linked',actual,true),'save');
- for(const p of [null,{}, {id:'linked'}, {id:'other',isPublic:true},{id:'linked',isPublic:'false'}])
-  assert.equal(profilePrivacyDecision('linked',p,false),'unverified');
- assert.equal(profilePrivacyDecision(null,actual,false),'unverified');
+test('canonical consent status must be effective, exact linked and explicitly boolean',()=>{
+ const actual={participantId:'linked',publicProfileEnabled:false};
+ assert.equal(isHiddenProfileForParticipant('linked',actual),true);
+ assert.equal(effectivePublicationVisibility('linked',{...actual,publicProfileEnabled:true}),true);
+ for(const p of [null,{}, {participantId:'linked'}, {participantId:'other',publicProfileEnabled:false},{participantId:'linked',publicProfileEnabled:'false'},{participant:{id:'linked',isPublic:false}}]){
+  assert.equal(isHiddenProfileForParticipant('linked',p),false);
+  assert.equal(effectivePublicationVisibility('linked',p),undefined);
+ }
+ assert.equal(isHiddenProfileForParticipant(null,actual),false);
 });
 
-test('unchanged visibility is omitted from PATCH to avoid overwriting a newer cross-tab choice',()=>{
- const publicProfile={id:'linked',isPublic:true},privateProfile={id:'linked',isPublic:false};
- assert.equal(changedProfileVisibility('linked',publicProfile,true),undefined);
- assert.equal(changedProfileVisibility('linked',privateProfile,false),undefined);
- assert.equal(changedProfileVisibility('linked',publicProfile,false),false);
- assert.equal(changedProfileVisibility('linked',privateProfile,true),true);
- assert.equal(changedProfileVisibility('other',publicProfile,false),undefined);
- assert.equal(profilePrivacyDecision('linked',{},true),'unverified');
+test('unrelated saves preserve old identity consent but never emit a reopen intent',()=>{
+ const stored={...emptyChoices(),identity:true},hidden={enabled:false,stored};
+ const other={...emptyChoices(),city:true};
+ const draft=canonicalConsentDraft(hidden,other,'');
+ assert.equal(draft.choices.identity,true);
+ assert.equal(draft.choices.city,true);
+ assert.equal(Object.hasOwn(draft,'identityVisibility'),false);
+ const open=canonicalConsentDraft(hidden,{...other,identity:true},'');
+ assert.equal(open.identityVisibility,true);assert.equal(open.choices.identity,true);
+ assert.equal(canonicalConsentDraft(hidden,{...other,identity:true},'conditions'),null);
+ const close=canonicalConsentDraft({enabled:true,stored},other,'');
+ assert.equal(close.identityVisibility,false);assert.equal(close.choices.identity,false);
+ const revoke=canonicalConsentDraft(hidden,emptyChoices(),'',true);
+ assert.equal(revoke.identityVisibility,false);assert.ok(Object.values(revoke.choices).every(v=>!v));
+ const restrictions=canonicalConsentDraft({enabled:true,stored},stored,'conditions');
+ assert.equal(Object.hasOwn(restrictions,'identityVisibility'),false);assert.equal(restrictions.choices.identity,true);
 });
 
-test('entry reminder requires server-proven exact linked profile with explicit false flag',()=>{
- const actual={id:'linked',isPublic:false};
- assert.equal(isHiddenProfileForParticipant('linked',{participant:actual}),true);
- assert.equal(isHiddenProfileForParticipant('linked',{data:{participant:actual}}),true);
- for(const p of [null,{}, {id:'linked'}, {id:'other',isPublic:false},{id:'linked',isPublic:true},{id:'linked',isPublic:'false'}])
-  assert.equal(isHiddenProfileForParticipant('linked',{participant:p}),false);
- assert.equal(isHiddenProfileForParticipant(null,{participant:actual}),false);
-});
-
-test('privacy notice remains a lazy entry surface, with one session claim and real settings route',async()=>{
- const [app,notice,staff,style,install]=await Promise.all(['../src/App.tsx','../src/participant/ProfilePrivacyNotice.tsx','../src/StaffPortal.tsx','../src/participant/profile-privacy-notice.css','../src/pwa/PwaInstallHint.tsx'].map(p=>readFile(new URL(p,import.meta.url),'utf8')));
+test('only Consent owns profile opening/closing and fresh effective notice goes there',async()=>{
+ const [app,notice,staff,style,install,consent]=await Promise.all(['../src/App.tsx','../src/participant/ProfilePrivacyNotice.tsx','../src/StaffPortal.tsx','../src/participant/profile-privacy-notice.css','../src/pwa/PwaInstallHint.tsx','../src/participant/ParticipantPublicationPreferences.tsx'].map(p=>readFile(new URL(p,import.meta.url),'utf8')));
  assert.match(app,/lazy\(\(\)=>import\('\.\/participant\/ProfilePrivacyNotice'\)\)/);
  assert.match(app,/useMemo<PrivacyNoticeSession\|null>/);
- assert.match(notice,/session\.read\?\?=apiGet<unknown>\('\/participants\/me'\)/);
+ assert.match(notice,/session\.read\?\?=apiGet<unknown>\('\/participants\/me\/publication-consent'\)/);
  assert.match(notice,/session\.shown=true;setPhase\(hidden\?'visible':'done'\)/);
- assert.match(notice,/SETTINGS='\/participant\?tab=profile&section=personal'/);
+ assert.match(notice,/SETTINGS='\/participant\?tab=profile&section=consents'/);
  assert.match(notice,/DURATION=5000/);
  assert.match(style,/usd-privacy-count 5s linear/);
  assert.match(style,/prefers-reduced-motion:reduce/);
- assert.match(staff,/privacyDecision==='confirm'&&\!\(confirmed&&privacyConfirmation\)/);
- assert.match(staff,/if\(visibilityChange!==undefined\)window\.dispatchEvent\(new Event\('usd:participant-publication-changed'\)\)/);
- assert.match(staff,/visibilityChange!==undefined\?\{isPublic:visibilityChange\}:\{\}/);
+ const personal=staff.slice(staff.indexOf('const saveProfile='),staff.indexOf('const registrationBlockForStage='));
+ assert.match(personal,/apiPatch\('\/participants\/me'/);
+ assert.doesNotMatch(personal,/isPublic:/);
+ assert.doesNotMatch(staff,/Показывать профиль в публичной части USD/);
+ assert.match(staff,/ParticipantPublicationPreferences key=\{'publication-consent:'\+participant.id\} participantId=\{user.participantId\}/);
+ assert.match(consent,/identity:next.enabled/);
+ assert.match(consent,/canonicalConsentDraft\(baseline,next,restrictions,revokeAll\)/);
+ assert.match(consent,/if\(!await freshBaseline\(baseline\)\)return;/);
+ assert.match(consent,/expectedVersion:expected.version/);
+ assert.match(consent,/expectedPublicProfileEnabled:expected.enabled,expectedRecordedAt:expected.recordedAt/);
+ assert.match(consent,/status!==409\)throw e/);
+ assert.match(consent,/window\.dispatchEvent\(new Event\('usd:participant-publication-changed'\)\)/);
  assert.match(install,/\.usd-profile-privacy-notice,dialog\[open\]/);
 });
