@@ -197,6 +197,8 @@ def main(argv: list[str]) -> int:
         raise ValueError("Initial schema checks require root")
     sha = argv[2]
     trusted(STATE, directory=True)
+    if os.path.lexists(STATE / "schema-mutation-intent.json"):
+        raise ValueError("Unresolved durable schema mutation intent; supervised recovery required")
     if SOURCE.is_symlink() or SOURCE.stat().st_uid != 0 or SOURCE.stat().st_mode & 0o022:
         raise ValueError("Untrusted initial upgrade source")
     if command("git", "-C", str(SOURCE), "rev-parse", "HEAD") != sha:
@@ -221,6 +223,8 @@ def main(argv: list[str]) -> int:
     if os.environ.get("USD_DEPLOY_LOCK_HELD") != "1" or os.readlink("/proc/self/fd/9") != "/run/lock/usd-home-deploy.lock":
         raise ValueError("Initial migration requires the inherited exclusive deployment lock")
     fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    if os.path.lexists(STATE / "schema-mutation-intent.json"):
+        raise ValueError("Unresolved durable schema mutation intent; supervised recovery required")
     receipt = STATE / "initial-preflight"
     trusted(receipt)
     # The preflight receipt must be bound to the actual old image: nullable

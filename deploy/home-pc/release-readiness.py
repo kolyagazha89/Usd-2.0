@@ -68,6 +68,15 @@ def assess(root=Path("/"), live=False):
     except (OSError, UnicodeError):
         schema = ""
     add("schema-pin", bool(SHA.fullmatch(schema)), "valid tree SHA" if SHA.fullmatch(schema) else "missing/invalid SHA")
+    try:
+        (root / "var/lib/usd-deployer/schema-mutation-intent.json").lstat()
+        intent_clear = False
+    except FileNotFoundError:
+        intent_clear = True
+    except OSError:
+        intent_clear = False
+    add("schema-mutation-intent-clear", intent_clear,
+        "no active intent" if intent_clear else "unresolved or unreadable durable schema mutation intent; supervised review required")
 
     env_path = root / "home/usd/usd-deploy/deploy/home-pc/.env"
     ok, detail = check_private_file(root, "home/usd/usd-deploy/deploy/home-pc/.env", require_private=True)

@@ -46,6 +46,22 @@ class StatusTests(unittest.TestCase):
             m.update_attempt(old, 'RELEASED', candidate=A, directory=self.directory, now=1001)
         self.assertEqual(m.read_status(self.directory, now=1001)['attempt'], current)
 
+    def test_schema_mutation_blocker_has_no_false_candidate_or_retry(self):
+        attempt=self.start()
+        m.update_attempt(attempt,'SCHEMA_MUTATION_UNRESOLVED',directory=self.directory,now=1001)
+        status=m.read_status(self.directory,now=1001)
+        self.assertEqual((status['phase'],status['retryable'],status['candidate'],status['completed']),('blocked',False,None,None))
+
+    def test_backup_attempt_budget_is_not_a_release_receipt(self):
+        for reason, phase, retryable in [
+                ('BACKUP_ATTEMPT_CONSUMED','blocked',False),
+                ('BACKUP_BUDGET_STATE_INVALID','blocked',False),
+                ('BACKUP_DAILY_BUDGET','waiting',True)]:
+            first=self.start()
+            m.update_attempt(first,reason,candidate=A,directory=self.directory,now=1001)
+            row=m.read_status(self.directory,now=1001)
+            self.assertEqual((row['phase'],row['retryable'],row['completed']),(phase,retryable,None))
+
     def test_completion_is_exact_candidate_not_latest_main(self):
         attempt = self.start()
         m.update_attempt(attempt, 'RELEASED', candidate=A, directory=self.directory, now=1001)

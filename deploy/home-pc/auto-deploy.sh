@@ -2,6 +2,14 @@
 # Acquire published USD main images and optionally release a pinned schema.
 set -Eeuo pipefail
 umask 077
+backup_attempt_mode=automatic
+reviewed_sha=''
+if (( $# )); then
+  [[ "$(id -u)" == 0 && $# == 3 && "$1" == --reviewed-backup-retry && "$2" =~ ^[0-9a-f]{40}$ && "$3" == --owner-confirmed ]] ||
+    { echo 'Usage: usd-auto-deploy [--reviewed-backup-retry SHA --owner-confirmed]' >&2; exit 2; }
+  backup_attempt_mode=reviewed
+  reviewed_sha="$2"
+fi
 exec 9>/run/lock/usd-home-deploy.lock
 flock -n 9 || exit 0
 
@@ -31,6 +39,17 @@ SOURCE_DIR=/opt/usd-release-source
 STATE_DIR=/var/lib/usd-deployer
 REPO=https://github.com/kolyagazha89/Usd-2.0.git
 mkdir -p "$STATE_DIR"
+
+# Unlike the per-SHA application failure marker, a schema mutation may have
+# committed only a prefix, changed the DB before pin promotion, or failed
+# during post-apply checks. This blocks *every* subsequent invocation before
+# even fetching main or considering ALREADY_CURRENT/another candidate. Any
+# inode (including a dangling symlink or malformed file) requires review.
+if [[ -e "$STATE_DIR/schema-mutation-intent.json" || -L "$STATE_DIR/schema-mutation-intent.json" ]]; then
+  echo "Unresolved durable schema mutation intent; supervised recovery required" >&2
+  finish SCHEMA_MUTATION_UNRESOLVED
+  exit 1
+fi
 
 # A deliberate root-owned switch is required before any build.
 if [[ ! -f /etc/usd-deploy-enabled || -L /etc/usd-deploy-enabled || "$(stat -c %u /etc/usd-deploy-enabled 2>/dev/null)" != 0 ]] ||
@@ -76,6 +95,10 @@ if ! git -C "$SOURCE_DIR" fetch --no-tags --depth=1 origin main; then
 fi
 SHA="$(git -C "$SOURCE_DIR" rev-parse FETCH_HEAD)"
 [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
+if [[ "$backup_attempt_mode" == reviewed && "$SHA" != "$reviewed_sha" ]]; then
+  echo 'Owner-approved retry differs from current main; refusing' >&2
+  finish MAIN_ADVANCED; exit 1
+fi
 # A cached SHA is valid only while BOTH published images still exist.
 # Docker pruning can remove either tag without changing the Git commit.
 publish ACQUIRING_IMAGES
@@ -271,6 +294,89 @@ fi
 # Verify mounted disk identity before entering the release transaction.
 [[ "$(findmnt -n -o SOURCE --mountpoint /srv/usd-s3)" == /dev/sdb1 ]] ||
   { echo "Dedicated second disk not mounted; release deferred" >&2; finish BACKUP_STORAGE_UNAVAILABLE; exit 0; }
+# Before approving changed schemas, require strict additive SQL, unchanged
+# historical migrations and correct live Prisma checksums. The helper never
+# edits the policy during --check.
+SAFE_MIGRATOR=/usr/local/libexec/usd-safe-schema-migration
+check_schema_before_release() {
+  [[ "$schema_change" == 1 || "$backup_attempt_mode" == reviewed ]] || return 0
+  publish CHECKING_MIGRATIONS
+  [[ -f "$SAFE_MIGRATOR" && -x "$SAFE_MIGRATOR" && ! -L "$SAFE_MIGRATOR" &&
+     "$(stat -c %u "$SAFE_MIGRATOR")" == 0 ]] &&
+    (( (8#$(stat -c %a "$SAFE_MIGRATOR") & 022) == 0 )) ||
+    { echo "Trusted additive-only migration helper not installed; supervised review required" >&2; finish HELPER_UPGRADE_REQUIRED; exit 1; }
+  USD_DEPLOY_LOCK_HELD=1 "$SAFE_MIGRATOR" --check "$SHA" "$OLD_TAG" "$approved_schema" ||
+    { echo "Migration is not automatically safe; supervised review required" >&2
+      # --check is read-only: even a transient history/Docker read failure
+      # must not permanently quarantine a SHA whose schema was never applied.
+      finish MIGRATION_CHECK_FAILED; exit 1; }
+}
+
+# The old release helper protocol is a read-only prerequisite. Check before
+# consuming budget/copying, then again before invoking it.
+release=/usr/local/sbin/usd-release-approved
+check_release_helper() {
+  [[ -f "$release" && -x "$release" && ! -L "$release" && "$(stat -c %u "$release")" == 0 ]] &&
+    (( (8#$(stat -c %a "$release") & 022) == 0 )) &&
+    [[ "$("$release" --protocol-version)" == 3 ]] ||
+    { finish HELPER_UPGRADE_REQUIRED; exit 1; }
+}
+check_release_helper
+if [[ "$backup_attempt_mode" == reviewed ]]; then
+  # The root operator may request ONE retry after explicit owner approval of
+  # this exact candidate. Never clear a quarantine or uncertain schema guard.
+  [[ ! -e "$STATE_DIR/failed-release-sha" && ! -L "$STATE_DIR/failed-release-sha" && "$old_schema" == "$approved_schema" ]] ||
+    { finish QUARANTINED; exit 1; }
+  for service in api frontend; do
+    ids="$(docker ps -q --filter label=com.docker.compose.project=usd-home --filter "label=com.docker.compose.service=$service")" || ids=''
+    [[ -n "$ids" && "$ids" != *$'\n'* ]] &&
+      running_tag="$(docker inspect -f '{{.Config.Image}}' "$ids")" &&
+      running_id="$(docker inspect -f '{{.Image}}' "$ids")" &&
+      expected_id="$(docker image inspect --format '{{.Id}}' "ghcr.io/kolyagazha89/usd-2.0-$service:$OLD_TAG")" &&
+      [[ "$running_tag" == "ghcr.io/kolyagazha89/usd-2.0-$service:$OLD_TAG" && "$running_id" =~ ^sha256:[a-f0-9]{64}$ && "$running_id" == "$expected_id" ]] &&
+      "$IMAGE_VERIFIER" "$service" "$OLD_TAG" >/dev/null ||
+      { finish CURRENT_RELEASE_INCONSISTENT; exit 1; }
+  done
+  public=/usr/local/libexec/usd-verify-prerelease
+  [[ -f "$public" && -x "$public" && ! -L "$public" && "$(stat -c %u "$public")" == 0 ]] &&
+    (( (8#$(stat -c %a "$public") & 022) == 0 )) && "$public" "$OLD_TAG" >/dev/null 2>&1 ||
+    { finish CURRENT_RELEASE_INCONSISTENT; exit 1; }
+fi
+
+# Reject an unsafe bundle before writing any retained media, even on retries.
+check_schema_before_release
+# Bound repeated copies after later failures. Never reuse or remove a backup.
+snapshots=/srv/usd-s3/backups/rustfs
+if [[ -e "$snapshots" || -L "$snapshots" ]]; then
+  [[ -d "$snapshots" && ! -L "$snapshots" && "$(stat -c %u "$snapshots")" == 0 ]] ||
+    { finish BACKUP_STORAGE_UNAVAILABLE; exit 1; }
+  recent="$(find "$snapshots" -mindepth 1 -maxdepth 1 -type d -name "media${SHA}*" -mmin -1440 -printf x)" ||
+    { finish BACKUP_STORAGE_UNAVAILABLE; exit 1; }
+  if (( ${#recent} >= 3 )); then
+    echo "Media snapshot budget reached for this SHA (3 in 24h); no copy or release" >&2
+    finish BACKUP_NOT_READY
+    exit 0
+  fi
+fi
+# A conservative spare-space floor precedes marker consumption. The actual
+# media/DB verifiers separately check their full source size and mount identity.
+backup_free_kb="$(df -Pk /srv/usd-s3 | awk 'NR==2 {print $4}')"
+[[ "$backup_free_kb" =~ ^[0-9]+$ ]] && (( backup_free_kb >= 2097152 )) ||
+  { finish BACKUP_STORAGE_UNAVAILABLE; exit 1; }
+budget=/usr/local/libexec/usd-backup-attempt-budget
+[[ -f "$budget" && -x "$budget" && ! -L "$budget" && "$(stat -c %u "$budget")" == 0 ]] &&
+  (( (8#$(stat -c %a "$budget") & 022) == 0 )) ||
+  { finish HELPER_UPGRADE_REQUIRED; exit 1; }
+if reason="$(USD_DEPLOY_LOCK_HELD=1 "$budget" "$backup_attempt_mode" "$SHA" "$OLD_TAG" "$approved_schema")"; then
+  [[ -z "$reason" ]] || { finish BACKUP_BUDGET_STATE_INVALID; exit 1; }
+else
+  case "$reason" in
+    BACKUP_ATTEMPT_CONSUMED|BACKUP_BUDGET_STATE_INVALID|SCHEMA_MUTATION_UNRESOLVED|QUARANTINED)
+      finish "$reason"; exit 1 ;;
+    BACKUP_DAILY_BUDGET) finish BACKUP_DAILY_BUDGET; exit 0 ;;
+    *) finish BACKUP_BUDGET_STATE_INVALID; exit 1 ;;
+  esac
+fi
 publish BACKING_UP
 /usr/local/libexec/usd-verify-second-disk-media-backup "media${SHA}$(date -u +%Y%m%dT%H%M%SZ)$$" ||
   { echo "Second-disk media snapshot failed; release deferred" >&2; finish BACKUP_NOT_READY; exit 0; }
@@ -286,27 +392,9 @@ if [[ ! "$latest_main" =~ ^[0-9a-f]{40}$ || "$latest_main" != "$SHA" ]]; then
   finish MAIN_ADVANCED
   exit 0
 fi
-# Before approving changed schemas, require strict additive SQL, unchanged
-# historical migrations and correct live Prisma checksums. The helper never
-# edits the policy during --check.
-SAFE_MIGRATOR=/usr/local/libexec/usd-safe-schema-migration
-if [[ "$schema_change" == 1 ]]; then
-  publish CHECKING_MIGRATIONS
-  [[ -f "$SAFE_MIGRATOR" && -x "$SAFE_MIGRATOR" && ! -L "$SAFE_MIGRATOR" &&
-     "$(stat -c %u "$SAFE_MIGRATOR")" == 0 ]] &&
-    (( (8#$(stat -c %a "$SAFE_MIGRATOR") & 022) == 0 )) ||
-    { echo "Trusted additive-only migration helper not installed; supervised review required" >&2; finish HELPER_UPGRADE_REQUIRED; exit 1; }
-  USD_DEPLOY_LOCK_HELD=1 "$SAFE_MIGRATOR" --check "$SHA" "$OLD_TAG" "$approved_schema" ||
-    { echo "Migration is not automatically safe; supervised review required" >&2
-      # --check is read-only: even a transient history/Docker read failure
-      # must not permanently quarantine a SHA whose schema was never applied.
-      finish MIGRATION_CHECK_FAILED; exit 1; }
-fi
-release=/usr/local/sbin/usd-release-approved
-[[ -f "$release" && -x "$release" && ! -L "$release" && "$(stat -c %u "$release")" == 0 ]] &&
-  (( (8#$(stat -c %a "$release") & 022) == 0 )) &&
-  [[ "$("$release" --protocol-version)" == 2 ]] ||
-  { finish HELPER_UPGRADE_REQUIRED; exit 1; }
+# Revalidate after the potentially slow media copy.
+check_schema_before_release
+check_release_helper
 printf '%s\n' "$SHA" > "$STATE_DIR/schema-approved-sha"
 printf '%s\n' "$SHA" > "$STATE_DIR/release-approved-sha"
 if [[ "$schema_change" == 1 ]]; then
@@ -327,8 +415,23 @@ if [[ "$schema_change" == 1 ]]; then
   # error needs operator review rather than an unattended repeated mutation.
   publish APPLYING_MIGRATIONS
   "$STATUS" guard "$SHA"
-  USD_DEPLOY_LOCK_HELD=1 "$SAFE_MIGRATOR" --apply "$SHA" "$OLD_TAG" "$approved_schema" ||
+  # The root helper repeats the exact receipt/source/runtime checks and fsyncs
+  # the separate intent before returning a private single-use handoff token.
+  # An older helper cannot silently bypass this preparation step.
+  mutation_token="$(USD_DEPLOY_LOCK_HELD=1 "$SAFE_MIGRATOR" --prepare-intent "$SHA" "$OLD_TAG" "$approved_schema")" ||
+    { echo "Cannot durably prepare schema mutation; release halted" >&2; finish MIGRATION_APPLY_FAILED; exit 1; }
+  [[ "$mutation_token" =~ ^[0-9a-f]{64}$ && -f "$STATE_DIR/schema-mutation-intent.json" && ! -L "$STATE_DIR/schema-mutation-intent.json" &&
+     "$(stat -c %u "$STATE_DIR/schema-mutation-intent.json")" == 0 ]] &&
+    (( (8#$(stat -c %a "$STATE_DIR/schema-mutation-intent.json") & 077) == 0 )) ||
+    { echo "Trusted durable schema mutation handoff missing" >&2; finish MIGRATION_APPLY_FAILED; exit 1; }
+  USD_DEPLOY_LOCK_HELD=1 USD_SCHEMA_MUTATION_TOKEN="$mutation_token" "$SAFE_MIGRATOR" --apply "$SHA" "$OLD_TAG" "$approved_schema" ||
     { echo "Automatic additive migration failed; release halted without database rollback" >&2; finish MIGRATION_APPLY_FAILED; exit 1; }
+  unset mutation_token
+  # A successful helper must have verified the same DB/pin and durably
+  # resolved its own intent. The builder never creates a completion receipt
+  # or removes uncertain schema state based merely on an exit code.
+  [[ ! -e "$STATE_DIR/schema-mutation-intent.json" && ! -L "$STATE_DIR/schema-mutation-intent.json" ]] ||
+    { echo "Schema mutation did not reach durable verification boundary" >&2; finish SCHEMA_MUTATION_UNRESOLVED; exit 1; }
   rm -f "$STATE_DIR/failed-release-sha"
 fi
 # Keep the SAME lock continuously across build, CI approval and release.
@@ -356,7 +459,7 @@ else
   # The helper acquires its own lock after we release ours. A competing
   # builder/release can win that hand-off; do not quarantine a healthy SHA.
   if [[ "$status" == 75 ]]; then
-    echo "Another USD deployment acquired the lock or main advanced; retrying on next poll" >&2
+    echo "Release deferred after retained backup; automatic repeat is blocked by the durable attempt budget" >&2
     rm -f "$STATE_DIR/failed-release-sha"
     finish RELEASE_BUSY
     exit 0
@@ -365,7 +468,7 @@ else
     # The root-owned release helper confirmed that its production .env
     # was NEVER switched. Re-evaluate signatures, CI and all backup gates
     # next timer tick. Post-switch failure remains quarantined below.
-    echo "USD_DEPLOY_RETRYABLE: protected pre-switch failure; no quarantine, next timer will recheck" >&2
+    echo "USD_DEPLOY_RETRYABLE: protected pre-switch failure; one explicitly reviewed owner-approved retry may be available" >&2
     rm -f "$STATE_DIR/failed-release-sha"
     finish PRE_SWITCH_RETRY
     exit 0

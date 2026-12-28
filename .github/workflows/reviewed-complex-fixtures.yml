@@ -1,0 +1,41 @@
+name: Reviewed complex release fixtures
+on:
+  pull_request:
+    paths:
+      - 'deploy/home-pc/reviewed-complex-*.py'
+      - 'deploy/home-pc/test-reviewed-complex-*.py'
+      - 'deploy/home-pc/reviewed-app-recovery.py'
+      - 'deploy/home-pc/test-reviewed-app-recovery.py'
+      - 'deploy/home-pc/reviewed-market-profile.py'
+      - 'deploy/home-pc/test-reviewed-market-profile.py'
+      - 'deploy/home-pc/reviewed-market-archive.py'
+      - 'deploy/home-pc/test-reviewed-market-archive.py'
+      - 'deploy/home-pc/rehearse-schema-data-check.py'
+      - '.github/workflows/reviewed-complex-fixtures.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'deploy/home-pc/reviewed-complex-*.py'
+      - 'deploy/home-pc/test-reviewed-complex-*.py'
+      - 'deploy/home-pc/reviewed-app-recovery.py'
+      - 'deploy/home-pc/test-reviewed-app-recovery.py'
+      - 'deploy/home-pc/reviewed-market-profile.py'
+      - 'deploy/home-pc/test-reviewed-market-profile.py'
+      - 'deploy/home-pc/reviewed-market-archive.py'
+      - 'deploy/home-pc/test-reviewed-market-archive.py'
+      - 'deploy/home-pc/rehearse-schema-data-check.py'
+      - '.github/workflows/reviewed-complex-fixtures.yml'
+permissions:
+  contents: read
+jobs:
+  fixture-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -B deploy/home-pc/test-reviewed-complex-plan.py -v
+      - run: python3 -B deploy/home-pc/test-reviewed-complex-window.py -v
+      - run: python3 -B deploy/home-pc/test-reviewed-complex-host.py -v
+      - run: python3 -B deploy/home-pc/test-reviewed-app-recovery.py -v
+      - run: python3 -B deploy/home-pc/test-reviewed-market-profile.py -v
+      - run: python3 -B deploy/home-pc/test-reviewed-market-archive.py -v
+      - run: python3 -B deploy/home-pc/test-rehearse-schema-data-check.py -v

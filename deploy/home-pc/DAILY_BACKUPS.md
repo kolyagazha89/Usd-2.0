@@ -160,8 +160,9 @@ the gate and stop both the timer and service under operator supervision.
 Each attempt uses a timestamp plus 96 random bits for a unique snapshot and
 remote object/prefix. The database archive is uploaded, fully downloaded and
 compared byte-for-byte, then fully restored into an isolated PostgreSQL 18
-database. Existing table row counts are checked across current-image Prisma
-history checks; the temporary database/volume/network must be removed before
+database. Existing original-column values (sorted SHA-256 row multiset), row
+counts, relation/column identity and complete historical Prisma records are
+checked across current-image Prisma history checks; the temporary database/volume/network must be removed before
 that helper reports success. Media is copied, checked by full download,
 restored to a new private directory, checked again and the restore removed.
 The source media inventory is observed before the dump and after verification;
@@ -220,3 +221,8 @@ the worker retains the shared deployment lock until a TERM-ignoring verifier
 has been killed and reaped. The service requires Docker to be already active;
 starting a backup does not start the Docker daemon. Actual power loss can still
 interrupt cleanup and requires the recovery inspection described above.
+
+
+### Local release-media retention is separate
+
+`usd-local-media-retention.timer` is installed inert and never enabled by the ordinary or daily backup installer. It cannot remove daily PostgreSQL/off-host backups or coordinated reviewed pairs. New release-media receipt policy, day limits and separately approved activation are documented in `docs/qa/2026-12-27-local-media-retention.md` and `docs/qa/2026-12-28-generic-infrastructure-consolidation.md`. No historical cleanup is authorized by installer.
