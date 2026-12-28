@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Archive-only scope contracts, no Docker or production data."""
+import hashlib
+import io
+import runpy
+import tempfile
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+a=runpy.run_path(str(Path(__file__).with_name('reviewed-market-archive.py')))
+class Scope(unittest.TestCase):
+    def setUp(self):
+        self.plan={'old':{'commit':'b'*40},'new':{'commit':'a'*40},'scope':{'plan_only':True}}
+        self.profile='1'*64;self.lab='2'*64;self.data=b'PGDMP synthetic only'
+        self.archive=hashlib.sha256(self.data).hexdigest();self.tar=b'synthetic media tar bytes';self.media=hashlib.sha256(self.tar).hexdigest()
+        self.manifest=(self.archive+'  postgres.dump\n'+self.media+'  rustfs.tar\n').encode()
+        self.permit={'version':1,'purpose':a['PURPOSE'],'plan_sha':a['digest'](self.plan),
+                     'profile_sha':self.profile,'lab':self.lab,'nonce':'a'*32,'issued':1,'expires':100,
+                     'archive_sha':self.archive,'media_sha':self.media,
+                     'media_manifest_sha':hashlib.sha256(self.manifest).hexdigest(),'pair':'fixture-pair',
+                     'images':{k:'sha256:'+str(i)*64 for i,k in enumerate(('old_api','new_api','old_frontend','new_frontend','postgres'),1)}}
+    def test_exact_scope_and_no_live_permit(self):
+        self.assertIsNone(a['validate_scope'](self.permit,self.plan,self.profile,self.lab,50))
+        for override in ({'purpose':'usd.live'},{'lab':'9'*64},{'plan_sha':'9'*64},{'expires':49},{'nonce':'bad'},{'live_apply':True}):
+            with self.assertRaises(a['Block']):a['validate_scope'](dict(self.permit,**override),self.plan,self.profile,self.lab,50)
+    def test_paired_archive_and_manifest(self):
+        archive=io.BytesIO(self.data);archive.seek(0,2)
+        self.assertFalse(a['check_pair'](archive,io.BytesIO(self.manifest),self.permit))
+        self.assertTrue(a['check_pair'](archive,io.BytesIO(self.manifest),self.permit,io.BytesIO(self.tar)))
+        with self.assertRaisesRegex(a['Block'],'RUSTFS_TAR_SHA_MISMATCH'):
+            a['check_pair'](archive,io.BytesIO(self.manifest),self.permit,io.BytesIO(b'wrong tar'))
+        for data,manifest in ((b'other',self.manifest),(self.data+b'x',self.manifest),(self.data,self.manifest+b'x')):
+            with self.assertRaises(a['Block']):a['check_pair'](io.BytesIO(data),io.BytesIO(manifest),self.permit)
+        # Even independently hash-pinned wrong manifest must fail pair semantics.
+        bad=self.manifest.replace(b'rustfs.tar',b'other.tar')
+        with self.assertRaises(a['Block']):a['check_pair'](io.BytesIO(self.data),io.BytesIO(bad),dict(self.permit,media_manifest_sha=hashlib.sha256(bad).hexdigest()))
+    def boundary(self):
+        ns={'mnt':'mnt:[5]','net':'net:[6]','pid':'pid:[7]'}
+        return {'pid1':'dockerd','daemon_executable':True,'argv':['dockerd',*a['LAB_FLAGS']],'self_ns':ns,'pid1_ns':ns,
+                'cgroup':'0::'+a['LAB_CGROUP']+'/supervisor',
+                'limits':{'memory.max':'3221225472','cpu.max':'150000 100000','memory.swap.max':'0','pids.max':'768'},
+                'sockets':[True,True],'hidden_visible':[],'nonempty_hidden':[],
+                'ipv4_default':False,'ipv6_default':False,'interfaces':{'lo'}}
+    def test_wrong_namespace_path_route_and_fake_daemon_refused_before_docker(self):
+        observe=a['observe_lab']
+        for field,value in (('pid1','systemd'),('daemon_executable',False),('self_ns',{}),('argv',['dockerd','--host=unix:///run/docker.sock']),
+                            ('cgroup','0::/'),('limits',{}),('sockets',[False,True]),
+                            ('hidden_visible',['/run/docker.sock']),('nonempty_hidden',['/srv']),('ipv4_default',True),('ipv6_default',True)):
+            bad=dict(self.boundary(),**{field:value})
+            with patch.dict(observe.__globals__,{'boundary_state':lambda:bad,'cmd':lambda *args,**kw:self.fail('Docker called before isolation validated')}):
+                with self.assertRaises(a['Block']):observe()
+        self.assertIsNone(a['validate_boundary'](self.boundary()))
+    def test_lab_daemon_with_existing_container_refused(self):
+        observe=a['observe_lab']
+        with patch.dict(observe.__globals__,{'boundary_state':self.boundary,'cmd':lambda *args,**kw:b'production-container\n'}):
+            with self.assertRaisesRegex(a['Block'],'LAB_CONTAINER_ALREADY_EXISTS'):observe()
+    def test_exact_private_socket_reaches_protocol3_helper(self):
+        helper=runpy.run_path(str(Path(__file__).with_name('rehearse-schema-data-check.py')))
+        capture=helper['docker_capture']
+        with patch.object(capture.__globals__['subprocess'],'run') as command:
+            command.return_value.stdout=b'[]'
+            self.assertEqual(capture('inspect','fixture',command=a['DOCKER']),[])
+            self.assertEqual(command.call_args.args[0],['/usr/bin/docker','--host','unix:///run/lab.sock','inspect','fixture'])
+            self.assertNotIn('DOCKER_HOST',command.call_args.kwargs['env'])
+            with self.assertRaises(ValueError):capture('inspect','fixture',command=('/usr/bin/docker','--host','unix:///run/docker.sock'))
+            # Existing protocol-3 CLI remains unchanged.
+            capture('inspect','fixture')
+            self.assertEqual(command.call_args.args[0],['docker','inspect','fixture'])
+    def test_archive_rehearsal_order_and_cleanup(self):
+        rehearsal=a['rehearse'];events=[]
+        class DB:
+            def json(self,sql):return '180007'
+        def command(*args,**kw):
+            events.append(args)
+            if args[0] in ('ps','network','volume') and ('ls' in args or args[0]=='ps'):
+                return b''
+            return None
+        def capture(*args):events.append(('capture',));return {'original':'private-fingerprint'}
+        def verify(*args):events.append(('verify',));return {'result':'fixture'}
+        profile={'manifests_from_plan':lambda _:({},{}),
+                 'CHECK':{'DisposableDatabase':lambda _,command:DB()},'capture_before':capture,'verify_after':verify,'logical_receipt':lambda *args:'f'*64}
+        def api(image,*args):events.append(('api',image))
+        def front(image,*args):events.append(('front',image))
+        with patch.dict(rehearsal.__globals__,{'cmd':command,'wait_ready':lambda *a:None,'smoke_api':api,'smoke_frontend':front}):
+            result=rehearsal(io.BytesIO(self.data),io.BytesIO(self.manifest),self.permit,self.plan,profile)
+        migration=next(i for i,e in enumerate(events) if '/app/node_modules/.bin/prisma' in e)
+        restored=next(i for i,e in enumerate(events) if 'pg_restore' in e)
+        apis=[(i,e[1]) for i,e in enumerate(events) if e[0]=='api']
+        self.assertEqual([x[1] for x in apis],[self.permit['images']['old_api'],self.permit['images']['new_api'],self.permit['images']['old_api']])
+        self.assertLess(restored,apis[0][0]);self.assertLess(apis[0][0],migration);self.assertLess(migration,apis[1][0])
+        self.assertTrue(any(e[:2]==('volume','rm') for e in events));self.assertTrue(any(e[:2]==('network','rm') for e in events))
+        self.assertFalse(result['live_apply_allowed']);self.assertFalse(result['media_restore_verified']);self.assertFalse(result['media_bytes_verified'])
+        self.assertIn('/app/prisma7.config.ts',events[migration])
+        def refuse_api(*args):raise a['Block']('old app probe failed')
+        events.clear()
+        with patch.dict(rehearsal.__globals__,{'cmd':command,'wait_ready':lambda *a:None,'smoke_api':refuse_api}):
+            with self.assertRaisesRegex(a['Block'],'old app probe failed'):
+                rehearsal(io.BytesIO(self.data),io.BytesIO(self.manifest),self.permit,self.plan,profile)
+        self.assertFalse(any('/app/node_modules/.bin/prisma' in e for e in events));self.assertTrue(any(e[:2]==('volume','rm') for e in events))
+    def test_v2_source_mismatch_fails_before_migration(self):
+        rehearsal=a['rehearse'];events=[]
+        class DB:
+            def json(self,sql):return '180007'
+        def command(*args,**kw):
+            events.append(args)
+            if args[0] in ('ps','network','volume') and ('ls' in args or args[0]=='ps'):return b''
+        profile={'manifests_from_plan':lambda _:({},{}),'CHECK':{'DisposableDatabase':lambda _,command:DB()},
+                 'capture_before':lambda *a:{},'logical_receipt':lambda *a:'f'*64}
+        p=dict(self.permit,version=2,source_sha='e'*64)
+        a['validate_scope'](p,self.plan,self.profile,self.lab,50)
+        with patch.dict(rehearsal.__globals__,{'cmd':command,'wait_ready':lambda *a:None}):
+            with self.assertRaisesRegex(a['Block'],'SOURCE_TO_RESTORED_LOGICAL_PROOF_MISMATCH'):
+                rehearsal(io.BytesIO(self.data),io.BytesIO(self.manifest),p,self.plan,profile)
+        self.assertFalse(any('/app/node_modules/.bin/prisma' in e for e in events))
+        self.assertTrue(any(e[:2]==('volume','rm') for e in events))
+    def test_root_boundary_refuses_local_execution(self):
+        with self.assertRaisesRegex(a['Block'],'ROOT_REVIEWED_INSTALL_REQUIRED'):a['main'](['probe'])
+
+if __name__=='__main__':unittest.main()

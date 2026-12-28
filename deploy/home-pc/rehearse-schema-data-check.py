@@ -222,18 +222,26 @@ def fingerprint(tables, lines):
     return {name:{'rows':counts[name],'digest':digest.hexdigest()} for name,digest in digests.items()}
 
 
-def docker_capture(*args):
-    result=subprocess.run(['docker',*args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                          timeout=30, check=True)
+DEFAULT_DOCKER=('docker',)
+PRIVATE_LAB_DOCKER=('/usr/bin/docker','--host','unix:///run/lab.sock')
+PRIVATE_LAB_ENV={'PATH':'/usr/bin:/bin','HOME':'/root','LANG':'C','LC_ALL':'C'}
+
+def docker_capture(*args, command=DEFAULT_DOCKER):
+    require(command in (DEFAULT_DOCKER,PRIVATE_LAB_DOCKER), "Unreviewed Docker command")
+    options={'env':PRIVATE_LAB_ENV,'cwd':'/'} if command==PRIVATE_LAB_DOCKER else {}
+    result=subprocess.run([*command,*args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          timeout=30, check=True, **options)
     return json.loads(result.stdout)
 
 
 class DisposableDatabase:
-    def __init__(self, name):
+    def __init__(self, name, *, command=DEFAULT_DOCKER):
+        require(command in (DEFAULT_DOCKER,PRIVATE_LAB_DOCKER), "Unreviewed Docker command")
+        self.command=command
         match=CONTAINER.fullmatch(name)
         require(match, "Only an isolated rehearsal container may be checked")
         network=match[1]
-        records=docker_capture('inspect',name)
+        records=docker_capture('inspect',name,command=command)
         require(isinstance(records,list) and len(records)==1, "Unverified disposable container")
         c=records[0]
         require(c['Name']=='/'+name and c['State']['Running'] is True
@@ -241,7 +249,7 @@ class DisposableDatabase:
                 and set(c['NetworkSettings']['Networks'])=={network}
                 and not (c['HostConfig'].get('PortBindings') or c['HostConfig'].get('Privileged')),
                 "Unverified disposable container isolation")
-        nets=docker_capture('network','inspect',network)
+        nets=docker_capture('network','inspect',network,command=command)
         require(isinstance(nets,list) and len(nets)==1 and nets[0]['Name']==network
                 and nets[0]['Internal'] is True
                 and nets[0]['Id']==c['NetworkSettings']['Networks'][network]['NetworkID']
@@ -253,7 +261,7 @@ class DisposableDatabase:
                 and mounts[0]['Name']==network+'-data'
                 and mounts[0]['Destination']=='/var/lib/postgresql' and mounts[0]['RW'] is True,
                 "Unverified disposable data volume")
-        volumes=docker_capture('volume','inspect',network+'-data')
+        volumes=docker_capture('volume','inspect',network+'-data',command=command)
         require(isinstance(volumes,list) and len(volumes)==1
                 and volumes[0]['Name']==network+'-data'
                 and volumes[0]['Driver']=='local'
@@ -265,10 +273,11 @@ class DisposableDatabase:
         require(len(sql.encode()) <= MAX_SQL_BYTES, "Rehearsal SQL exceeds resource limit")
         # Host timeout independently bounds a stalled Docker/psql process.
         # psql errors can include raw values: keep stderr private/discarded.
-        cmd=['timeout','--kill-after=5s',str(timeout_seconds)+'s','docker','exec','-i','-e','PGOPTIONS='+PG_OPTIONS,
+        cmd=[('/usr/bin/timeout' if self.command==PRIVATE_LAB_DOCKER else 'timeout'),'--kill-after=5s',str(timeout_seconds)+'s',*self.command,'exec','-i','-e','PGOPTIONS='+PG_OPTIONS,
              self.name,'psql','-X','-v','ON_ERROR_STOP=1','-U','usd','-d','usd','-qAt','-F','|']
+        options={'env':PRIVATE_LAB_ENV,'cwd':'/'} if self.command==PRIVATE_LAB_DOCKER else {}
         with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL) as p:
+                              stderr=subprocess.DEVNULL, **options) as p:
             try:
                 p.stdin.write(sql.encode()); p.stdin.close()
                 while True:

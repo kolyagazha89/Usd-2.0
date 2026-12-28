@@ -2,8 +2,8 @@
 Description=Check USD main branch for published images every 10 minutes
 
 [Timer]
-OnBootSec=5min
-OnUnitInactiveSec=10min
+# Calendar scheduling stays live after a manually restarted timer and a GC'd oneshot service.
+OnCalendar=*-*-* *:00/10:00
 RandomizedDelaySec=30s
 Persistent=true
 Unit=usd-auto-deploy.service

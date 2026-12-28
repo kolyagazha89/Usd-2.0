@@ -85,20 +85,20 @@ function StudioScreen({rows,path,go,accountId,remember,backTo,pendingResultsFocu
   return <article className="p-article usd-studio-detail" aria-label="Карточка студии">
    <Link className="u-back" to={browsePath}>Все студии автозвука</Link>
    <header className="usd-studio-heading">
-    <div className="studio-brand-line"><StudioLogo row={detail}/><div>
+    <div className="studio-brand-line"><StudioLogo row={detail} profile/><div>
     <p className="usd-studio-city"><MapPin size={16} aria-hidden/> {studio.city}</p>
-    <h2 data-studio-heading tabIndex={-1}>{detail.name}</h2></div></div>
+    <h2 data-studio-heading tabIndex={-1}>{detail.name}</h2>
+    {studio.verifiedOn&&<p className="usd-studio-verified">Контакт проверен <time dateTime={studio.verifiedOn}>{studio.verifiedOn.split('-').reverse().join('.')}</time></p>}</div></div>
     {detail.description&&<p className="studio-profile-intro">{detail.description}</p>}
-   <div className="u-actions"><a className="u-btn u-primary" href={studioContact(studio.contactUrl)} target="_blank" rel="noopener noreferrer">Связаться со студией<ArrowUpRight size={16} aria-hidden/></a>
+   <div className="studio-profile-actions"><div className="u-actions"><a className="u-btn u-primary" href={studioContact(studio.contactUrl)} target="_blank" rel="noopener noreferrer">Связаться со студией<ArrowUpRight size={16} aria-hidden/></a>
    {social.status==='ready'&&canFollowStudio(detail.id!)&&<StudioProfileFollow key={JSON.stringify([detail.id,accountId])} id={detail.id!} name={detail.name??'Студия автозвука'} accountId={accountId} returnPath={path}/>}
    </div>
    {(Boolean(portfolio)||works.length>0||externalPortfolio)&&<div className="studio-public-destinations">
     {(portfolio||works.length>0)&&<a href="#studio-portfolio" onClick={openExamples}>К примерам работ <ArrowDown size={16} aria-hidden/></a>}
     {externalPortfolio&&<a href={externalPortfolio} target="_blank" rel="noopener noreferrer" aria-label="Портфолио на другом сайте (в новой вкладке)">Портфолио на другом сайте <ArrowUpRight size={16} aria-hidden/></a>}
    </div>}
-   </header>
-   {studio.verifiedOn&&<p className="usd-studio-verified">Контакт проверен <time dateTime={studio.verifiedOn}>{studio.verifiedOn.split('-').reverse().join('.')}</time></p>}
-   {studio.services.length>0&&<><h3>Услуги</h3><ul className="usd-studio-services">{studio.services.map(service=><li key={service}>{service}</li>)}</ul></>}
+   </div></header>
+   {studio.services.length>0&&<section className="studio-profile-services" aria-label="Услуги студии"><h3>Услуги</h3><ul className="usd-studio-services">{studio.services.map(service=><li key={service}>{service}</li>)}</ul></section>}
 
    {portfolio?<StudioPublicPortfolioPage key={path} studioId={detail.id!} page={studioCataloguePage(params.get('portfolioPage'))} path={path} onOpen={work=>remember({work,card:path})}/>:<StudioPortfolio studioId={detail.id!} works={works} onOpen={work=>remember({work,card})}/>}
 

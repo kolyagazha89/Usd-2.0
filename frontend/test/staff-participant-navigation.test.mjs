@@ -32,7 +32,7 @@ test('public staff, member and admin navigation coexist, with independent button
  const [app,premium,navigation,adminShell,styles,onboarding]=await Promise.all([
   Promise.all([source('../src/App.tsx'),source('../src/StaffPortal.tsx')]).then(parts=>parts.join('\n')),source('../src/public/PremiumShell.tsx'),
   source('../src/navigation/PublicNavigation.tsx'),source('../src/admin/AdminShell.tsx'),
-  source('../src/public/premium-public.css'),
+  source('../src/navigation/grouped-public-navigation.css'),
   source('../src/participant/FirstLoginOnboarding.tsx'),
  ]);
  assert.match(premium,/const account=user\?'\/participant':'\/login'/);
@@ -47,7 +47,7 @@ test('public staff, member and admin navigation coexist, with independent button
  assert.match(onboarding,/Админ-панель/);
  assert.match(adminShell,/Вернуться на сайт/);
  assert.match(adminShell,/Мой кабинет/);
- assert.match(styles,/public-nav-admin/);
+ assert.match(styles,/grouped-nav-admin/);
 });
 
 test('participant registration uses self-scoped routes even for custom staff roles',async()=>{

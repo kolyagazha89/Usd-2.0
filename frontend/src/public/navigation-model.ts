@@ -5,7 +5,7 @@ const featureSections=[
  {id:'market',path:'/market',label:'USD Market',enabled:false,sortOrder:16},
 ] as const;
 export type NavigationAccess={
- features?:{publicEquipment?:boolean;audioTools?:boolean;marketPilot?:boolean};
+ features?:{publicEquipment?:boolean;audioTools?:boolean;marketPilot?:boolean;usdPro?:boolean};
  market?:{storefrontPaused?:boolean};
 };
 export function menuRouteAvailable(path:string,access?:NavigationAccess){
@@ -63,15 +63,45 @@ export function visiblePublicNavigationItems(navigation:SettingsNavigation,acces
  const saved=savedRows(navigation);
  return (saved??DEFAULT_PUBLIC_NAVIGATION).filter(item=>item.enabled&&menuRouteAvailable(item.path,access)).map(item=>[item.path,item.label]);
 }
+/** Studios have their own publication setting; old CMS menus do not contain this route.
+ * Keep the persisted navigation schema and mobile dock unchanged. */
+export function publicHeaderNavigationItems(navigation:SettingsNavigation,access?:NavigationAccess):string[][]{
+ const items=visiblePublicNavigationItems(navigation,access);
+ if(access?.features?.usdPro!==false){
+  const news=items.findIndex(([path])=>path==='/news');
+  items.splice(news<0?items.length:news,0,['/usd-pro','Студии']);
+ }
+ return items;
+}
+export function publicNavigationGroups(items:string[][]){
+ const groups=[
+  {id:'competitions',label:'Соревнования',items:[] as string[][]},
+  {id:'community',label:'Сообщество',items:[] as string[][]},
+  {id:'information',label:'Информация',items:[] as string[][]},
+ ];
+ const competitions=new Set(['/stages','/results','/records','/hall-of-fame']);
+ const information=new Set(['/about','/rules','/documents','/contacts','/partners']);
+ for(const entry of items){
+  if(entry[0]==='/')continue;
+  groups[competitions.has(entry[0])?0:information.has(entry[0])?2:1].items.push(entry);
+ }
+ return groups.filter(group=>group.items.length>0);
+}
+/** Studio legacy aliases should highlight only the independent Studio menu item. */
+export function publicNavigationActive(route:string,href:string){
+ const [path,query]=route.split('?');
+ const canonical=path==='/partners'&&new URLSearchParams(query).get('view')==='studios'?'/usd-pro':path;
+ return canonical===href||(href!=='/'&&canonical.startsWith(href+'/'));
+}
 /** Footer links obey the same CMS visibility, names and ordering as the header.
  * Legal documents remain independently accessible even if the menu is hidden.
  */
 export function footerPublicNavigationGroups(navigation:SettingsNavigation,access?:NavigationAccess){
  const groups={competitions:[] as string[][],community:[] as string[][],information:[] as string[][]};
  const competitions=new Set(['/stages','/results','/records','/hall-of-fame']);
- const community=new Set(['/participants','/teams','/cars','/news','/partners',...featureSections.map(item=>item.path)]);
- const information=new Set(['/about','/rules','/documents','/contacts']);
- for(const entry of visiblePublicNavigationItems(navigation,access)){
+ const community=new Set(['/participants','/teams','/cars','/news','/usd-pro',...featureSections.map(item=>item.path)]);
+ const information=new Set(['/about','/rules','/documents','/contacts','/partners']);
+ for(const entry of publicHeaderNavigationItems(navigation,access)){
   const path=entry[0];
   if(competitions.has(path))groups.competitions.push(entry);
   else if(community.has(path))groups.community.push(entry);

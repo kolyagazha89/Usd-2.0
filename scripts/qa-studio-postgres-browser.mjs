@@ -41,7 +41,7 @@ try{for(const [engine,binary] of [[chromium,process.env.USD_CHROMIUM_PATH],[webk
      const identity={...user,id:kind==='owner'?owner:'studio-stranger'};
      return route.fulfill({status:token?200:401,json:token?(url.pathname==='/auth/me'?identity:{user:identity,accessToken:'opaque-fixture-actor'}):{},headers:cors});
     }
-    if(url.pathname.startsWith(endpoints)||url.pathname==='/site-settings/public'||url.pathname.startsWith('/studio-discussions/')||url.pathname.startsWith('/studio-applications/public/')){
+    if(url.pathname.startsWith(endpoints)||url.pathname==='/site-settings/public'||url.pathname.startsWith('/studios/public')||url.pathname.startsWith('/studio-discussions/')||url.pathname.startsWith('/studio-applications/public/')){
      const reply=await fetch(api+url.pathname+url.search,{method,headers:{'content-type':rq.headers()['content-type']||'application/json',...(token?{authorization:token}:{})},body:['GET','HEAD'].includes(method)?undefined:rq.postDataBuffer()});
      if(process.env.USD_STUDIO_JOURNEY_TRACE==='1')console.log(engine.name(),kind,method,url.pathname,reply.status);
      return route.fulfill({status:reply.status,headers:{...cors,'content-type':reply.headers.get('content-type')||'application/json'},body:Buffer.from(await reply.arrayBuffer())});

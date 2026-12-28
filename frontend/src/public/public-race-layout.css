@@ -40,8 +40,5 @@ body .usd-live .public-page-heading>.u-btn{min-height:44px}
  body .usd-live .public-page-heading>.u-btn{width:auto}
 }
 body .usd-live .u-cinema-hero>.u-cinema-inner{z-index:2}
-@media(min-width:1251px){
- body .usd-live .p-public-header .public-nav-links{gap:clamp(10px,1.15vw,18px)}
- body .usd-live .p-public-header .public-nav-links>a{font-size:clamp(12px,.93vw,14px)}
-}
+
 body .usd-live .usd-latest-protocol-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px 12px}

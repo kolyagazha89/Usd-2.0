@@ -24,7 +24,7 @@ class RotationTests(unittest.TestCase):
         self.device=root.stat().st_dev
         self.now=int(time.time())
         self.stack=contextlib.ExitStack();self.addCleanup(self.stack.close)
-        for k,v in dict(ROOT_UID=os.getuid(),MOUNT=root,DEST=self.dest,MANIFESTS=self.man,POLICY=self.policy).items():
+        for k,v in dict(ROOT_UID=os.getuid(),MOUNT=root,DEST=self.dest,MANIFESTS=self.man,POLICY=self.policy,GUARD=root/"guard.json").items():
             self.stack.enter_context(patch.object(r,k,v))
         self.stack.enter_context(patch.object(r,"mount_device",return_value=self.device))
         self.stack.enter_context(patch.object(r,"locked",side_effect=contextlib.nullcontext))
@@ -139,6 +139,43 @@ class RotationTests(unittest.TestCase):
         self.assertIn("Unit=usd-local-media-retention.service",timer)
         self.assertNotIn("OnUnitInactiveSec",timer)
         self.assertNotIn("Restart=",service)
+    def test_guard_blocks_rotation_and_reviewed_pair_untouched(self):
+        a,b,c=(self.make(i) for i in range(1,4));self.policy_on()
+        pair=self.dest.parent/"reviewed"/"nonce";pair.mkdir(parents=True)
+        (pair/"rustfs.tar").write_bytes(b"fresh archive")
+        (pair/"postgres.dump").write_bytes(b"fresh database")
+        (pair/"SHA256SUMS").write_bytes(b"receipt")
+        r.GUARD.write_text("guard")
+        with contextlib.redirect_stdout(io.StringIO()),self.assertRaises(RuntimeError):r.rotate(True)
+        self.assertTrue(all((self.dest/n).exists() for n in (a,b,c)))
+        r.GUARD.unlink();r.GUARD.symlink_to(pair/"missing")
+        with contextlib.redirect_stdout(io.StringIO()),self.assertRaises(RuntimeError):r.rotate(True)
+        r.GUARD.unlink()
+        with contextlib.redirect_stdout(io.StringIO()):r.rotate(True)
+        self.assertEqual((pair/"rustfs.tar").read_bytes(),b"fresh archive")
+        self.assertEqual((pair/"postgres.dump").read_bytes(),b"fresh database")
+        self.assertEqual((pair/"SHA256SUMS").read_bytes(),b"receipt")
+    def test_daily_allowance_consumed_before_deletion(self):
+        labels=[self.make(i) for i in range(23)];self.policy_on()
+        with contextlib.redirect_stdout(io.StringIO()):r.rotate(True)
+        self.assertEqual(sum((self.dest/n).exists() for n in labels),3)
+        with contextlib.redirect_stdout(io.StringIO()),self.assertRaises(FileExistsError):r.rotate(True)
+        self.assertEqual(sum((self.dest/n).exists() for n in labels),3)
+        with patch.object(r.time,"time",return_value=self.now+86400),contextlib.redirect_stdout(io.StringIO()):r.rotate(True)
+        self.assertEqual(sum((self.dest/n).exists() for n in labels),2)
+    def test_utc_boundary_stops_old_pass_before_another_retirement(self):
+        a,b,c,d=(self.make(i) for i in range(1,5));self.policy_on()
+        original=r.os.rename
+        # First retirement starts before UTC midnight; the next must NOT use
+        # yesterday's reservation on a new day.
+        first_day=self.now//86400*86400+86399
+        current=[first_day]
+        def rename(*args):
+            original(*args);current[0]=first_day+1
+        with patch.object(r.time,"time",side_effect=lambda:current[0]),patch.object(r.os,"rename",side_effect=rename),contextlib.redirect_stdout(io.StringIO()),self.assertRaises(RuntimeError):r.rotate(True)
+        self.assertEqual(sum((self.dest/n).exists() for n in (a,b,c,d)),3)
+        with patch.object(r.time,"time",return_value=first_day+1),contextlib.redirect_stdout(io.StringIO()):r.rotate(True)
+        self.assertEqual(sum((self.dest/n).exists() for n in (a,b,c,d)),2)
     def test_lock_contention(self):
         lock=self.dest.parent/"lock";lock.touch(mode=0o600)
         # Re-enable the actual lock implementation in a separate import.

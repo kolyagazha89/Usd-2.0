@@ -22,6 +22,7 @@ DEST=MOUNT/"backups"/"rustfs"
 MANIFESTS=MOUNT/"backups"/"rustfs-manifests"
 LOCK=Path("/run/lock/usd-home-deploy.lock")
 POLICY=Path("/etc/usd-deployer/local-media-retention.json")
+GUARD=Path("/var/lib/usd-deployer/schema-mutation-intent.json")
 LABEL=re.compile(r"media[0-9a-f]{40}[0-9]{8}T[0-9]{6}Z[0-9]{1,14}")
 POLICY_BODY={"version":1,"allow_delete_verified_local_duplicates":True,
              "keep_newest_per_group":2,"minimum_age_days":7,
@@ -227,10 +228,28 @@ def review_legacy(labels):
                           "requires_independent_restore_review":True},sort_keys=True))
         require(same,"legacy snapshot content or stored metadata differs")
 
+def utc_day(now):
+    return time.strftime("%Y%m%d",time.gmtime(now))
+
+def reserve_daily_pass(device, now):
+    # Spend the entire daily allowance before deleting anything. Never retry a
+    # partially completed pass automatically, including after a service crash.
+    # UTC day marker is durable and root-private, distinct from *.json receipts.
+    private_dir(MANIFESTS,device)
+    day=utc_day(now)
+    marker=MANIFESTS/(".rotation-spent-"+day)
+    fd=os.open(marker,os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW,0o600)
+    with os.fdopen(fd,"wb") as stream:
+        stream.write(canonical({"version":1,"utc_day":day}));stream.flush();os.fsync(stream.fileno())
+    sync_dir(MANIFESTS)
+    return day
+
 def rotate(apply=False):
     with locked():
         device=mount_device();now=int(time.time())
-        if apply: authorized()
+        if apply:
+            authorized()
+            require(not os.path.lexists(GUARD),"unresolved schema mutation guard; retention refused")
         candidates,unknown,invalid=plan(device,now)
         print(json.dumps({"mode":"apply" if apply else "dry-run","unknown_retained":unknown,
                           "invalid_receipts":invalid,"candidate_count":len(candidates),
@@ -240,6 +259,7 @@ def rotate(apply=False):
         if not apply: return
         require(invalid==0,"invalid receipts; deletion refused")
         require(shutil.rmtree.avoids_symlink_attacks,"safe recursive deletion unavailable")
+        day=reserve_daily_pass(device,int(time.time())) if candidates else None
         for rec,keepers in candidates:
             # Fresh independent verification of both retained copies before
             # every removal, and an exact victim recheck. Same-disk redundancy
@@ -252,6 +272,7 @@ def rotate(apply=False):
             require(read_receipt(receipt,device,now)==rec,"candidate changed")
             quarantine=DEST/(".retiring-"+rec["label"])
             require(not quarantine.exists() and not quarantine.is_symlink(),"retirement path exists")
+            require(utc_day(int(time.time()))==day,"UTC day changed; further retirement refused")
             os.rename(victim,quarantine); sync_dir(DEST)
             # If interrupted, the private quarantine and receipt remain
             # visible to review. Subsequent runs refuse the invalid receipt.
