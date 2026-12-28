@@ -1,0 +1,153 @@
+/* Profile settings only. Keep the 4px spacing scale and existing USD tokens;
+   no shared registration, garage, authentication or public form overrides. */
+body .participant-portal.usd-member .member-profile-settings {
+ --profile-space:16px;
+ --profile-inset:24px;
+}
+body .participant-portal.usd-member .member-profile-settings .participant-page-intro {
+ margin:0 0 16px!important;padding-top:4px!important;
+}
+body .participant-portal.usd-member .member-profile-settings .participant-page-intro h1 {
+ margin:6px 0 6px!important;
+}
+body .participant-portal.usd-member .member-profile-settings .participant-page-intro p {line-height:1.45!important}
+body .participant-portal.usd-member .member-profile-settings .participant-profile-nav {
+ grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:0 0 var(--profile-space);
+}
+body .participant-portal.usd-member .member-profile-settings .participant-profile-nav-item {
+ min-height:72px;gap:8px;padding:10px 12px;border-radius:12px;
+}
+body .participant-portal.usd-member .member-profile-settings .participant-profile-nav-icon {
+ width:36px;height:36px;flex-basis:36px;border-radius:9px;
+}
+body .participant-portal.usd-member .member-profile-settings .participant-profile-nav-label {gap:3px}
+body .participant-portal.usd-member .member-profile-settings .participant-profile-nav-label strong {font-size:13px}
+body .participant-portal.usd-member .member-profile-settings > .participant-section {
+ margin:0 0 var(--profile-space)!important;padding:var(--profile-inset)!important;
+}
+body .participant-portal.usd-member .member-profile-settings > .participant-section > .participant-section-head {
+ margin:0 0 16px!important;gap:8px!important;
+}
+body .participant-portal.usd-member .member-profile-settings .participant-section-head .eyebrow {
+ margin:0 0 6px!important;
+}
+body .participant-portal.usd-member .member-profile-settings .participant-section-head h2 {margin:0!important}
+body .participant-portal.usd-member .member-profile-settings .participant-section-head p {
+ margin:8px 0 0!important;line-height:1.5!important;max-width:68ch;
+}
+body .participant-portal.usd-member .member-profile-settings .publication-preferences,
+body .participant-portal.usd-member .member-profile-settings .member-personal-profile {
+ display:grid;gap:var(--profile-space);align-items:start;
+}
+body .participant-portal.usd-member .member-profile-settings :is(.publication-preferences,.member-personal-profile) > .participant-section-head {
+ margin:0!important;
+}
+body .participant-portal.usd-member .publication-preferences > :is(p,label,.member-profile-summary,.consent-stack,.form-error,.usd-action-confirmation),
+body .participant-portal.usd-member .member-personal-profile > :is(.member-profile-summary,.participant-profile-photo-row) {
+ margin:0!important;
+}
+body .participant-portal.usd-member .publication-preferences > p {line-height:1.55;max-width:76ch}
+body .participant-portal.usd-member .publication-preferences .publication-status {
+ display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:4px 12px;
+ padding:12px 14px;border-radius:10px;overflow-wrap:anywhere;
+}
+body .participant-portal.usd-member .publication-preferences .publication-status>div {display:contents}
+body .participant-portal.usd-member .publication-preferences .publication-status strong {grid-area:1/1}
+body .participant-portal.usd-member .publication-preferences .publication-status small {
+ grid-area:2/1/3/3;font-size:12px;line-height:1.45;
+}
+body .participant-portal.usd-member .publication-preferences .publication-status>span {
+ grid-area:1/2;white-space:nowrap;align-self:start;padding:4px 8px;
+}
+body .participant-portal.usd-member .publication-preferences .publication-options {
+ display:grid;grid-template-columns:minmax(0,1fr);gap:0 24px;
+ padding:4px 16px!important;margin:0!important;border-radius:10px!important;
+}
+body .participant-portal.usd-member .publication-preferences .publication-options .consent-option {
+ display:grid!important;grid-template-columns:20px minmax(0,1fr);
+ gap:10px!important;align-items:center!important;min-height:44px;
+ padding:8px 0;margin:0;font-size:14px!important;line-height:1.4;
+ cursor:pointer;
+}
+/* The legacy unchecked tick is an empty inline pseudo-element; its border
+   can render as a stray stripe despite scale(0). Only checked ticks exist. */
+body .participant-portal.usd-member .member-profile-settings .consent-option input[type=checkbox]:not(:checked)::before {
+ content:none!important;display:none!important;
+}
+body .participant-portal.usd-member .publication-preferences .publication-options .consent-option input[type=checkbox] {
+ width:18px!important;height:18px!important;min-width:18px!important;min-height:18px!important;margin:0!important;
+ justify-self:center;
+}
+body .participant-portal.usd-member .publication-preferences .publication-options .publication-identity-option {
+ grid-column:1/-1;border-bottom:1px solid #334750;padding:12px 0;
+ min-height:48px;margin-bottom:4px;
+}
+body .participant-portal.usd-member .publication-preferences .publication-identity-option span {
+ color:#f5f6f8!important;font-weight:650;
+}
+body .participant-portal.usd-member .publication-preferences .publication-options .consent-option:has(input:disabled) {cursor:default;opacity:.72}
+body .participant-portal.usd-member .publication-preferences .publication-conditions {
+ display:grid;gap:8px;font-size:13px;line-height:1.4;
+}
+body .participant-portal.usd-member .publication-preferences .publication-conditions textarea {min-height:88px!important}
+body .participant-portal.usd-member .publication-preferences .publication-note {color:#b4bdc8!important}
+body .participant-portal.usd-member .publication-preferences .publication-note small {font-size:12px;line-height:1.5}
+body .participant-portal.usd-member .member-profile-settings :is(.publication-preferences,.member-personal-profile) .participant-form-actions {
+ margin:0!important;padding-top:16px!important;gap:12px!important;
+}
+body .participant-portal.usd-member .publication-preferences .publication-actions button {min-height:44px;white-space:normal}
+body .participant-portal.usd-member .publication-preferences.is-confirming .publication-actions {display:none!important}
+body .participant-portal.usd-member .publication-preferences > .usd-action-confirmation {
+ padding:16px;gap:10px;margin:0;border-radius:10px;
+}
+body .participant-portal.usd-member .publication-preferences > .usd-action-confirmation strong {font-size:15px;line-height:1.35}
+body .participant-portal.usd-member .publication-preferences > .usd-action-confirmation p {max-width:76ch;line-height:1.5}
+body .participant-portal.usd-member .publication-preferences .usd-action-confirmation-buttons {gap:8px}
+body .participant-portal.usd-member .member-personal-profile .member-profile-summary {
+ display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;
+ align-items:center;padding:12px 14px;
+}
+body .participant-portal.usd-member .member-personal-profile .member-profile-summary .text-button {
+ min-height:44px;max-width:140px;text-align:right;white-space:normal;line-height:1.35;
+}
+body .participant-portal.usd-member .member-personal-profile .participant-form-grid {gap:16px 20px}
+body .participant-portal.usd-member .member-personal-profile .participant-form-grid > label {gap:6px}
+body .participant-portal.usd-member .member-personal-profile .participant-phone-field {gap:8px}
+body .participant-portal.usd-member .member-personal-profile .participant-profile-photo-row {
+ gap:14px;padding:12px;margin:0;border:1px solid #2a313c;border-radius:10px;
+}
+body .participant-portal.usd-member .member-personal-profile .participant-profile-photo-row p {margin:0 0 8px}
+body .participant-portal.usd-member .member-personal-profile .participant-profile-photo-preview {
+ width:76px;height:76px;flex-basis:76px;
+}
+@media(min-width:900px){
+ body .participant-portal.usd-member .publication-preferences .publication-options {
+  grid-template-columns:repeat(2,minmax(0,1fr));padding:4px 16px 8px!important;
+ }
+}
+@media(max-width:1199px){
+ body .participant-portal.usd-member .member-profile-settings .participant-profile-nav {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:760px){
+ body .participant-portal.usd-member .member-profile-settings {--profile-space:12px;--profile-inset:16px}
+ body .participant-portal.usd-member .member-profile-settings .participant-page-intro {margin-bottom:12px!important;padding-top:0!important}
+ body .participant-portal.usd-member .member-profile-settings .participant-profile-nav {grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ body .participant-portal.usd-member .member-profile-settings .participant-profile-nav-item {min-height:60px;padding:8px 10px;gap:8px}
+ body .participant-portal.usd-member .member-profile-settings .participant-profile-nav-icon {width:32px;height:32px;flex-basis:32px}
+ body .participant-portal.usd-member .member-profile-settings .participant-profile-nav-label strong {font-size:12px}
+ body .participant-portal.usd-member .member-profile-settings .participant-profile-nav-label small {font-size:10px;line-height:1.3}
+ body .participant-portal.usd-member .publication-preferences .publication-options {padding:4px 12px!important}
+ body .participant-portal.usd-member .publication-preferences .publication-options .consent-option {font-size:13px!important}
+ body .participant-portal.usd-member .member-personal-profile .participant-form-grid {gap:12px}
+}
+@media(max-width:480px){
+ body .participant-portal.usd-member .publication-preferences .publication-actions,
+ body .participant-portal.usd-member .member-personal-profile .participant-form-actions {
+  display:grid!important;grid-template-columns:minmax(0,1fr);gap:8px!important;padding-top:12px!important;
+ }
+ body .participant-portal.usd-member .publication-preferences > .usd-action-confirmation {padding:12px}
+ body .participant-portal.usd-member .publication-preferences .usd-action-confirmation-buttons {
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)
+ }
+ body .participant-portal.usd-member .member-personal-profile .member-profile-summary .text-button {max-width:116px;font-size:12px}
+}

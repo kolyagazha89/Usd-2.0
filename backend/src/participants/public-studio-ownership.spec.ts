@@ -37,11 +37,16 @@ describe('public approved studio owner badge',()=>{
   expect(tx.$queryRaw).not.toHaveBeenCalled();
   tx.participant.findUnique.mockResolvedValue(publicPerson);
   await expect(publicOwnedStudios(db as any,'person')).resolves.toEqual([{id:id(1),name:'Студия 1'}]);
-  const sql=(tx.$queryRaw.mock.calls as any)[0][0].join('?');
+  const query=(tx.$queryRaw.mock.calls as any)[0][0];
+  const sql=query.sql;
+  expect(query.values).toContain('person');
+  expect(query.values).toContain('legal-document-photoProfileConsent-current');
   expect(sql).toContain('owner."participantId"=');
   expect(sql).toContain('owner."isActive"');
   expect(sql).toContain("app.state='ACCEPTED'");
   expect(sql).toContain("app.\"partnerId\"='studio-'||app.id");
   expect(sql).toContain('"StudioCatalogueReadSource"');
+  expect(sql).toContain('person."isPublic"=true');
+  expect(sql).toContain("person.\"publicationConsent\"->'identity'='true'::jsonb");
  });
 });

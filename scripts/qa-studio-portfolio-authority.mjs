@@ -5,6 +5,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {PrismaService} from '../backend/src/prisma/prisma.service.ts';
+import {openFixtureProfile,publicStudioFixtureLegal} from '../backend/test/studio-public-owner-fixture.ts';
 import {lockStudioSource} from '../backend/src/site-settings/studio-source.ts';
 import {writeStudioDocument} from '../backend/src/site-settings/studio-work-document.ts';
 import {
@@ -35,6 +36,10 @@ const rich=(id,url,asset)=>writeStudioDocument([],id,{mode:'create',title:'QA '+
  blocks:[{kind:'paragraph',text:'Синтетический текст'},...(asset?[{kind:'image',assetId:asset,caption:'QA',alt:'',cover:true}]:[])]},new Set(asset?[asset]:[]))[0];
 let activated=false;
 try{
+ // Stage predecessor proof already passed. Set current real linked owner consent for publication timestamps.
+ const owner=(await db.studioApplication.findUniqueOrThrow({where:{id:app},select:{userId:true}})).userId;
+ await db.siteSettings.update({where:{id:'default'},data:{legal:publicStudioFixtureLegal}});
+ await openFixtureProfile(db,owner);
  assert.equal(await state(),null);
  // Neither a normal port nor a synthetic guard by itself can activate dormant registry.
  await assert.rejects(db.$executeRaw`SELECT usd_activate_studio_portfolio_fixture(${studio})`);

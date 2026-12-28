@@ -47,8 +47,8 @@ WHERE id='rehearsal-athlete';
 -- Independent opted-in commenter. Keep the synthetic judge unlinked so that
 -- the smoke proves both rejection for staff without a public participant
 -- and the complete two-author comment lifecycle under current consent.
-INSERT INTO "Participant" (id,"firstName","lastName","isPublic","publicationConsent","publicationConsentAt","publicationConsentVersion","updatedAt")
-VALUES ('candidate-public-commenter','Commenter','Synthetic',true,'{"identity":true}',now(),
+INSERT INTO "Participant" (id,"firstName","lastName","birthDate","isPublic","publicationConsent","publicationConsentAt","publicationConsentVersion","updatedAt")
+VALUES ('candidate-public-commenter','Commenter','Synthetic','1990-01-01',true,'{"identity":true}',now(),
  'publication-vsynthetic-v1@legal-document-photoProfileConsent-garage-only',now());
 INSERT INTO "User" (id,email,"passwordHash",role,"isActive","emailVerifiedAt","participantId","updatedAt")
 VALUES ('candidate-commenter-user','candidate-commenter@example.invalid', :'judge_hash','PARTICIPANT',true,now(),'candidate-public-commenter',now());

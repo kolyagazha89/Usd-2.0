@@ -4,7 +4,7 @@ import {Prisma} from '../generated/prisma/client';
 import {mayPublish} from '../participants/publication-consent';
 import {PrismaService} from '../prisma/prisma.service';
 import type {EditGarageCommentDto,GarageCommentDto,GarageReportDto,ResolveGarageReportDto} from './garage-discussion.dto';
-import {canWriteArticleComment,requireArticleCommentProfile} from './comment-public-profile';
+import {canWriteArticleComment,requireArticleCommentProfile,publicCommentUserWhere} from './comment-public-profile';
 import {GarageJournalService} from './garage-journal.service';
 
 type Actor=AuthenticatedRequest['user'];
@@ -12,42 +12,43 @@ type Db=Prisma.TransactionClient;
 
 const pageSize=20;
 const hour=3_600_000;
-const publicCommentUser={isActive:true};
-const visibleComment={state:'VISIBLE',user:publicCommentUser} as const;
+const visibleComment=(user:Prisma.UserWhereInput)=>({state:'VISIBLE',user} as const);
 // Legacy releases read only VISIBLE comment rows. A threaded message is
 // separately published via its membership; a HIDDEN row alone is never public.
-const visibleReplyBody={state:'HIDDEN',user:publicCommentUser} as const;
-const visibleMember={hidden:false,comment:visibleReplyBody} as const;
-const publicIdentity={firstName:true,isPublic:true,publicationConsent:true,publicationConsentAt:true,publicationConsentVersion:true,
+const visibleReplyBody=(user:Prisma.UserWhereInput)=>({state:'HIDDEN',user} as const);
+const visibleMember=(user:Prisma.UserWhereInput)=>({hidden:false,comment:visibleReplyBody(user)} as const);
+const publicIdentity={id:true,firstName:true,isPublic:true,publicationConsent:true,publicationConsentAt:true,publicationConsentVersion:true,
  publicationRestrictions:true,mergeAsSource:{select:{targetId:true}}} as const;
 const identityUser={select:{isActive:true,participant:{select:publicIdentity}}} as const;
 
-function selectComment(actor?:Actor){
+function selectComment(user:Prisma.UserWhereInput,actor?:Actor){
  return {
   id:true,body:true,userId:true,createdAt:true,updatedAt:true,version:true,user:identityUser,
   thread:{select:{replyTo:{select:{state:true,user:identityUser,thread:{select:{hidden:true}}}}}},
-  _count:{select:{threadReplies:{where:visibleMember},reactions:{where:{user:publicCommentUser}}}},
+  _count:{select:{threadReplies:{where:visibleMember(user)},reactions:{where:{user}}}},
   // Unauthenticated reads never select a participant's own vote.
-  reactions:actor?{where:{userId:actor.sub},select:{commentId:true},take:1}:false,
+  reactions:actor?{where:{userId:actor.sub,user},select:{commentId:true},take:1}:false,
  } as const;
 }
 type CommentRow=Prisma.GarageArticleCommentGetPayload<{select:ReturnType<typeof selectComment>}>;
 function presentComment(comment:CommentRow,consentVersion:string,actor?:Actor){
  const name=(user:CommentRow['user'])=>{
   const person=user.participant;
-  return person&&!person.mergeAsSource&&mayPublish(person,'identity',consentVersion)?person.firstName:'Участник USD';
+  return user.isActive&&person?.firstName?.trim()&&!person.mergeAsSource&&mayPublish(person,'identity',consentVersion)?person.firstName:null;
  };
+ const author=name(comment.user);
+ if(!author)return null;
  const target=comment.thread?.replyTo;
- const targetVisible=target?.user.isActive&&(target.state==='VISIBLE'||(target.state==='HIDDEN'&&target.thread?.hidden===false));
- return {id:comment.id,body:comment.body,author:name(comment.user),createdAt:comment.createdAt,updatedAt:comment.updatedAt,
+ const targetAuthor=target&&(target.state==='VISIBLE'||(target.state==='HIDDEN'&&target.thread?.hidden===false))?name(target.user):null;
+ return {id:comment.id,body:comment.body,author,authorParticipantId:comment.user.participant!.id,createdAt:comment.createdAt,updatedAt:comment.updatedAt,
   likes:comment._count.reactions,replyCount:comment._count.threadReplies,
-  ...(target&&targetVisible?{replyToAuthor:name(target.user)}:{}),
+  ...(targetAuthor?{replyToAuthor:targetAuthor}:{}),
   ...(actor?{liked:!!comment.reactions?.length}:{}),
   ...(actor&&actor.sub===comment.userId?{mine:true,version:comment.version}:{})};
 }
 // A visible reply beneath a hidden or deactivated root must not be reachable by its own id.
-function accessibleComment(entryId:string,id:string):Prisma.GarageArticleCommentWhereInput{
- return {id:key(id),entryId,OR:[visibleComment,{...visibleReplyBody,thread:{hidden:false,root:{entryId,...visibleComment}}}]};
+function accessibleComment(entryId:string,id:string,user:Prisma.UserWhereInput):Prisma.GarageArticleCommentWhereInput{
+ return {id:key(id),entryId,OR:[visibleComment(user),{...visibleReplyBody(user),thread:{hidden:false,root:{entryId,...visibleComment(user)}}}]};
 }
 
 function key(value:string){
@@ -93,15 +94,16 @@ export class GarageDiscussionService{
   const position=pageAt(page);
   return this.db.$transaction(async tx=>{
    const {consentVersion}=await this.journal.requirePublicStory(tx,carId,entryId);
+   const publicUser=await publicCommentUserWhere(tx,consentVersion);
    const [comments,likes,reaction,canComment]=await Promise.all([
-    tx.garageArticleComment.findMany({where:{entryId,...visibleComment},select:selectComment(actor),
+    tx.garageArticleComment.findMany({where:{entryId,...visibleComment(publicUser)},select:selectComment(publicUser,actor),
      orderBy:[{createdAt:'desc'},{id:'desc'}],skip:position*pageSize,take:pageSize+1}),
-    tx.garageArticleReaction.count({where:{entryId,user:publicCommentUser}}),
+    tx.garageArticleReaction.count({where:{entryId,user:publicUser}}),
     actor?tx.garageArticleReaction.findUnique({where:{entryId_userId:{entryId,userId:actor.sub}},select:{entryId:true}}):null,
     actor?canWriteArticleComment(tx,actor.sub,consentVersion):false,
    ]);
-   const items=comments.slice(0,pageSize).map(comment=>presentComment(comment,consentVersion,actor));
-   return {enabled:true,items,likes,...(actor?{liked:Boolean(reaction),canComment}:{}),hasMore:comments.length>pageSize&&position<99};
+   const items=comments.slice(0,pageSize).map(comment=>presentComment(comment,consentVersion,actor)).filter(row=>row!==null);
+   return {enabled:true,items,likes,...(actor?{liked:Boolean(reaction&&canComment),canComment}:{}),hasMore:comments.length>pageSize&&position<99};
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
 
@@ -117,36 +119,44 @@ export class GarageDiscussionService{
   const position=pageAt(page);
   return this.db.$transaction(async tx=>{
    const {consentVersion}=await this.journal.requirePublicStory(tx,carId,entryId);
-   if(!await tx.garageArticleComment.findFirst({where:{id:key(rootId),entryId,...visibleComment},select:{id:true}})){
+   const publicUser=await publicCommentUserWhere(tx,consentVersion);
+   if(!await tx.garageArticleComment.findFirst({where:{id:key(rootId),entryId,...visibleComment(publicUser)},select:{id:true}})){
     throw new NotFoundException('Обсуждение недоступно');
    }
-   const rows=await tx.garageArticleComment.findMany({where:{entryId,...visibleReplyBody,thread:{rootId,hidden:false}},select:selectComment(actor),
+   const rows=await tx.garageArticleComment.findMany({where:{entryId,...visibleReplyBody(publicUser),thread:{rootId,hidden:false}},select:selectComment(publicUser,actor),
     orderBy:[{createdAt:'asc'},{id:'asc'}],skip:position*pageSize,take:pageSize+1});
-   return {enabled:true,items:rows.slice(0,pageSize).map(comment=>presentComment(comment,consentVersion,actor)),hasMore:rows.length>pageSize&&position<99};
+   return {enabled:true,items:rows.slice(0,pageSize).map(comment=>presentComment(comment,consentVersion,actor)).filter(row=>row!==null),hasMore:rows.length>pageSize&&position<99};
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
 
  async setCommentReaction(actor:Actor,carId:string,entryId:string,id:string,liked:boolean){
   return this.db.$transaction(async tx=>{
-   await this.journal.requirePublicStory(tx,carId,entryId);
+   await tx.$queryRaw`SELECT id FROM "SiteSettings" WHERE id='default' FOR SHARE`;
+   const {consentVersion}=await this.journal.requirePublicStory(tx,carId,entryId);
    await this.lockActor(tx,actor);
-   if(!await tx.garageArticleComment.findFirst({where:accessibleComment(entryId,id),select:{id:true}})){
+   if(liked)await requireArticleCommentProfile(tx,actor.sub,consentVersion);
+   const publicUser=await publicCommentUserWhere(tx,consentVersion);
+   if(!await tx.garageArticleComment.findFirst({where:accessibleComment(entryId,id,publicUser),select:{id:true}})){
     throw new NotFoundException('Комментарий недоступен');
    }
    const where={commentId:id,userId:actor.sub};
    if(liked)await tx.garageCommentReaction.createMany({data:[where],skipDuplicates:true});
    else await tx.garageCommentReaction.deleteMany({where});
-   return {liked,likes:await tx.garageCommentReaction.count({where:{commentId:id,user:publicCommentUser}})};
+   return {liked,likes:await tx.garageCommentReaction.count({where:{commentId:id,user:publicUser}})};
   });
  }
 
  async setReaction(actor:Actor,carId:string,entryId:string,liked:boolean){
   return this.db.$transaction(async tx=>{
-   await this.journal.requirePublicStory(tx,carId,entryId);
+   await tx.$queryRaw`SELECT id FROM "SiteSettings" WHERE id='default' FOR SHARE`;
+   const {consentVersion}=await this.journal.requirePublicStory(tx,carId,entryId);
+   await this.lockActor(tx,actor);
+   if(liked)await requireArticleCommentProfile(tx,actor.sub,consentVersion);
+   const publicUser=await publicCommentUserWhere(tx,consentVersion);
    const where={entryId,userId:actor.sub};
    if(liked)await tx.garageArticleReaction.createMany({data:[where],skipDuplicates:true});
    else await tx.garageArticleReaction.deleteMany({where});
-   return {liked,likes:await tx.garageArticleReaction.count({where:{entryId,user:publicCommentUser}})};
+   return {liked,likes:await tx.garageArticleReaction.count({where:{entryId,user:publicUser}})};
   });
  }
 
@@ -158,18 +168,20 @@ export class GarageDiscussionService{
    const {consentVersion}=await this.journal.requirePublicStory(tx,carId,entryId);
    await this.lockActor(tx,actor);
    await requireArticleCommentProfile(tx,actor.sub,consentVersion);
+   const publicUser=await publicCommentUserWhere(tx,consentVersion);
    const data={entryId,userId:actor.sub,requestKey:input.requestKey};
    const where={entryId_userId_requestKey:data};
    const replyToId=input.replyToId==null?null:key(input.replyToId);
    const existing=await tx.garageArticleComment.findUnique({where,select:{id:true,version:true,thread:{select:{replyToId:true}}}});
    if(existing){
+    if(!await tx.garageArticleComment.findFirst({where:accessibleComment(entryId,existing.id,publicUser),select:{id:true}}))throw new NotFoundException('Комментарий недоступен');
     if((existing.thread?.replyToId??null)!==replyToId)throw new ConflictException('Этот комментарий уже отправлен в другое обсуждение.');
     return {id:existing.id,version:existing.version};
    }
    const body=plain(input.body,1200);
    let threadRootId:string|null=null;
    if(replyToId){
-    const target=await tx.garageArticleComment.findFirst({where:accessibleComment(entryId,replyToId),select:{id:true,thread:{select:{rootId:true}}}});
+    const target=await tx.garageArticleComment.findFirst({where:accessibleComment(entryId,replyToId,publicUser),select:{id:true,thread:{select:{rootId:true}}}});
     if(!target)throw new NotFoundException('Комментарий недоступен');
     threadRootId=target.thread?.rootId??target.id;
    }
@@ -183,8 +195,12 @@ export class GarageDiscussionService{
 
  async editComment(actor:Actor,carId:string,entryId:string,id:string,input:EditGarageCommentDto){
   return this.db.$transaction(async tx=>{
-   await this.journal.requirePublicStory(tx,carId,entryId);
-   const where={...accessibleComment(entryId,id),userId:actor.sub};
+   await tx.$queryRaw`SELECT id FROM "SiteSettings" WHERE id='default' FOR SHARE`;
+   const {consentVersion}=await this.journal.requirePublicStory(tx,carId,entryId);
+   await this.lockActor(tx,actor);
+   await requireArticleCommentProfile(tx,actor.sub,consentVersion);
+   const publicUser=await publicCommentUserWhere(tx,consentVersion);
+   const where={...accessibleComment(entryId,id,publicUser),userId:actor.sub};
    const existing=await tx.garageArticleComment.findFirst({where,select:{version:true}});
    if(!existing)throw new NotFoundException('Комментарий недоступен');
    if(input.version!==existing.version)throw new ConflictException('Комментарий изменился. Обновите обсуждение.');
@@ -198,8 +214,9 @@ export class GarageDiscussionService{
 
  async report(actor:Actor,carId:string,entryId:string,input:GarageReportDto){
   return this.db.$transaction(async tx=>{
-   await this.journal.requirePublicStory(tx,carId,entryId);
+   const {consentVersion}=await this.journal.requirePublicStory(tx,carId,entryId);
    await this.lockActor(tx,actor);
+   const publicUser=await publicCommentUserWhere(tx,consentVersion);
    const commentId=input.commentId?key(input.commentId):null;
    const reply=commentId?await tx.garageCommentThreadReply.findFirst({where:{commentId,comment:{entryId}},select:{commentId:true}}):null;
    const targetKey=commentId?'comment:'+commentId:'article';
@@ -208,7 +225,7 @@ export class GarageDiscussionService{
     await tx.garageCommentReplyReport.findUnique({where:{commentId_userId:{commentId,userId:actor.sub}},select:{id:true}}):
     await tx.garageArticleReport.findUnique({where:{entryId_userId_targetKey:identity},select:{id:true}});
    if(existing)return {received:true};
-   if(commentId&&!await tx.garageArticleComment.findFirst({where:accessibleComment(entryId,commentId),select:{id:true}})){
+   if(commentId&&!await tx.garageArticleComment.findFirst({where:accessibleComment(entryId,commentId,publicUser),select:{id:true}})){
     throw new NotFoundException('Комментарий недоступен');
    }
    const where={userId:actor.sub,createdAt:{gte:new Date(Date.now()-24*hour)}};

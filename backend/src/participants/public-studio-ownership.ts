@@ -4,6 +4,7 @@ import {featureEnabled,featureControlsFromNavigation} from '../site-settings/fea
 import {fromStudioApplication,publicPartner} from '../site-settings/studio-placement';
 import {asStudioObject} from '../site-settings/studio-photo-registry';
 import {mayPublish,publicationVersion} from './publication-consent';
+import {publicStudioOwnerWhere} from '../site-settings/studio-public-owner';
 
 export type PublicOwnedStudio={id:string;name:string};
 
@@ -34,13 +35,14 @@ export async function publicOwnedStudios(db:PrismaService,participantId:string):
    publicationRestrictions:true,mergeAsSource:{select:{targetId:true}},
   }});
   if(participant?.mergeAsSource||!mayPublish(participant,'identity',publicationVersion(settings?.legal)))return [];
-  const rows=await tx.$queryRaw<Source[]>`
+  const rows=await tx.$queryRaw<Source[]>(Prisma.sql`
    SELECT source."studioId",source."publicMeta",source."unambiguous"
    FROM "User" owner JOIN "StudioApplication" app ON app."userId"=owner.id
    JOIN "StudioCatalogueReadSource" source ON source."studioId"=app."partnerId"
    WHERE owner."participantId"=${participantId} AND owner."isActive"
     AND app.state='ACCEPTED' AND app."partnerId"='studio-'||app.id
-   ORDER BY source."sortOrder",source."nameKey" COLLATE "C",source."studioId",source."sourcePosition"`;
+    AND ${publicStudioOwnerWhere(Prisma.sql`source."studioId"`,publicationVersion(settings?.legal))}
+   ORDER BY source."sortOrder",source."nameKey" COLLATE "C",source."studioId",source."sourcePosition"`);
   return projectPublicOwnedStudios(rows);
  },{isolationLevel:'RepeatableRead'});
 }

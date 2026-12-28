@@ -63,19 +63,22 @@ assert.ok(brandCatalog.items.length>0&&brandCatalog.items.every(row=>row.brand==
 const beforeStudio=(await request('GET','/site-settings',200,admin)).settings;
 const profile={city:'Synthetic City',services:['Synthetic installation'],verifiedOn:'2026-12-11',
  contactUrl:'https://example.invalid/contact',portfolioUrl:'https://example.invalid/portfolio',internal:'do not expose'};
-const studio={id:'isolated-pro-studio',name:'Synthetic studio',tier:'STUDIO',isActive:true,isPublished:false,studioProfile:profile};
+const studio={id:'isolated-pro-studio',name:'Synthetic studio',tier:'STUDIO',studioPlacement:'BOTH',isActive:true,isPublished:false,studioProfile:profile};
 const draftStudio=await request('PATCH','/site-settings',200,admin,{_partnersRevision:beforeStudio._partnersRevision,
  partners:[...(beforeStudio.partners??[]),studio]});
 assert.ok(!(await request('GET','/site-settings/public',200)).settings.partners.some(row=>row.id===studio.id));
 await request('PATCH','/site-settings',200,admin,{_partnersRevision:draftStudio.settings._partnersRevision,
  partners:[...(beforeStudio.partners??[]),{...studio,isPublished:true}]});
 const publishedStudio=(await request('GET','/site-settings/public',200)).settings.partners.find(row=>row.id===studio.id);
-assert.deepEqual(Object.keys(publishedStudio.studioProfile).sort(),['city','contactUrl','portfolioUrl','services','verifiedOn']);
-console.log('Brands and Pro: exact canonical brand filtering, verified studio profiles visible only after editorial publication.');
+// A legacy mixed partner card retains its partner placement, not an anonymous studio.
+assert.ok(publishedStudio);assert.equal(publishedStudio.studioPlacement,'PARTNERS');
+assert.equal('studioProfile' in publishedStudio,false);
+assert.equal((await request('GET','/studios/public/'+studio.id,200)).item,null);
+console.log('Brands and partner logos: an ownerless mixed CMS card remains a partner only, never a public studio.');
 
 const applicationPath='/studio-applications/me',applicationDesk='/studio-applications/admin';
 const application={name:'Synthetic application studio',city:'Synthetic City',services:['Synthetic wiring'],
- contactUrl:'https://example.invalid/application/contact',description:'Synthetic application; do not contact.',acknowledged:true};
+ contactUrl:'https://example.invalid/application/contact',portfolioUrl:'https://example.invalid/application/portfolio',description:'Synthetic application; do not contact.',acknowledged:true};
 await request('POST',applicationPath,401,null,application);
 await request('POST',applicationPath,400,member,{...application,acknowledged:false});
 const applicationId=(await request('POST',applicationPath,201,member,application)).id;
@@ -91,6 +94,9 @@ await request('PATCH',applicationDesk+'/'+applicationId,409,admin,{action:'ACCEP
 const adminApplication=(await request('GET','/site-settings',200,admin)).settings.partners.find(row=>row.id===reviewed.partnerId);
 assert.equal(adminApplication.isPublished,true);
 assert.equal(adminApplication.studioPlacement,'USD_PRO');
+const publicAccepted=(await request('GET','/site-settings/public',200)).settings.partners.find(row=>row.id===reviewed.partnerId);
+assert.ok(publicAccepted);assert.deepEqual(Object.keys(publicAccepted.studioProfile).sort(),['city','contactUrl','portfolioUrl','services','verifiedOn']);
+assert.equal((await request('GET','/studios/public/'+reviewed.partnerId,200)).item.id,reviewed.partnerId);
 const cabinet=(await request('GET',cabinetPath,200,member)).items.find(row=>row.id===reviewed.partnerId);
 assert.equal(cabinet.name,application.name);
 assert.deepEqual(cabinet.profile.services,application.services);

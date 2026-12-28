@@ -1,6 +1,22 @@
 /* Approved grouped public masthead. The menu is a disclosure of ordinary links,
    not an ARIA application menu; native Tab and link semantics remain intact. */
-body .public-nav-scrim.grouped-public-scrim{position:fixed;inset:0;z-index:105;display:block!important;width:100%;height:100%;margin:0;padding:0;border:0;background:rgba(3,7,13,.77)!important;touch-action:none;cursor:default}
+body .public-nav-scrim.grouped-public-scrim{position:fixed;inset:0;z-index:105;display:block!important;width:100%;height:100%;margin:0;padding:0;border:0;background:rgba(3,7,13,.77)!important;touch-action:none;cursor:default;transition:none!important}
+body .public-nav-scrim.grouped-public-scrim[data-open=false]{visibility:hidden;opacity:0}
+body .public-nav-scrim.grouped-public-scrim[data-open=true]{visibility:visible;opacity:1}
+
+/* Keep the underlying page recognizable on desktop; the full-size scrim
+   still captures pointer input, while the existing menu effect owns inert
+   background content and keyboard focus. Mobile retains its current tint. */
+@media(min-width:741px){
+ body .public-nav-scrim.grouped-public-scrim{
+  background:rgba(3,7,13,.30)!important;
+  -webkit-backdrop-filter:blur(5px);
+  backdrop-filter:blur(5px);
+ }
+}
+@media(min-width:741px){
+ html:has(.usd-live .p-public-header){background:#101821;scrollbar-color:#39434f #101821}
+}
 body .usd-live .p-public-header{position:sticky;isolation:isolate;z-index:110!important}
 body .usd-live .p-public-header .u-header-inner{overflow:visible!important}
 body .usd-live .p-public-header .grouped-public-nav{position:relative!important;display:flex!important;align-items:center;justify-content:flex-end;flex:1 1 auto;min-width:0;width:auto!important;max-width:none!important;margin-inline-start:auto;overflow:visible!important;gap:8px!important;padding:0!important}
@@ -19,8 +35,11 @@ body .usd-live .p-public-header .grouped-public-nav .grouped-nav-mobile-home,
 body .usd-live .p-public-header .grouped-public-nav .grouped-nav-mobile-account{display:none!important}
 body .usd-live .p-public-header .grouped-public-nav>.grouped-nav-desktop-account{display:inline-flex!important;gap:10px;align-items:center;min-height:44px;min-width:0;padding:11px 17px!important;margin:0 0 0 12px!important;font-size:14px!important;font-weight:650;color:#fff!important;border-radius:10px!important;text-decoration:none!important;white-space:nowrap;background:linear-gradient(#3e0711,#170509)!important;border:1px solid #ed1237!important;box-shadow:inset 0 0 20px #a1002233,0 0 16px #e9003020!important}
 body .usd-live .p-public-header .grouped-public-nav .grouped-nav-panel[data-open=false]{display:none!important}
-body .usd-live .p-public-header .grouped-public-nav .grouped-nav-panel[data-open=true]{
- display:block!important;position:absolute!important;z-index:3;top:calc(100% + 15px)!important;right:0!important;left:auto!important;
+body .usd-live .p-public-header .grouped-public-nav .grouped-nav-panel[data-open=true]{display:block!important}
+/* Keep the floating geometry during discrete display's exit frames too;
+   dropping position:absolute on close would briefly inflate the header. */
+body .usd-live .p-public-header .grouped-public-nav .grouped-nav-panel:is([data-open=true],[data-open=false]){
+ position:absolute!important;z-index:3;top:calc(100% + 15px)!important;right:0!important;left:auto!important;
  width:min(720px,calc(100vw - 32px))!important;max-width:calc(100vw - 32px)!important;height:auto!important;max-height:calc(100dvh - 100px)!important;min-height:0!important;
  padding:25px!important;background:#141d28!important;background-image:none!important;border:1px solid #39434f!important;border-radius:0 0 17px 17px!important;box-shadow:0 27px 48px #0008!important;
  color:#f7f9fc!important;overflow:auto!important;overscroll-behavior:contain;backdrop-filter:none!important;transform:none!important;box-sizing:border-box
@@ -64,8 +83,42 @@ body .usd-live .p-public-header .grouped-public-nav a:focus-visible,body .usd-li
  body .usd-live .p-public-header .grouped-public-nav .grouped-nav-panel .grouped-nav-mobile-account{display:flex!important;justify-content:center!important;align-items:center;gap:10px;margin:16px 0 0!important;min-height:48px;width:100%!important;font-size:15px!important;font-weight:650;border-radius:10px!important;color:#fff!important;text-decoration:none;background:#d92743!important;border:1px solid #ef506c!important}
 }
 
-/* Keep the bottom island visually absent while its controls are inert. */
-body:has(.grouped-nav-toggle[aria-expanded=true]) .u-mobile-dock{visibility:hidden!important}
+/* Avoid overlapping shell prompts while background controls are inert. */
+body:has(.grouped-nav-toggle[aria-expanded=true]) :is(.u-mobile-dock,.cookie-notice,.usd-install-hint){visibility:hidden!important}
+
+/* The desktop disclosure changes depth, not layout. Exit is faster than
+   entry; inert/hidden ARIA states are immediate, and the still-visible
+   scrim captures pointer input until its fade has finished. */
+@media(min-width:741px) and (prefers-reduced-motion:no-preference){
+ html:has(.usd-live .p-public-header) .public-nav-scrim.grouped-public-scrim{
+  transition:opacity 140ms ease-out,visibility 0s linear 140ms!important;
+ }
+ html:has(.usd-live .p-public-header) .public-nav-scrim.grouped-public-scrim[data-open=true]{
+  transition:opacity 180ms ease-out,visibility 0s!important;
+ }
+ @supports (transition-behavior:allow-discrete){
+  body .usd-live .p-public-header .grouped-public-nav .grouped-nav-panel{
+   opacity:0;translate:0 -4px;
+   transition:opacity 140ms ease-out,translate 140ms ease-out,display 140ms allow-discrete;
+   transition-behavior:allow-discrete;
+  }
+  body .usd-live .p-public-header .grouped-public-nav .grouped-nav-panel[data-open=true]{
+   opacity:1;translate:0 0;
+   transition:opacity 180ms ease-out,translate 180ms cubic-bezier(.16,1,.3,1),display 180ms allow-discrete;
+  }
+  @starting-style{
+   body .usd-live .p-public-header .grouped-public-nav .grouped-nav-panel[data-open=true]{opacity:0;translate:0 -4px}
+  }
+ }
+}
+@media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+ .grouped-nav-section a svg{transition:translate 150ms ease-out}
+ .grouped-nav-section a:hover svg{translate:2px 0}
+}
+@media(prefers-reduced-motion:no-preference){
+ body .usd-live .p-public-header .grouped-public-nav>.grouped-nav-toggle{transition:scale 120ms ease-out,background-color 160ms ease-out}
+ body .usd-live .p-public-header .grouped-public-nav>.grouped-nav-toggle:active{scale:.98}
+}
 body .usd-live .p-inner-page[data-studio-view="catalogue"]>.public-page-heading{margin-bottom:clamp(16px,2vw,24px)!important}
 
 @media(prefers-reduced-transparency:reduce){body .public-nav-scrim.grouped-public-scrim{background:#0d0c0f!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}}

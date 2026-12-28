@@ -179,6 +179,16 @@ jobs:
           USD_BROWSER_ENGINE=webkit node scripts/qa-studio-work-discussion.mjs
           node scripts/qa-studio-composer-reader.mjs
           USD_BROWSER_ENGINE=webkit node scripts/qa-studio-composer-reader.mjs
+      - name: Verify public comment eligibility and profile privacy confirmation
+        if: matrix.suite == 'visuals'
+        env:
+          USD_CANDIDATE_QA_WIDTHS: '390,1440'
+          USD_QA_SHOTS: candidate-browser-qa/profile-privacy
+        run: |
+          node scripts/qa-garage-discussion.mjs
+          USD_DISCUSSION_BROWSER=webkit DEST=candidate-browser-qa/garage-discussion-webkit node scripts/qa-garage-discussion.mjs
+          node scripts/profile-privacy-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/profile-privacy-browser-qa.mjs
       - name: Verify the home winner grid and empty stage banner
         if: matrix.suite == 'visuals'
         run: node scripts/qa-home-winners.mjs

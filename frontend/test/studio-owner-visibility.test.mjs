@@ -49,3 +49,11 @@ test('a same-document hide blocks old or unproven rows, and a fresh restore from
  const missing={partners:[partner,other]};
  assert.equal(withoutHiddenStudios(missing,applied,true),missing,'never materialize data missing on the public server');
 });
+
+test('closed participant profile hides approved studio until reopened without overriding moderation or an explicit hide',()=>{
+ assert.equal(studioVisibilityState({...visible,ownerPublicProfile:false}),'profile-hidden');
+ assert.equal(isStudioPubliclyVisible({...visible,ownerPublicProfile:false}),false);
+ assert.equal(isStudioPubliclyVisible({...visible,ownerPublicProfile:true}),true);
+ assert.equal(isStudioPubliclyVisible({...visible,ownerPublicProfile:true,ownerHidden:true}),false);
+ assert.equal(isStudioPubliclyVisible({...visible,ownerPublicProfile:true,isActive:false}),false);
+});

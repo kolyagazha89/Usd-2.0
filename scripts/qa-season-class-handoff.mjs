@@ -38,6 +38,8 @@ export async function verifySeasonClassHandoff({context,page,base,width}){
  const choices=title.locator('.usd-season-class-list button');
  const choice=id=>title.locator('.usd-season-class-list button[data-class="'+id+'"]');
  const selected=title.locator('.usd-season-selected'), ranks=selected.locator('li[data-place]');
+ const rankTabs=title.getByRole('navigation',{name:'Титулы выбранного направления'});
+ const switchRank=async p=>{await rankTabs.getByRole('button',{name:['Чемпионы','Вице-чемпионы','Бронзовые призёры'][p-1],exact:true}).click();await selected.locator('li[data-place="'+p+'"]').waitFor();};
  const classContext=page.locator('.usd-title-filter-summary');
  const globalProtocol=title.locator('.usd-title-season>.usd-title-heading a,.usd-title-direction>.usd-title-heading a,.usd-season-protocol a');
  await ranks.first().waitFor();
@@ -54,6 +56,8 @@ export async function verifySeasonClassHandoff({context,page,base,width}){
   if(process.env.USD_SEASON_FINALS_SCREENSHOTS)await page.screenshot({path:process.env.USD_SEASON_FINALS_SCREENSHOTS+'/'+width+'-partial-long.png'});
   assert.deepEqual(await ranks.evaluateAll(nodes=>nodes.map(el=>el.dataset.place)),['1']);
   assert.equal(await title.locator('[data-place="2"],[data-place="3"]').count(),0,'no lower medals while another class page is pending');
+  assert.ok(await rankTabs.getByRole('button',{name:'Вице-чемпионы',exact:true}).isDisabled());
+  assert.ok(await rankTabs.getByRole('button',{name:'Бронзовые призёры',exact:true}).isDisabled());
   assert.equal(await globalProtocol.count(),0,'no shared protocol can be inferred while page is partial');
   await title.getByRole('status').filter({hasText:'Не все классы'}).waitFor();
   assert.equal(await ranks.first().getByRole('link',{name:/Протокол/}).getAttribute('href'),'/results?stageId=final-a');
@@ -82,7 +86,8 @@ export async function verifySeasonClassHandoff({context,page,base,width}){
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'long selected class must not widen the page');
   const late=title.locator('[data-class="spl-9"][data-place="1"]');
   await late.waitFor();assert.deepEqual(lookups,['spl-9'],'only the applied class is requested');
-  assert.deepEqual(await title.locator('li[data-class]').evaluateAll(nodes=>nodes.map(el=>el.dataset.place)),['1','2','3']);
+  assert.deepEqual(await title.locator('li[data-class]').evaluateAll(nodes=>nodes.map(el=>el.dataset.place)),['1']);
+  for(const p of [2,3,1]){await switchRank(p);assert.equal(await ranks.count(),1);assert.equal(await ranks.locator('.usd-title-identity').getAttribute('href'),'/participants/p-9-'+p);assert.equal(await selected.locator('.usd-season-protocol .u-text-link').getAttribute('href'),manual);}
   assert.equal(await late.locator('.usd-title-measure').count(),0);
   assert.equal(await late.locator('.usd-title-identity').getAttribute('href'),'/participants/p-9-1');
   const picked=page.url();
@@ -106,9 +111,13 @@ export async function verifySeasonClassHandoff({context,page,base,width}){
    await button.click();
    assert.equal(await button.getAttribute('aria-pressed'),'true');
    assert.equal(await title.locator('.usd-season-class-list button[aria-pressed="true"]').count(),1);
-   assert.deepEqual(await ranks.evaluateAll(nodes=>nodes.map(el=>[el.dataset.class,el.dataset.place])),[1,2,3].map(p=>[id,String(p)]));
-   assert.deepEqual(await ranks.locator('.usd-title-identity').evaluateAll(nodes=>nodes.map(el=>el.getAttribute('href'))),[1,2,3].map(p=>'/participants/p-'+n+'-'+p));
-   assert.equal(await selected.locator('.usd-season-protocol a').getAttribute('href'),n===9?manual:'/results?stageId=final-a');
+   for(const p of [1,2,3,1]){
+    await switchRank(p);
+    assert.deepEqual(await ranks.evaluateAll(nodes=>nodes.map(el=>[el.dataset.class,el.dataset.place])),[[id,String(p)]]);
+    assert.equal(await ranks.locator('.usd-title-identity').getAttribute('href'),'/participants/p-'+n+'-'+p);
+    assert.equal(await selected.locator('.usd-season-protocol .u-text-link').getAttribute('href'),n===9?manual:'/results?stageId=final-a');
+    assert.equal(new URL(page.url()).searchParams.get('titlePlace'),p===1?null:String(p));
+   }
   }
   assert.equal(await title.locator('.usd-title-season>.usd-title-heading a,.usd-title-direction>.usd-title-heading a').count(),0,'mixed sources must not become one season/direction protocol');
   await choice('spl-1').click();

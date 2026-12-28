@@ -3,12 +3,15 @@ import {Prisma} from '../generated/prisma/client';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {PrismaService} from '../prisma/prisma.service';
 import {siteFeatureEnabled} from './feature-controls';
+import {lockStudioPublicOwner,publicStudioOwnerWhere,studioHasPublicOwner,studioOwnerConsentVersion} from './studio-public-owner';
 import {publicPartner} from './studio-placement';
 import {asStudioObject} from './studio-photo-registry';
 import {readStudioWorks} from './studio-profile';
 import {lockStudioForPublicWrite,sourceStudioRows} from './studio-source';
 import type {CanonicalWork} from './studio-portfolio-repository';
 import {canonicalListedWork,studioMetadataOnly} from './studio-public-portfolio';
+import {publicationVersion} from '../participants/publication-consent';
+import {publicCommentUserWhere} from '../garage-journal/comment-public-profile';
 
 type Db=Prisma.TransactionClient;
 type Actor=AuthenticatedRequest['user'];
@@ -87,6 +90,7 @@ export class StudioSocialService{
    if(!await siteFeatureEnabled(tx,'usdPro'))return {protocol:1,enabled:false,items:[],nextCursor:null};
    if(actor)await this.requireActor(tx,actor);
    const following=query.following==='1';
+   const eligibleOwner=publicStudioOwnerWhere(Prisma.sql`f."studioId"`,await studioOwnerConsentVersion(tx));
    // Index-led, small candidate window. Join the authoritative read view in the
    // same MVCC snapshot. A corrupted/stale projection cannot expose a hidden work.
    const rows=await tx.$queryRaw<Candidate[]>(Prisma.sql`
@@ -99,7 +103,7 @@ export class StudioSocialService{
           SELECT 1 FROM "StudioCatalogueReadSource" other WHERE other."studioId"=e."studioId" AND other."sourcePosition"<>e."sourcePosition")
         LIMIT 1
        ) meta ON true
-       WHERE f.present AND (${after}::bigint IS NULL OR f.sequence<${after}::bigint)
+       WHERE f.present AND ${eligibleOwner} AND (${after}::bigint IS NULL OR f.sequence<${after}::bigint)
        AND (
         (NOT coalesce(authority.active,false)
          AND (usd_studio_search_key(${city})='' OR f."cityKey"=usd_studio_search_key(${city}))
@@ -143,10 +147,12 @@ export class StudioSocialService{
    }
    const nextCursor=rows.length>scanned&&scanned>0?rows[scanned-1].sequence.toString():null;
    const topics=[...new Set(cards.flatMap(c=>c.topic?[c.topic]:[]))],studios=[...new Set(cards.map(c=>c.studioId))];
+   const socialLegal=topics.length?await tx.siteSettings.findUnique({where:{id:'default'},select:{legal:true}}):null;
+   const eligibleUser=await publicCommentUserWhere(tx,publicationVersion(socialLegal?.legal));
    const [likes,comments,votes,follows]=await Promise.all([
-    topics.length?tx.studioWorkReaction.groupBy({by:['topic'],where:{topic:{in:topics},user:{isActive:true}},_count:{_all:true}}):[],
-    topics.length?tx.studioWorkComment.groupBy({by:['topic'],where:{topic:{in:topics},isReply:false,rootId:null,state:'VISIBLE',user:{isActive:true}},_count:{_all:true}}):[],
-    actor&&topics.length?tx.studioWorkReaction.findMany({where:{userId:actor.sub,topic:{in:topics}},select:{topic:true}}):[],
+    topics.length?tx.studioWorkReaction.groupBy({by:['topic'],where:{topic:{in:topics},user:eligibleUser},_count:{_all:true}}):[],
+    topics.length?tx.studioWorkComment.groupBy({by:['topic'],where:{topic:{in:topics},isReply:false,rootId:null,state:'VISIBLE',user:eligibleUser},_count:{_all:true}}):[],
+    actor&&topics.length?tx.studioWorkReaction.findMany({where:{userId:actor.sub,user:eligibleUser,topic:{in:topics}},select:{topic:true}}):[],
     actor&&studios.length?tx.$queryRaw<{studioId:string}[]>`SELECT "studioId" FROM "StudioFollow" WHERE "userId"=${actor.sub} AND "studioId" IN (${Prisma.join(studios)})`:[],
    ]);
    const lc=new Map(likes.map(x=>[x.topic,x._count._all])),cc=new Map(comments.map(x=>[x.topic,x._count._all]));
@@ -163,8 +169,8 @@ export class StudioSocialService{
    // Follow/unfollow and publishing share a source lock, matching discussions.
    const rows=write?await lockStudioForPublicWrite(tx,id):await sourceStudioRows(tx,id);
    if(!await siteFeatureEnabled(tx,'usdPro'))throw missing();
+   const visible=rows.length===1&&!!profile(rows[0])&&(write?await lockStudioPublicOwner(tx,id,actor.sub):await studioHasPublicOwner(tx,id));
    await this.requireActor(tx,actor,write);
-   const visible=rows.length===1&&!!profile(rows[0]);
    if(!visible){
     if(action!=='unfollow')throw missing();
     // A user can remove their own stale relationship without learning whether

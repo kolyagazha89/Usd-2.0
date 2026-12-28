@@ -20,7 +20,7 @@ export default function StudioOwnerVisibility<T extends StudioVisibilitySnapshot
  const sequence=useRef(0),working=useRef(false);
  const listeners=useRef({onCommitted,onBusyChange});listeners.current={onCommitted,onBusyChange};
  const status=studioVisibilityState(snapshot),ownerHidden=snapshot.ownerHidden===true,canManage=canChangeStudioVisibility(snapshot);
- const currentIntent=canManage&&status!=='moderated'&&intent?.revision===snapshot.revision?intent:null;
+ const currentIntent=canManage&&status!=='moderated'&&!(snapshot.ownerPublicProfile===false&&intent?.hidden===false)&&intent?.revision===snapshot.revision?intent:null;
  useEffect(()=>()=>{sequence.current++;if(working.current){working.current=false;listeners.current.onBusyChange?.(false)}},[cabinetUrl]);
  useEffect(()=>{
   if(pending||disabled||!focus.current)return;
@@ -99,17 +99,17 @@ export default function StudioOwnerVisibility<T extends StudioVisibilitySnapshot
   <header className="usd-studio-visibility-head">
    <h4 id={title}>Видимость студии</h4>
    <span className="usd-studio-visibility-state" data-state={feedback.unknown?'unknown':status}>
-    {feedback.unknown?'Проверьте статус':status==='visible'?'В каталоге':status==='owner-hidden'?'Скрыта вами':'Публикация недоступна'}
+    {feedback.unknown?'Проверьте статус':status==='visible'?'В каталоге':status==='owner-hidden'?'Скрыта вами':status==='profile-hidden'?'Закрытый профиль':'Публикация недоступна'}
    </span>
   </header>
   <p>{feedback.unknown?'Дождитесь проверки сервера. Карточку повторно не меняем.':status==='moderated'
    ?(ownerHidden?'Администрация отключила публикацию. Ваше скрытие тоже сохранено.':'Администрация отключила публикацию. Показать студию из кабинета пока нельзя.')
    :status==='owner-hidden'?'Посетители не видят карточку и опубликованные работы. В кабинете всё сохранилось.'
-    :'Посетители видят карточку и опубликованные работы. Студию можно временно скрыть.'}</p>
+    :status==='profile-hidden'?'Студия скрыта, пока профиль участника закрыт. Вы можете отдельно оставить студию скрытой и после открытия профиля.':'Посетители видят карточку и опубликованные работы. Студию можно временно скрыть.'}</p>
   {feedback.error&&<p className="usd-studio-visibility-error" role="alert">{feedback.error}</p>}
   {feedback.notice&&<p role="status">{feedback.notice}</p>}
   {feedback.unknown?<button type="button" className="u-btn u-quiet" onClick={()=>void refresh()} disabled={pending||otherBusy}>{pending?'Проверяем…':'Проверить видимость'}</button>:
-   status==='moderated'?null:currentIntent?<div className="usd-studio-visibility-confirm" role="group" aria-labelledby={confirmTitle}>
+   status==='moderated'||snapshot.ownerPublicProfile===false&&ownerHidden?null:currentIntent?<div className="usd-studio-visibility-confirm" role="group" aria-labelledby={confirmTitle}>
     <p id={confirmTitle}>{currentIntent.hidden?'Скрыть карточку и её работы из публичного каталога USD?':'Снова показать карточку и уже опубликованные работы? Черновики не будут опубликованы.'}</p>
     <div className="usd-studio-visibility-actions">
      <button ref={confirmRef} type="button" className="u-btn u-quiet" disabled={pending||otherBusy} onClick={()=>void commit(currentIntent)}>

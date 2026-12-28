@@ -3,6 +3,7 @@ import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
 import {siteFeatureEnabled} from './feature-controls';
 import {publicationVersion} from '../participants/publication-consent';
+import {publicStudioOwnerWhere,studioHasPublicOwner,studioOwnerConsentVersion} from './studio-public-owner';
 import {publicStudioOwner,studioOwnerSelect} from './studio-identities';
 import {fromStudioApplication,publicPartner,publicPartnerCard} from './studio-placement';
 import {rewriteLegacyPublicMediaUrls} from './legacy-media-url';
@@ -62,16 +63,17 @@ function result<Rows>(enabled:boolean,position:number,size:number,total:number,i
  * as the old publisher, keeping only their positions, never all manuscripts. */
 async function eligibility(tx:Db){
  const allowed:number[]=[];
+ const owner=publicStudioOwnerWhere(Prisma.sql`entry."studioId"`,await studioOwnerConsentVersion(tx));
  let after=0;
  for(;;){
   const rows=await tx.$queryRaw<{sourcePosition:number;publicMeta:Prisma.JsonValue}[]>(Prisma.sql`
    SELECT entry."sourcePosition",entry."publicMeta" FROM "StudioCatalogueReadSource" entry
-   WHERE ${uniqueCandidate} AND NOT (${certified}) AND entry."sourcePosition">${after}
+   WHERE ${uniqueCandidate} AND ${owner} AND NOT (${certified}) AND entry."sourcePosition">${after}
    ORDER BY entry."sourcePosition" LIMIT ${legacyBatchSize}`);
   for(const row of rows){if(studio(row.publicMeta))allowed.push(row.sourcePosition);after=row.sourcePosition;}
   if(rows.length<legacyBatchSize)break;
  }
- return Prisma.sql`${uniqueCandidate} AND ((${certified}) OR entry."sourcePosition" IN (
+ return Prisma.sql`${uniqueCandidate} AND ${owner} AND ((${certified}) OR entry."sourcePosition" IN (
   SELECT value::integer FROM jsonb_array_elements_text(${JSON.stringify(allowed)}::jsonb)))`;
 }
 async function cityPage(tx:Db,eligible:Prisma.Sql,position:number,search:string){
@@ -143,7 +145,7 @@ export class StudioCatalogService {
   if(workId!==undefined&&!/^[a-z0-9_-]{1,128}$/i.test(workId))throw new BadRequestException('Некорректная работа студии.');
   return this.db.$transaction(async tx=>{
    const enabled=await siteFeatureEnabled(tx,'usdPro');
-   if(!enabled)return {protocol:1,enabled,item:null};
+   if(!enabled||!await studioHasPublicOwner(tx,id))return {protocol:1,enabled,item:null};
    const rows=await tx.$queryRaw<{payload:Prisma.JsonValue;unambiguous:boolean;relational:boolean}[]>`
     SELECT CASE WHEN authority.active THEN source.payload #- '{studioProfile,works}' ELSE source.payload END AS payload,source."unambiguous",coalesce(authority.active,false) AS relational
     FROM "StudioCatalogueReadSource" source LEFT JOIN "StudioPortfolioAuthority" authority ON authority."studioId"=source."studioId"
@@ -173,7 +175,7 @@ export class StudioCatalogService {
    * endpoint to discover an owner behind a hidden, invalid or ambiguous card. */
  async owner(id:string){
   if(!validStudioId(id))throw new BadRequestException('Некорректная студия.');
-  if(!fromStudioApplication(id))return {owner:null};
+  if(!fromStudioApplication(id)||id!==id.toLowerCase())return {owner:null};
   return this.db.$transaction(async tx=>{
    if(!await siteFeatureEnabled(tx,'usdPro'))return {owner:null};
    const rows=await tx.$queryRaw<{publicMeta:Prisma.JsonValue;unambiguous:boolean}[]>`
@@ -189,7 +191,7 @@ export class StudioCatalogService {
   if(!validStudioId(id))throw new BadRequestException('Некорректная студия.');
   const position=page(at);
   return this.db.$transaction(async tx=>{
-   if(!await siteFeatureEnabled(tx,'usdPro'))return {...result(false,position,pageSize,0,[]),relational:false};
+   if(!await siteFeatureEnabled(tx,'usdPro')||!await studioHasPublicOwner(tx,id))return {...result(false,position,pageSize,0,[]),relational:false};
    const rows=await tx.$queryRaw<{payload:Prisma.JsonValue;unambiguous:boolean;relational:boolean;listedCount:number|null}[]>`
     SELECT CASE WHEN authority.active THEN source.payload #- '{studioProfile,works}' ELSE source.payload END AS payload,source."unambiguous",coalesce(authority.active,false) AS relational,authority."listedCount"
     FROM "StudioCatalogueReadSource" source LEFT JOIN "StudioPortfolioAuthority" authority ON authority."studioId"=source."studioId"

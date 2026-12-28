@@ -1,3 +1,4 @@
+import StudioPublicProfileNotice from './StudioPublicProfileNotice';
 import {useEffect,useId,useLayoutEffect,useRef,useState,type FormEvent,type MouseEvent} from 'react';
 import {ArrowDown,ArrowUp} from 'lucide-react';
 import StudioLogoEditor from './StudioLogoEditor';
@@ -18,10 +19,11 @@ const workLimit=8;
 
 export {PhotoPreview} from './StudioPrivatePhoto';
 
-export type StudioCabinetCard={portfolioProtocol?:2;canManageStudioLogo?:boolean;photoUrl?:string|null;canComposeStudioWork?:boolean;canOrderStudioWorks?:boolean;ownerHidden?:boolean;ownerVisibilityVersion?:number;canManageStudioVisibility?:boolean;archivedWorks?:{id:string;title:string}[];id:string;revision?:string;name:string;description:string;profile:StudioProfile;isPublished:boolean;isActive:boolean};
+export type StudioCabinetCard={portfolioProtocol?:2;canManageStudioLogo?:boolean;photoUrl?:string|null;canComposeStudioWork?:boolean;canOrderStudioWorks?:boolean;ownerHidden?:boolean;ownerPublicProfile?:boolean;ownerVisibilityVersion?:number;canManageStudioVisibility?:boolean;archivedWorks?:{id:string;title:string}[];id:string;revision?:string;name:string;description:string;profile:StudioProfile;isPublished:boolean;isActive:boolean};
 type Card=StudioCabinetCard;
 export function useStudioCabinet(accountId?:string){
- const resource=usePublicResource<{items:Card[]}>(accountId?endpoint:'');
+ const resource=usePublicResource<{items:Card[];ownerPublicProfile?:boolean}>(accountId?endpoint:'');
+ useEffect(()=>{if(!accountId)return;const refresh=()=>{if(document.visibilityState==='visible')resource.retry()};const restore=(event:PageTransitionEvent)=>{if(event.persisted)resource.retry()};document.addEventListener('visibilitychange',refresh);window.addEventListener('usd:participant-publication-changed',refresh);window.addEventListener('pageshow',restore);return()=>{document.removeEventListener('visibilitychange',refresh);window.removeEventListener('usd:participant-publication-changed',refresh);window.removeEventListener('pageshow',restore)}},[accountId]);
  // A mismatched API response must not break browsing or imply that ownership was lost.
  if(accountId&&!Array.isArray(resource.data?.items)){
   return {...resource,data:undefined,failed:!resource.loading};
@@ -34,7 +36,7 @@ export function StudioCabinet({accountId,resource}:{accountId?:string;resource:R
  return <section className="p-section usd-studio-cabinet" aria-label="Кабинет студии">
   <Link className="u-back" to={studioPath}>Каталог студий автозвука</Link>
   <div className="studio-cabinet-top"><h2 data-studio-heading tabIndex={-1}>Кабинет студии</h2>
-   {!!resource.data?.items.length&&<Link className="studio-owner-link" to={studioPath+'&apply=1'} onClick={(event:MouseEvent<HTMLAnchorElement>)=>{if(drafts.size&&!window.confirm('В кабинете есть несохранённые изменения. Открыть заявку без них?'))event.preventDefault();}}>Добавить ещё студию</Link>}</div>
+   {!!resource.data?.items.length&&resource.data?.ownerPublicProfile!==false&&<Link className="studio-owner-link" to={studioPath+'&apply=1'} onClick={(event:MouseEvent<HTMLAnchorElement>)=>{if(drafts.size&&!window.confirm('В кабинете есть несохранённые изменения. Открыть заявку без них?'))event.preventDefault();}}>Добавить ещё студию</Link>}</div>
   {!accountId?<><p>Кабинет доступен владельцу после подтверждения заявки.</p><Link className="u-btn u-primary" to={'/login?next='+encodeURIComponent(studioCabinetPath)}>Войти в USD</Link></>:
    resource.loading&&!resource.data?<p role="status">Загружаем ваши студии…</p>:
    resource.failed&&!resource.data?<p role="alert">Не удалось загрузить кабинет. <button className="u-btn u-quiet" onClick={resource.retry}>Повторить</button></p>:
@@ -53,6 +55,7 @@ const sameOrder=(a:string[],b:string[])=>a.length===b.length&&a.every((id,index)
 function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts:Map<string,StudioProfileDraft>}){
  const headingId=useId(),portfolioId=useId(),profileId=useId(),servicesHelpId=useId();
  const [saved,setSaved]=useState(card),[archivedWorks,setArchivedWorks]=useState(card.archivedWorks??[]);
+ useEffect(()=>{if(card.ownerPublicProfile===undefined)return;setSaved(previous=>previous.ownerPublicProfile===card.ownerPublicProfile?previous:{...previous,ownerPublicProfile:card.ownerPublicProfile,canComposeStudioWork:card.canComposeStudioWork,canOrderStudioWorks:card.canOrderStudioWorks,canManageStudioLogo:card.canManageStudioLogo})},[card.ownerPublicProfile,card.canComposeStudioWork,card.canOrderStudioWorks,card.canManageStudioLogo]);
  const [description,setDescription]=useState(card.description),[services,setServices]=useState(card.profile.services.join('; '));
  const [operation,setOperation]=useState<'profile'|'restore'|'visibility'|'logo'|'order-save'|'order-refresh'|null>(null);
  const [profileFeedback,setProfileFeedback]=useState<Feedback>({}),[workFeedback,setWorkFeedback]=useState<Feedback>({});
@@ -281,6 +284,7 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
     {isStudioPubliclyVisible(saved)&&<Link className="u-text-link" to={studioCardPath(card.id)}>Открыть публичную страницу</Link>}
     <button className="u-text-link studio-cabinet-settings-link" type="button" onClick={()=>{settingsSection.current?.focus({preventScroll:true});settingsSection.current?.scrollIntoView({block:'start'});}}>Настройки студии</button>
    </div></header>
+  {saved.ownerPublicProfile===false&&<StudioPublicProfileNotice/>}
   {saved.portfolioProtocol===2?<StudioOwnerPortfolio card={saved} writerLink={writerLink} guardWriterLink={guardWriterLink} disabled={busy} onPreview={(_workId,target)=>beginStudioPreview({account:accountId,author:card.id,source:studioPreviewSource(location.pathname+location.search),target,scroll:window.scrollY,drafts})}/>:<section className="usd-studio-cabinet-portfolio" aria-labelledby={portfolioId}>
    <header className="usd-studio-cabinet-section-head"><h4 id={portfolioId}>Портфолио</h4>
     {!order&&<div className="usd-studio-cabinet-portfolio-actions">

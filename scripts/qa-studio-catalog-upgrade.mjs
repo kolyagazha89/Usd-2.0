@@ -76,6 +76,15 @@ try{
  await pg.query(`INSERT INTO "User"(id,email,"passwordHash",role,"updatedAt","emailVerifiedAt")
   SELECT id,id||'@example.invalid','synthetic',CASE WHEN id=$2 THEN 'ADMIN'::"UserRole" ELSE 'PARTICIPANT'::"UserRole" END,now(),now()
   FROM unnest($1::text[]) id`,[users,admin]);
+ // Historical public contributions must already belong to real consenting
+ // participants before migrations, not be fabricated by the new reader.
+ // Use the same synthetic current document as the studio-owner gate fixture.
+ const consentDoc='legal-document-photoProfileConsent-owner-gate-fixture';
+ const legal={legalApproved:true,legalVersion:'1',documents:{photoProfileConsent:{targetId:consentDoc,url:'/test/consent'}}};
+ await pg.query(`INSERT INTO "Participant"(id,"firstName","lastName","isPublic","publicationConsent","publicationConsentAt","publicationConsentVersion","updatedAt")
+  SELECT 'fixture-public-'||id,'Участник','Тестовый',true,'{"identity":true}'::jsonb,now(),$2,now()
+  FROM unnest($1::text[]) id`,[[owner,other],'publication-v1@'+consentDoc]);
+ await pg.query(`UPDATE "User" SET "participantId"='fixture-public-'||id WHERE id=ANY($1::text[])`,[[owner,other]]);
  const archiveProfile={studioWorkArchive:[{id:archive,title:'Архив не меняется'}],
   studioWorkUploads:[{id:photo,contentType:'image/png'}],studioLogoUploads:[{id:logo,contentType:'image/png'}]};
  await pg.query(`INSERT INTO "StudioApplication"(id,"userId",name,"nameKey",profile,state,"partnerId","resolvedAt")
@@ -88,8 +97,8 @@ try{
   VALUES('old-comment',$1,$2,'old-request','fixture','Старый комментарий',now())`,[topic,other]);
  await pg.query(`INSERT INTO "StudioCommentReaction"("commentId","userId") VALUES('old-comment',$1)`,[owner]);
  await pg.query(`INSERT INTO "SiteSettings"(id,branding,homepage,stream,"liveResults",navigation,contacts,social,seo,legal,footer,registration,partners,"updatedAt")
-  VALUES('default','{}','{}','{}','{}','{"featureControls":{"usdPro":true}}','{}','{}','{}','{}','{}','{}',$1::jsonb,now()) ON CONFLICT(id) DO UPDATE SET navigation=EXCLUDED.navigation,partners=EXCLUDED.partners`,[JSON.stringify(partners)]);
- const sourceTables=['SiteSettings','StudioApplication','StudioWorkReaction','StudioWorkComment','StudioCommentReaction','User'];
+  VALUES('default','{}','{}','{}','{}','{"featureControls":{"usdPro":true}}','{}','{}','{}',$2::jsonb,'{}','{}',$1::jsonb,now()) ON CONFLICT(id) DO UPDATE SET navigation=EXCLUDED.navigation,partners=EXCLUDED.partners,legal=EXCLUDED.legal`,[JSON.stringify(partners),JSON.stringify(legal)]);
+ const sourceTables=['SiteSettings','StudioApplication','StudioWorkReaction','StudioWorkComment','StudioCommentReaction','User','Participant'];
  const snapshot=async()=>Promise.all(sourceTables.map(async name=>{
   const rows=(await pg.query(`SELECT to_jsonb(row) AS row FROM "${name}" row ORDER BY to_jsonb(row)::text`)).rows;
   const filenode=(await pg.query('SELECT pg_relation_filenode($1::regclass)::text AS node',['"'+name+'"'])).rows[0].node;

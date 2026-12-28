@@ -1,3 +1,4 @@
+import StudioPublicProfileNotice from './StudioPublicProfileNotice';
 import {useRef} from 'react';
 import {PremiumNavigation,Link} from '../public/PremiumUI';
 import {usePublicResource} from '../public/use-public-resource';
@@ -35,6 +36,6 @@ export default function StudioWriterRoute({account,path,go}:{account:string;path
  return <PremiumNavigation.Provider value={go}><StudioRouteStyles/>{ready&&card?
   <StudioWorkWriter previewing={isPreview} showPreview={showPreview} resume={resume} key={[account,author,target].join(':')} card={card} account={account} work={work} canonical={canonicalMode?canonical.data?.scope:undefined} requestedId={target==='new'?undefined:target??undefined}/>:
   <main className="studio-author-route"><header><Link to={studioCabinetPath}>В кабинет студии</Link><h1>{isPreview?'Предпросмотр работы':'Редактор работы'}</h1></header>
-   {archived&&!waiting&&!failed?<p role="status">Работа в архиве. Чтобы продолжить редактирование, верните её в портфолио в кабинете студии. Черновик в этой вкладке сохраняется.</p>:<StudioAuthorStatus retry={!waiting&&failed?()=>{resources.retry();settings.retry();canonical.retry()}:undefined} unavailable={!waiting&&!failed}/>}
+   {card?.ownerPublicProfile===false&&!waiting&&!failed?<StudioPublicProfileNotice/>:archived&&!waiting&&!failed?<p role="status">Работа в архиве. Чтобы продолжить редактирование, верните её в портфолио в кабинете студии. Черновик в этой вкладке сохраняется.</p>:<StudioAuthorStatus retry={!waiting&&failed?()=>{resources.retry();settings.retry();canonical.retry()}:undefined} unavailable={!waiting&&!failed}/>}
   </main>}</PremiumNavigation.Provider>;
 }

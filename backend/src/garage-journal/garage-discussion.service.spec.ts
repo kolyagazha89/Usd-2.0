@@ -4,17 +4,16 @@ import {GarageDiscussionService} from './garage-discussion.service';
 
 const author={sub:'u1',role:'PARTICIPANT'} as const;
 const moderator={sub:'moderator',role:'ADMIN'} as const;
-const comment={id:'comment',userId:'u1',body:'Как закрепили?',version:1,createdAt:new Date('2026-12-13'),updatedAt:new Date('2026-12-13'),
- user:{participant:{firstName:'Подписчик',isPublic:false,mergeAsSource:null}},
- _count:{threadReplies:0,reactions:0},reactions:[]};
 const article={id:'story',carId:'car',version:2,title:'Постройка'};
 const consentVersion='publication-v4@legal-document-photoProfileConsent-fixture';
-const profile={isPublic:true,publicationConsent:{identity:true},publicationConsentAt:new Date(),publicationConsentVersion:consentVersion,publicationRestrictions:null,mergeAsSource:null};
+const profile={id:'participant-u1',firstName:'Подписчик',isPublic:true,publicationConsent:{identity:true},publicationConsentAt:new Date(),publicationConsentVersion:consentVersion,publicationRestrictions:null,mergeAsSource:null};
 const key='5ee7674d-be3f-4ecc-aa36-bffb4677c158';
+const comment={id:'comment',userId:'u1',body:'Как закрепили?',version:1,createdAt:new Date('2026-12-13'),updatedAt:new Date('2026-12-13'),
+ user:{isActive:true,participant:profile},_count:{threadReplies:0,reactions:0},reactions:[]};
 
 function fixture(){
  const tx={
-  $queryRaw:jest.fn<any>().mockResolvedValue([{id:'u1'}]),
+  $queryRaw:jest.fn<any>().mockImplementation(async(sql:TemplateStringsArray)=>sql.join('').includes('SELECT DISTINCT')?[{version:consentVersion,restrictions:null}]:[{id:'u1'}]),
   user:{findUnique:jest.fn<any>().mockResolvedValue({isActive:true,participant:profile})},
   garageArticleReaction:{count:jest.fn<any>().mockResolvedValue(1),findUnique:jest.fn<any>().mockResolvedValue(null),
    createMany:jest.fn<any>().mockResolvedValue({count:1}),deleteMany:jest.fn<any>().mockResolvedValue({count:1})},
@@ -39,15 +38,17 @@ function fixture(){
  return {tx,journal,service:new GarageDiscussionService(db as any,journal as any)};
 }
 
-test('projects only public comment content and uses a neutral label when profile consent is unavailable',async()=>{
+test('projects only public authors and hides unexpected nonpublic rows without a placeholder',async()=>{
  const {tx,service}=fixture();
  const result=await service.publicThread('car','story');
- expect(result).toMatchObject({likes:1,items:[{id:'comment',author:'Участник USD',body:'Как закрепили?'}]});
+ expect(result).toMatchObject({likes:1,items:[{id:'comment',author:'Подписчик',authorParticipantId:'participant-u1',body:'Как закрепили?'}]});
  expect(Object.hasOwn(result.items[0],'userId')).toBe(false);
  expect(Object.hasOwn(result.items[0],'user')).toBe(false);
  expect(tx.garageArticleComment.findMany).toHaveBeenCalledWith(expect.objectContaining({
-  where:expect.objectContaining({entryId:'story',state:'VISIBLE',user:{isActive:true}}),
+  where:expect.objectContaining({entryId:'story',state:'VISIBLE',user:expect.objectContaining({isActive:true,participant:expect.anything()})}),
  }));
+ tx.garageArticleComment.findMany.mockResolvedValueOnce([{...comment,user:{isActive:true,participant:{...profile,isPublic:false}}}]);
+ expect((await service.publicThread('car','story')).items).toEqual([]);
 });
 
 test('hidden articles reject reads, reactions, comments and reports before touching discussion records',async()=>{
@@ -167,7 +168,7 @@ test.each([
  ['obsolete publication consent',{...profile,publicationConsentVersion:'publication-v3@legal-document-photoProfileConsent-old'}],
  ['restricted publication',{...profile,publicationRestrictions:'requires review'}],
  ['merged source',{...profile,mergeAsSource:{targetId:'canonical'}}],
-])('blocks roots and replies from %s but keeps reads and reactions',async(_label,participant)=>{
+])('blocks roots, replies and new reactions from %s but keeps reads',async(_label,participant)=>{
  const {tx,service}=fixture();
  tx.user.findUnique.mockResolvedValue({isActive:true,participant});
  expect(await service.memberThread(author,'car','story')).toMatchObject({canComment:false,items:[{id:'comment'}]});
@@ -175,6 +176,8 @@ test.each([
   await expect(service.createComment(author,'car','story',{requestKey:key,body:'Новый текст',replyToId})).rejects.toBeInstanceOf(ForbiddenException);
  }
  expect(tx.garageArticleComment.create).not.toHaveBeenCalled();
- await service.setReaction(author,'car','story',true);
- expect(tx.garageArticleReaction.createMany).toHaveBeenCalled();
+ await expect(service.setReaction(author,'car','story',true)).rejects.toBeInstanceOf(ForbiddenException);
+ expect(tx.garageArticleReaction.createMany).not.toHaveBeenCalled();
+ await service.setReaction(author,'car','story',false);
+ expect(tx.garageArticleReaction.deleteMany).toHaveBeenCalled();
 });

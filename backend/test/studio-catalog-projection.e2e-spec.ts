@@ -1,3 +1,4 @@
+import {preparePopulatedStudioOwners,canonicalLegacyStudio,acceptedPublicFixtureCards,publicStudioFixtureLegal,openFixtureProfile,fixtureParticipantId} from './studio-public-owner-fixture';
 import {ValidationPipe,type INestApplication} from '@nestjs/common';
 import {Reflector} from '@nestjs/core';
 import {JwtService} from '@nestjs/jwt';
@@ -43,6 +44,7 @@ suite('paginated studio catalogue after incremental PostgreSQL 18 upgrade',()=>{
   if(Number(version.number)<180000||Number(version.number)>=190000||await pg.user.count()!==263||
    await pg.studioApplication.count()!==261||await pg.studioWorkComment.count()!==1)
    throw new Error('Run qa-studio-catalog-upgrade.mjs on an empty PG18 before this test');
+  await preparePopulatedStudioOwners(pg);
   const jwt=new JwtService({secret:'disposable-studio-catalog-fixture'}),reflector=module.get(Reflector);
   app.useGlobalGuards(new JwtAuthGuard(jwt,reflector,pg),new RolesGuard(reflector,pg));
   app.useGlobalPipes(new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true}));await app.init();
@@ -66,9 +68,10 @@ suite('paginated studio catalogue after incremental PostgreSQL 18 upgrade',()=>{
    ids.push(...current.items.map((row:any)=>row.id));
   }
   expect(ids).toHaveLength(264);expect(new Set(ids).size).toBe(264);expect(current.nextPage).toBeNull();
-  expect(ids).toEqual(expect.arrayContaining([studioId,'legacy-ipv6','manual-both','legacy-'+ 'x'.repeat(120)]));
+  expect(ids).toEqual(expect.arrayContaining([studioId,canonicalLegacyStudio.ipv6,canonicalLegacyStudio.both,canonicalLegacyStudio.long]));
   expect(ids).not.toContain('legacy-'+ 'x'.repeat(170));expect(ids).not.toContain('\u00a0');expect(ids).not.toContain('.');
-  const oldId=(await http.get(publicList+'/legacy-'+ 'x'.repeat(120)).expect(200)).body.item;
+  for(const manual of ['legacy-ipv6','manual-both','legacy-'+'x'.repeat(120)]){expect(ids).not.toContain(manual);expect((await http.get(publicList+'/'+manual).expect(200)).body.item).toBeNull()}
+  const oldId=(await http.get(publicList+'/'+canonicalLegacyStudio.long).expect(200)).body.item;
   expect(oldId).toMatchObject({name:'Студия автозвука',isActive:true,isPublished:true});expect(oldId).not.toHaveProperty('description');
   await http.get(publicList+'/legacy-'+ 'x'.repeat(170)).expect(400);
   for(const id of ['official-studio','general-sponsor','draft-studio','invalid-studio','malformed-studio','ambiguous-studio','invalid-port','invalid-space','invalid-date',
@@ -133,6 +136,16 @@ suite('paginated studio catalogue after incremental PostgreSQL 18 upgrade',()=>{
   await http.get('/studio-applications/public/'+studioId+'/photos/'+logo).expect(200);
   const state=(await http.get(discussion).expect(200)).body;
   expect(state).toMatchObject({likes:1,items:[{id:'old-comment',body:'Старый комментарий',likes:1}]});
+  const commenter=await pg.user.findUniqueOrThrow({where:{id:other},select:{participantId:true}});
+  expect(commenter.participantId).toBe('fixture-public-'+other);
+  await pg.participant.update({where:{id:commenter.participantId!},data:{isPublic:false}});
+  try{
+   expect((await http.get(discussion).expect(200)).body).toMatchObject({likes:0,items:[]});
+   expect(await pg.studioWorkComment.findUniqueOrThrow({where:{id:'old-comment'}})).toMatchObject({topic:studioId+':'+work,body:'Старый комментарий'});
+   expect(await pg.studioWorkReaction.count({where:{topic:studioId+':'+work}})).toBe(1);
+   expect(await pg.studioCommentReaction.count({where:{commentId:'old-comment'}})).toBe(1);
+  }finally{await pg.participant.update({where:{id:commenter.participantId!},data:{isPublic:true}});}
+  expect((await http.get(discussion).expect(200)).body).toEqual(state);
   const own=(await http.get(cabinet).set('Authorization',tokens[owner]).expect(200)).body.items[0];
   expect(own.profile.works[0].id).toBe(work);expect(own.archivedWorks).toEqual([{id:archive,title:'Архив не меняется'}]);
   expect((await http.get(cabinet).set('Authorization',tokens[other]).expect(200)).body.items).toEqual([]);

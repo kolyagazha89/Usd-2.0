@@ -1,18 +1,18 @@
 export type StudioVisibilitySnapshot={
  id:string;revision?:string;name:string;description:string;
- isActive:boolean;isPublished:boolean;ownerHidden?:boolean;ownerVisibilityVersion?:number;canManageStudioVisibility?:boolean;profile:{services:string[]};
+ isActive:boolean;isPublished:boolean;ownerHidden?:boolean;ownerPublicProfile?:boolean;ownerVisibilityVersion?:number;canManageStudioVisibility?:boolean;profile:{services:string[]};
 };
-export type StudioVisibilityState='visible'|'owner-hidden'|'moderated';
+export type StudioVisibilityState='visible'|'owner-hidden'|'moderated'|'profile-hidden';
 export const studioVisibilityChanged='usd:studio-visibility-changed';
 export type StudioVisibilityChange={id:string;visible:boolean;ownerHidden:boolean;version?:number};
 const safeVersion=(value:unknown):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0;
 
-export function studioVisibilityState(row:Pick<StudioVisibilitySnapshot,'isActive'|'isPublished'|'ownerHidden'>):StudioVisibilityState{
- return !row.isActive||!row.isPublished?'moderated':row.ownerHidden?'owner-hidden':'visible';
+export function studioVisibilityState(row:Pick<StudioVisibilitySnapshot,'isActive'|'isPublished'|'ownerHidden'|'ownerPublicProfile'>):StudioVisibilityState{
+ return !row.isActive||!row.isPublished?'moderated':row.ownerHidden?'owner-hidden':row.ownerPublicProfile===false?'profile-hidden':'visible';
 }
 export const isStudioPubliclyVisible=(row:Parameters<typeof studioVisibilityState>[0])=>studioVisibilityState(row)==='visible';
 export const studioVisibilityCaption=(row:Parameters<typeof studioVisibilityState>[0])=>({
- visible:'Карточка опубликована','owner-hidden':'Карточка скрыта в кабинете',moderated:'Карточка скрыта редакцией',
+ visible:'Карточка опубликована','owner-hidden':'Карточка скрыта в кабинете',moderated:'Карточка скрыта редакцией','profile-hidden':'Карточка скрыта из-за закрытого профиля',
 })[studioVisibilityState(row)];
 
 export function canChangeStudioVisibility(row:StudioVisibilitySnapshot):boolean{

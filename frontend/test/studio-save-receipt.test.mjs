@@ -111,3 +111,8 @@ test('lost profile reply may be followed by an independent edit of fields the ow
  const both=studioProfileAttempt(card,{description:'Мой текст',services:['Мои услуги']});
  assert.equal(studioProfileEditsMatch(fresh,both),false);
 });
+
+test('private persisted work remains verifiable when owner profile closes without permitting a new write',()=>{
+ assert.equal(studioSaveReceipt({...card,canComposeStudioWork:false,ownerPublicProfile:false},id,draft),'confirmed');
+ assert.equal(studioSaveReceipt({...card,canComposeStudioWork:false,ownerPublicProfile:true},id,draft),'unknown');
+});

@@ -1,3 +1,4 @@
+import {preparePopulatedStudioOwners,canonicalLegacyStudio,acceptedPublicFixtureCards,publicStudioFixtureLegal,openFixtureProfile,fixtureParticipantId} from './studio-public-owner-fixture';
 import {ValidationPipe,type INestApplication} from '@nestjs/common';
 import {Reflector} from '@nestjs/core';
 import {JwtService} from '@nestjs/jwt';
@@ -31,7 +32,12 @@ suite('studio public and private feed on a populated disposable PG18',()=>{
   db=module.get(PrismaService);app=module.createNestApplication();await db.$connect();
   const version=await db.$queryRaw<{n:string}[]>`SELECT current_setting('server_version_num') AS n`;
   if(!version[0].n.startsWith('18')||await db.user.count()!==263)throw Error('Populated PG18 fixture required');
+  await preparePopulatedStudioOwners(db);
   original=(await db.siteSettings.findUniqueOrThrow({where:{id:'default'}})).partners as Prisma.JsonArray;
+  // The populated migration fixture and studio owners use one current legal
+  // document. Reuse the real historical commentator instead of changing the
+  // document (which would correctly hide every owner's studio).
+  expect(await openFixtureProfile(db,user)).toBe(fixtureParticipantId(user));
   const jwt=new JwtService({secret:'disposable-studio-social-fixture'}),reflector=module.get(Reflector);
   app.useGlobalGuards(new JwtAuthGuard(jwt,reflector,db),new RolesGuard(reflector,db));app.useGlobalPipes(new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true}));await app.init();
   for(const id of [user,owner,admin]){
@@ -58,11 +64,19 @@ suite('studio public and private feed on a populated disposable PG18',()=>{
   expect(JSON.stringify(card)).not.toContain('rawUnknown');expect(card).not.toHaveProperty('articleBlocks');
   expect((await read({service:'Установка'})).items.filter((x:any)=>x.workId===null)).toHaveLength(2);
   expect((await privateRead({q:'историческая'})).items[0]).toMatchObject({liked:true,following:false});
+  await db.participant.update({where:{id:fixtureParticipantId(user)},data:{isPublic:false}});
+  expect((await read({q:'историческая'})).items[0]).toMatchObject({likes:0,commentCount:0});
+  expect((await privateRead({q:'историческая'})).items[0]).toMatchObject({likes:0,commentCount:0,liked:false});
+  expect(await db.studioWorkReaction.count({where:{topic:studioId+':'+workId}})).toBe(1);
+  expect(await db.studioWorkComment.count({where:{topic:studioId+':'+workId}})).toBe(1);
+  await db.participant.update({where:{id:fixtureParticipantId(user)},data:{isPublic:true}});
+  expect((await privateRead({q:'историческая'})).items[0]).toMatchObject({likes:1,commentCount:1,liked:true});
  });
  it('supports bounded keyset pagination, exact city/service and duplicate-free pages; blocks malformed filters',async()=>{
   const template=original.find((x:any)=>x.id===studioId) as any;
-  await partners(rows=>[...rows,...Array.from({length:61},(_,i)=>({...template,id:'feed-fixture-'+String(i).padStart(3,'0'),name:'Проверка ленты '+i,
-    studioProfile:{...template.studioProfile,city:'Москва',services:['Сборка Ёлка DSP'],works:[{id:workId,title:'Тестовая публикация '+i,url:'https://example.test/work'}]}}))]);
+  const added=Array.from({length:61},(_,i)=>({...template,id:'studio-f2000000-0000-4000-8000-'+String(i).padStart(12,'0'),name:'Проверка ленты '+i,
+    studioProfile:{...template.studioProfile,city:'Москва',services:['Сборка Ёлка DSP'],works:[{id:workId,title:'Тестовая публикация '+i,url:'https://example.test/work'}]}}));
+  await acceptedPublicFixtureCards(db,added);await partners(rows=>[...rows,...added]);
   let next:string|null=null,seen=new Set<string>(),sizes:number[]=[];
   do{
    const p=await read({city:'москва',service:'сборка елка dsp',q:'публикация',...(next?{cursor:next}:{})});
@@ -90,22 +104,22 @@ suite('studio public and private feed on a populated disposable PG18',()=>{
   await http().delete(follow(studioId)).set('Authorization',auth()).expect(200,{following:false,followers:0});
   expect((await privateRead({following:'1'})).items).toEqual([]);
  });
- it('follows exactly the same encoded historical ID as the public catalogue without broadening discussion topics',async()=>{
-  const id='legacy-студия/Пермь %',longId='legacy-'+'x'.repeat(120),template=original.find((x:any)=>x.id===studioId) as any;
-  await partners(rows=>[...rows,{...template,id,name:'Исторический адрес студии',studioProfile:{...template.studioProfile,works:[{id:workId,title:'Работа по историческому адресу',url:'https://example.test/legacy'}]}}]);
-  for(const candidate of [id,longId]){
-   const detail=(await http().get('/studios/public/'+encodeURIComponent(candidate)).expect(200)).body;
-   expect(detail.item.id).toBe(candidate);
-   await http().put(follow(candidate)).set('Authorization',auth()).expect(200,{following:true,followers:1});
-   await http().get(follow(candidate)).set('Authorization',auth()).expect(200,{following:true,followers:1});
+ it('rejects unowned historical IDs, preserves canonical subscription and encoded route defenses',async()=>{
+  const legacyId='legacy-студия/Пермь %',longId='legacy-'+'x'.repeat(120),id='studio-f3000000-0000-4000-8000-000000000001',template=original.find((x:any)=>x.id===studioId) as any;
+  const canonical={...template,id,name:'Исторический адрес студии',studioProfile:{...template.studioProfile,works:[{id:workId,title:'Работа по историческому адресу',url:'https://example.test/legacy'}]}};
+  await acceptedPublicFixtureCards(db,[canonical]);await partners(rows=>[...rows,{...canonical,id:legacyId},canonical]);
+  for(const manual of [legacyId,longId]){
+   expect((await http().get('/studios/public/'+encodeURIComponent(manual)).expect(200)).body.item).toBeNull();
+   await http().put(follow(manual)).set('Authorization',auth()).expect(404);
+   await http().get(follow(manual)).set('Authorization',auth()).expect(404);
   }
-  expect((await privateRead({following:'1',q:'историческому'})).items).toMatchObject([{studioId:id,workId,likes:null,commentCount:null}]);
-  await http().get(follow(encodeURIComponent(id))).set('Authorization',auth()).expect(404);
-  await http().put(follow('x'.repeat(161))).set('Authorization',auth()).expect(404);
-  await http().put(follow('invalid\u0000id')).set('Authorization',auth()).expect(404);
-  await http().put(follow('..')).set('Authorization',auth()).expect(404);
+  expect((await http().get('/studios/public/'+id).expect(200)).body.item.id).toBe(id);
+  await http().put(follow(id)).set('Authorization',auth()).expect(200,{following:true,followers:1});
+  await http().get(follow(id)).set('Authorization',auth()).expect(200,{following:true,followers:1});
+  expect((await privateRead({following:'1',q:'историческому'})).items).toMatchObject([{studioId:id,workId}]);
+  await http().get(follow(encodeURIComponent(legacyId))).set('Authorization',auth()).expect(404);
+  for(const bad of ['x'.repeat(161),'invalid\u0000id','..'])await http().put(follow(bad)).set('Authorization',auth()).expect(404);
   await http().delete(follow(id)).set('Authorization',auth()).expect(200,{following:false,followers:0});
-  await http().delete(follow(longId)).set('Authorization',auth()).expect(200,{following:false,followers:0});
  });
  it('fails closed immediately on source hiding, ambiguous alias/profile and feature off, including private views',async()=>{
   await http().put(follow(studioId)).set('Authorization',auth()).expect(200);
@@ -205,6 +219,9 @@ suite('studio public and private feed on a populated disposable PG18',()=>{
   await db.$transaction(async tx=>{
    await tx.$executeRaw`INSERT INTO "User"(id,email,"passwordHash",role,"updatedAt","emailVerifiedAt")
      SELECT 'qa-social-scale-'||n,'qa-social-scale-'||n||'@example.invalid','synthetic','PARTICIPANT'::"UserRole",now(),now() FROM generate_series(1,1000) n`;
+   await tx.$executeRaw`INSERT INTO "Participant"(id,"firstName","lastName","isPublic","publicationConsent","publicationConsentAt","publicationConsentVersion","updatedAt")
+     SELECT 'fixture-public-qa-social-scale-'||n,'Владелец','Тестовый',true,'{"identity":true}'::jsonb,now(),'publication-v1@legal-document-photoProfileConsent-owner-gate-fixture',now() FROM generate_series(1,1000) n`;
+   await tx.$executeRaw`UPDATE "User" SET "participantId"='fixture-public-'||id WHERE id LIKE 'qa-social-scale-%'`;
    await tx.$executeRaw`INSERT INTO "StudioApplication"(id,"userId",name,"nameKey",profile,state,"partnerId","resolvedAt")
      SELECT id,'qa-social-scale-'||n,'Студия масштаб '||n,'scale-studio-'||n,
      jsonb_build_object('city','Тестоград','verifiedOn','2025-01-01','contactUrl','https://example.test/scale','services',jsonb_build_array('Сборка тестовая')),
