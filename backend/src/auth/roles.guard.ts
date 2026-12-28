@@ -118,6 +118,16 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
  if(name==='PublicEquipmentController')return (/^\/equipment\/[^/]+\/reviews\/me$/.test(path)&&['GET','PUT','DELETE'].includes(method));
  if(name==='AudioToolsController')return (/^\/audio-tools\/cars\/[^/]+\/saved$/.test(path)&&['GET','POST'].includes(method))
   ||(/^\/audio-tools\/cars\/[^/]+\/saved\/[^/]+$/.test(path)&&method==='DELETE');
+ if(name==='WikiForumController')return (path==='/wiki/forum/me'&&method==='GET')
+  ||(path==='/wiki/forum/me/notifications'&&method==='GET')||(/^\/wiki\/forum\/me\/notifications\/[^/]+$/.test(path)&&method==='PUT')
+  ||(path==='/wiki/forum/me/subscriptions'&&method==='GET')
+  ||(path==='/wiki/forum/threads'&&method==='POST')
+  ||(/^\/wiki\/forum\/threads\/[^/]+\/me$/.test(path)&&method==='GET')
+  ||(/^\/wiki\/forum\/threads\/[^/]+$/.test(path)&&method==='PATCH')
+  ||(/^\/wiki\/forum\/threads\/[^/]+\/(?:posts|reports)$/.test(path)&&method==='POST')
+  ||(/^\/wiki\/forum\/threads\/[^/]+\/posts\/[^/]+$/.test(path)&&method==='PATCH')
+  ||(/^\/wiki\/forum\/threads\/[^/]+\/best$/.test(path)&&method==='PUT')
+  ||(/^\/wiki\/forum\/threads\/[^/]+\/subscription$/.test(path)&&['PUT','DELETE'].includes(method));
  if(name==='GarageDiscussionController')return (/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/discussion\/me$/.test(path)&&method==='GET')
   ||(/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/reaction$/.test(path)&&['PUT','DELETE'].includes(method))
   ||(/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/comments\/[^/]+\/reaction$/.test(path)&&['PUT','DELETE'].includes(method))

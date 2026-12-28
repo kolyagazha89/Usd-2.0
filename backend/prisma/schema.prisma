@@ -76,6 +76,14 @@ model User {
   studioWorkComments          StudioWorkComment[]
   studioCommentReactions      StudioCommentReaction[]
   studioCommentReports        StudioCommentReport[]
+  wikiForumThreads WikiForumThread[] @relation("ForumThreadAuthor")
+  wikiForumPosts WikiForumPost[] @relation("ForumPostAuthor")
+  wikiForumSubscriptions WikiForumSubscription[]
+  wikiForumNotifications WikiForumNotification[]
+  wikiForumReports WikiForumReport[] @relation("ForumReportAuthor")
+  wikiForumResolvedReports WikiForumReport[] @relation("ForumReportResolver")
+  wikiForumBestAnswers WikiForumBestAnswer[]
+
   marketOrders                MarketOrder[]
   commercialMarketOrders      MarketCommercialOrder[]
   commercialDeliveryDrafts MarketCommercialDeliveryDraft[]
@@ -170,6 +178,9 @@ model Participant {
   @@index([team])
   @@index([city])
   communityFollowers CommunityAthleteFollow[]
+  wikiForumThreads WikiForumThread[] @relation("ForumThreadParticipant")
+  wikiForumPosts WikiForumPost[] @relation("ForumPostParticipant")
+
 
 }
 
@@ -3722,4 +3733,164 @@ model MarketCommercialCdekReturnRequest {
   actor       User? @relation(fields:[actorUserId],references:[id],onDelete:SetNull)
 
   @@id([orderId,kind])
+}
+
+// Forum is a separate discussion domain, not news or editorial Wiki.
+// SET NULL on permanent account/profile deletion preserves other participants'
+// contributions but public admission rejects missing or unlinked authors.
+enum WikiForumVisibility {
+  VISIBLE
+  HIDDEN
+  REMOVED
+}
+
+enum WikiForumReportStatus {
+  OPEN
+  DISMISSED
+  RESOLVED
+}
+
+enum WikiForumReportReason {
+  SPAM
+  ABUSE
+  UNSAFE
+  OTHER
+}
+
+model WikiForumCategory {
+  id String @id @default(uuid())
+  slug String @unique @db.VarChar(64)
+  title String @db.VarChar(80)
+  description String @default("") @db.VarChar(300)
+  sortOrder Int @default(0)
+  isActive Boolean @default(true)
+  version Int @default(1)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  threads WikiForumThread[]
+  @@index([isActive, sortOrder, id])
+}
+
+model WikiForumThread {
+  id String @id @default(uuid())
+  categoryId String
+  authorUserId String?
+  authorParticipantId String?
+  title String @db.VarChar(140)
+  document Json
+  plainText String @db.VarChar(12000)
+  tags String[] @default([])
+  requestKey String @db.VarChar(36)
+  requestDigest String @db.VarChar(64)
+  state WikiForumVisibility @default(VISIBLE)
+  locked Boolean @default(false)
+  version Int @default(1)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  category WikiForumCategory @relation(fields:[categoryId],references:[id],onDelete:Restrict)
+  authorUser User? @relation("ForumThreadAuthor",fields:[authorUserId],references:[id],onDelete:SetNull)
+  authorParticipant Participant? @relation("ForumThreadParticipant",fields:[authorParticipantId],references:[id],onDelete:SetNull)
+  posts WikiForumPost[]
+  bestAnswer WikiForumBestAnswer?
+  subscriptions WikiForumSubscription[]
+  notifications WikiForumNotification[]
+  reports WikiForumReport[]
+  @@unique([authorUserId,requestKey])
+  @@index([categoryId,state,createdAt,id])
+  @@index([state,createdAt,id])
+  @@index([authorUserId,createdAt])
+  @@index([authorParticipantId])
+}
+
+model WikiForumPost {
+  id String @id @default(uuid())
+  threadId String
+  authorUserId String?
+  authorParticipantId String?
+  replyToId String?
+  document Json
+  plainText String @db.VarChar(12000)
+  requestKey String @db.VarChar(36)
+  requestDigest String @db.VarChar(64)
+  state WikiForumVisibility @default(VISIBLE)
+  version Int @default(1)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  thread WikiForumThread @relation(fields:[threadId],references:[id],onDelete:Restrict)
+  authorUser User? @relation("ForumPostAuthor",fields:[authorUserId],references:[id],onDelete:SetNull)
+  authorParticipant Participant? @relation("ForumPostParticipant",fields:[authorParticipantId],references:[id],onDelete:SetNull)
+  replyTo WikiForumPost? @relation("ForumReply",fields:[replyToId,threadId],references:[id,threadId],onDelete:Restrict)
+  replies WikiForumPost[] @relation("ForumReply")
+  accepted WikiForumBestAnswer?
+  notifications WikiForumNotification[]
+  reports WikiForumReport[]
+  @@unique([id,threadId])
+  @@unique([authorUserId,requestKey])
+  @@index([threadId,state,createdAt,id])
+  @@index([authorUserId,createdAt])
+  @@index([authorParticipantId])
+  @@index([replyToId,threadId])
+}
+
+model WikiForumBestAnswer {
+  threadId String @id
+  postId String @unique
+  selectedByUserId String?
+  selectedAt DateTime @default(now()) @db.Timestamptz(3)
+  thread WikiForumThread @relation(fields:[threadId],references:[id],onDelete:Restrict)
+  post WikiForumPost @relation(fields:[postId,threadId],references:[id,threadId],onDelete:Restrict)
+  selectedBy User? @relation(fields:[selectedByUserId],references:[id],onDelete:SetNull)
+  @@unique([postId,threadId])
+  @@index([selectedByUserId])
+}
+
+model WikiForumSubscription {
+  threadId String
+  userId String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  thread WikiForumThread @relation(fields:[threadId],references:[id],onDelete:Cascade)
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  @@id([threadId,userId])
+  @@index([userId,createdAt])
+}
+
+model WikiForumNotification {
+  id String @id @default(uuid())
+  userId String
+  threadId String
+  postId String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  readAt DateTime? @db.Timestamptz(3)
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  thread WikiForumThread @relation(fields:[threadId],references:[id],onDelete:Cascade)
+  post WikiForumPost @relation(fields:[postId,threadId],references:[id,threadId],onDelete:Cascade)
+  @@unique([userId,postId])
+  @@index([userId,readAt,createdAt,id])
+  @@index([threadId,userId])
+  @@index([postId,threadId])
+}
+
+model WikiForumReport {
+  id String @id @default(uuid())
+  reporterUserId String?
+  resolverUserId String?
+  threadId String
+  postId String?
+  targetKey String @db.VarChar(80)
+  reason WikiForumReportReason
+  note String @default("") @db.VarChar(600)
+  resolutionNote String? @db.VarChar(600)
+  status WikiForumReportStatus @default(OPEN)
+  version Int @default(1)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  resolvedAt DateTime? @db.Timestamptz(3)
+  reporter User? @relation("ForumReportAuthor",fields:[reporterUserId],references:[id],onDelete:SetNull)
+  resolver User? @relation("ForumReportResolver",fields:[resolverUserId],references:[id],onDelete:SetNull)
+  thread WikiForumThread @relation(fields:[threadId],references:[id],onDelete:Restrict)
+  post WikiForumPost? @relation(fields:[postId,threadId],references:[id,threadId],onDelete:Restrict)
+  @@unique([reporterUserId,targetKey])
+  @@index([status,createdAt,id])
+  @@index([reporterUserId,createdAt])
+  @@index([resolverUserId])
+  @@index([threadId,postId])
 }
