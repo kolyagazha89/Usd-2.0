@@ -7,7 +7,7 @@ import { EmptyState, Link, PublicReadError } from './PremiumUI';
 import { useEffect, useState } from 'react';
 import { personName } from './premium-model';
 import PublicAthleteComparison from './PublicAthleteComparison';
-import SeasonTitles, {readTitlePlace} from './SeasonTitles';
+import SeasonTitles, {ArchiveHeading, readTitlePlace} from './SeasonTitles';
 import RecordTimeline from './RecordTimeline';
 import { SportAwardList, useSportAwards } from './SportAwards';
 import { usePublicQuery } from './use-public-query';
@@ -163,7 +163,10 @@ export default function HallOfFame({sportShowcase=true}:{sportShowcase?:boolean}
       {recordHistory?<RecordTimeline awards={awards}/>:<SportAwardList awards={awards} showAthlete/>}
     </>}
     {(view==='wins'||view==='podiums')&&<PodiumTotals key={view+params} query={params.toString()} metric={view}/>}
-    {view==='titles'&&<SeasonTitles key={params.toString()} path={'/sport-achievements/classifications?'+params} showAthlete showcase={sportShowcase} catalog={classes} place={place} podiumClass={podiumClass} onSelect={setPodiumClass}/>}
+    {view==='titles'&&<div className={sportShowcase?'usd-archive-shell':undefined} role={sportShowcase?'region':undefined} aria-label={sportShowcase?'Сезонные титулы':undefined}>
+      {sportShowcase&&<ArchiveHeading year={year} years={filters.data?.years??[]} onYear={value=>{setYear(value);setPodiumClass('');}}/>}
+      <SeasonTitles key={params.toString()} path={'/sport-achievements/classifications?'+params} showAthlete showcase={sportShowcase} catalog={classes} place={place} podiumClass={podiumClass} onSelect={setPodiumClass} onPlace={rank=>setTitlePlace(rank===1?'':String(rank))} year={year} embedded={sportShowcase}/>
+    </div>}
     {view==='compare'&&<PublicAthleteComparison initialOpen shareable/>}
   </div>;
 }
