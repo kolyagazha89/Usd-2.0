@@ -70,9 +70,10 @@ def classify(raw):
         if re.search(pat,text,re.I):out.add(label)
     return sorted(out)
 
-def bounded_logs(module,name):
-    # Exact private socket/name; bounded local log driver. No file on host and
-    # no log text returned by this function; cap reading and time independently.
+def bounded_logs(module,name,secrets_to_hide=()):
+    # Synthetic empty DB only; exact private socket/name and bounded local log
+    # driver. No raw log text leaves this function. Capture last 20 redacted
+    # lines only if the fixed classifier has no reason.
     proc=subprocess.Popen([*module['DOCKER'],'logs','--tail','120',name],cwd='/',env=module['ENV'],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
     limit=2*1024*1024;deadline=time.monotonic()+8;buf=bytearray();reason=None
     try:
@@ -85,8 +86,13 @@ def bounded_logs(module,name):
                 if not data:break
                 buf.extend(data)
                 if len(buf)>limit:reason='LOG_LIMIT_EXCEEDED';break
-        if reason:return [reason]
-        return classify(bytes(buf))
+        raw=bytes(buf[:limit]);categories=classify(raw)
+        if reason:categories=sorted(set(categories)|{reason})
+        excerpt=None
+        if not categories:
+            tail='\n'.join(raw.decode('utf-8','replace').splitlines()[-20:])[-8192:]
+            excerpt=sanitize_runtime(tail,secrets_to_hide)
+        return {'categories':categories,'log_bytes_observed':len(buf),'limit':reason,'redacted_startup_excerpt':excerpt}
     finally:
         if proc.poll() is None:proc.kill()
         proc.wait();proc.stdout.close()
@@ -158,9 +164,13 @@ def inspect_state(module,name,secrets_to_hide=()):
     except Exception:return {'status':'unavailable','exit_code':None,'oom_killed':False,'running':False,'runtime_error_categories':[],'runtime_error_sanitized':None}
 
 def diagnose_old_api(original,enhanced,name,network,dburl,old_image,revision,log_driver):
-    req(log_driver in ('none','local'),'UNEXPECTED_LOG_DRIVER');gl=enhanced['smoke_api'].__globals__;cmd=gl['cmd'];wait=gl['wait_ready'];result={'outcome':'OLD_API_STARTUP_DIAGNOSTIC_ONLY','live_apply_allowed':False,'log_driver':log_driver,'probe':'NOT_STARTED','state':None,'categories':[],'docker_run':None};redact=[name,network,dburl,dburl.split('@')[0].rsplit(':',1)[-1]]
+    req(log_driver in ('none','local'),'UNEXPECTED_LOG_DRIVER');gl=enhanced['smoke_api'].__globals__;cmd=gl['cmd'];wait=gl['wait_ready'];result={'outcome':'OLD_API_STARTUP_DIAGNOSTIC_ONLY','live_apply_allowed':False,'log_driver':log_driver,'probe':'NOT_STARTED','state':None,'categories':[],'docker_run':None,'startup_logs':None};redact=[name,network,dburl,dburl.split('@')[0].rsplit(':',1)[-1]]
     def capture():
-        result['state']=inspect_state(enhanced,name,redact);result['categories']=sorted(set(result['categories'])|set(bounded_logs(enhanced,name))) if log_driver=='local' else result['categories']
+        result['state']=inspect_state(enhanced,name,redact)
+        if log_driver=='local':
+            observed=bounded_logs(enhanced,name,redact)
+            result['startup_logs']={k:v for k,v in observed.items() if k!='categories'}
+            result['categories']=sorted(set(result['categories'])|set(observed['categories']))
     def scoped_cmd(*args,**kwargs):
         if args and args[0]=='run':
             args=list(args)
@@ -171,7 +181,7 @@ def diagnose_old_api(original,enhanced,name,network,dburl,old_image,revision,log
             for i,arg in enumerate(args[:-1]):
                 if arg=='-e' and '=' in args[i+1]:
                     key,value=args[i+1].split('=',1)
-                    if key in ('DATABASE_URL','JWT_SECRET','S3_ACCESS_KEY_ID','S3_SECRET_ACCESS_KEY'):redact.append(value)
+                    if key in ('DATABASE_URL','JWT_SECRET','S3_ACCESS_KEY_ID','S3_SECRET_ACCESS_KEY') or len(value)>=12:redact.append(value)
             result['docker_run']=bounded_run_stderr(enhanced,args,redact)
             if result['docker_run']['return_code']!=0 or result['docker_run']['limit']:
                 result['probe']='CONTAINER_RUN_FAILED';capture();raise Block('SYNTHETIC_OLD_API_DOCKER_RUN_FAILED')
