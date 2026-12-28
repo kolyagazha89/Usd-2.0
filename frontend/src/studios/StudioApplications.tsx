@@ -6,10 +6,11 @@ import {Link} from '../public/PremiumUI';
 import {safeHref} from '../public/premium-model';
 import {usePublicResource} from '../public/use-public-resource';
 import {StudioLinkField} from './StudioLinkField';
+import {StudioApplicationSender,type StudioSubmitter} from './StudioPeople';
 import {studioCabinetPath,studioCardPath,studioPath,type StudioProfile} from './studio-model';
 
 type Application={id:string;name:string;description:string;state:'PENDING'|'ACCEPTED'|'DECLINED';partnerId:string|null;decisionReason:string|null;
- profile:Omit<StudioProfile,'verifiedOn'>};
+ profile:Omit<StudioProfile,'verifiedOn'>;submitter?:StudioSubmitter|null};
 const status={PENDING:'На рассмотрении',ACCEPTED:'Одобрена. Карточка пока недоступна в каталоге.',DECLINED:'Не одобрена'} as const;
 const path='/studio-applications';
 const controlCharacters=/[\x00-\x1f\x7f]/;
@@ -137,7 +138,7 @@ export function StudioApplicationReview({onChange,onOpenCard}:{onChange:()=>void
    onClick={()=>void openApproved()}>{opening?'Открываем…':'Открыть карточку студии'}</button></div>}
   {resource.data?.items.length===0&&<p>Открытых заявок нет.</p>}
   {resource.data?.items.map(row=><article className="panel" key={row.id}>
-   <h3>{row.name} · {row.profile.city}</h3><p>{row.profile.services.join(' · ')}</p>{row.description&&<p>{row.description}</p>}
+   <h3>{row.name} · {row.profile.city}</h3><StudioApplicationSender submitter={row.submitter}/><p>{row.profile.services.join(' · ')}</p>{row.description&&<p>{row.description}</p>}
    <div className="garage-journal-actions">
     {safeHref(row.profile.contactUrl)&&<a href={safeHref(row.profile.contactUrl)} className="secondary-button" target="_blank" rel="noopener noreferrer">Открыть ссылку для связи</a>}
     {safeHref(row.profile.portfolioUrl)&&<a href={safeHref(row.profile.portfolioUrl)} className="secondary-button" target="_blank" rel="noopener noreferrer">Портфолио</a>}
