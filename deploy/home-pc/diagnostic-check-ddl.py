@@ -1,0 +1,172 @@
+#!/usr/bin/python3 -I
+"""Private, archive-only logical receipt diagnosis. No live DB or SQL migration."""
+import contextlib, hashlib, itertools, json, os, re, runpy, secrets, stat, sys, time
+from pathlib import Path
+INSTALL=Path('/usr/local/libexec/usd-reviewed-market-lab')
+SELF=INSTALL/'diagnostic-check-ddl.py'
+ROOT=Path('/var/lib/usd841-lab/reviewed-market')
+KEY=Path('/etc/usd-reviewed-lab/archive-review-ed25519.pem')
+FILES={'reviewed-market-archive.py':'87e67d94122941ff5919a15db4a2348d21f274d261c5abab164ea9aab48a1692','reviewed-complex-plan.py':'38ad9e158f24f47eacea752e8f89e11c9305c67f13a7cd84c87e16ec2e43f7ec','reviewed-market-profile.py':'7e92cb74bc5743d33b0d3ba619f3b412a4d0152da6eaa15a80dcf04faf2a5b4b','rehearse-schema-data-check.py':'b2c373d1b11f5948deedeae13e7486a9be081c5b1a8ee2fe3e9c1cf8859310f8'}
+COMPONENTS=('columns','history','hashes','constraints','triggers')
+HEX=re.compile(r'[a-f0-9]{64}'); NAME=re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,62}'); NONCE=re.compile(r'[a-f0-9]{32}')
+LIMIT=8*1024*1024
+class Block(RuntimeError): pass
+def req(ok,reason):
+    if not ok: raise Block(reason)
+def canonical(value):return json.dumps(value,ensure_ascii=True,sort_keys=True,separators=(',',':'),allow_nan=False).encode('ascii')
+def digest(value):return hashlib.sha256(canonical(value)).hexdigest()
+def safe_name(value):return value if isinstance(value,str) and NAME.fullmatch(value) else '<noncanonical>'
+def string(value):return type(value) is str and len(value)<=32768
+
+def trusted(path):
+    for p in reversed(path.parents):
+        st=p.lstat();req(stat.S_ISDIR(st.st_mode) and st.st_uid==0 and not st.st_mode&0o022,'UNTRUSTED_DIAGNOSTIC_PARENT')
+    st=path.lstat();req(stat.S_ISREG(st.st_mode) and st.st_uid==0 and st.st_nlink==1 and not st.st_mode&0o022 and 0<st.st_size<=1024*1024,'UNTRUSTED_DIAGNOSTIC_FILE')
+    return st
+
+def verify_package():
+    for filename,expected in FILES.items():
+        p=INSTALL/filename;trusted(p);req(hashlib.sha256(p.read_bytes()).hexdigest()==expected,'ORIGINAL_ARCHIVE_PACKAGE_CHANGED')
+
+def validate_components(value):
+    req(type(value) is dict and set(value)==set(COMPONENTS),'INVALID_COMPONENTS')
+    c,h,r,k,t=(value[key] for key in COMPONENTS)
+    req(type(c) is list and 0<len(c)<=4096 and type(k) is list and len(k)<=16384 and type(t) is list and len(t)<=16384,'INVALID_METADATA_COUNTS')
+    req(type(h) is dict and 0<len(h)<=8192 and type(r) is dict and 0<len(r)<=512,'INVALID_HASH_COUNTS')
+    for item in c:
+        req(type(item) is dict and set(item)=={'table','kind','name','type','notnull','generated','identity','collation'} and all(string(item[key]) for key in ('table','kind','name','type','generated','identity','collation')) and type(item['notnull']) is bool,'INVALID_COLUMN_COMPONENT')
+    for rows,field in ((k,'validated'),(t,'enabled')):
+        for item in rows:
+            req(type(item) is dict and set(item)=={'table','name','definition',field} and all(string(item[key]) for key in ('table','name','definition')) and (type(item[field]) is bool if field=='validated' else string(item[field])),'INVALID_SCHEMA_COMPONENT')
+    for name,row in r.items():
+        req(NAME.fullmatch(name) and type(row) is dict and set(row)=={'rows','digest'} and type(row['rows']) is int and row['rows']>=0 and type(row['digest']) is str and HEX.fullmatch(row['digest']),'INVALID_TABLE_HASH_COMPONENT')
+    for name,row in h.items():
+        req(type(name) is str and len(name)<=128 and type(row) is dict and set(row)=={'name','checksum','finished','rolledback','digest'} and string(row['name']) and type(row['checksum']) is str and HEX.fullmatch(row['checksum']) and type(row['digest']) is str and HEX.fullmatch(row['digest']) and type(row['finished']) is bool and type(row['rolledback']) is bool,'INVALID_HISTORY_COMPONENT')
+    for rows in (c,k,t):
+        names=[(item['table'],item['name']) for item in rows];req(len(set(names))==len(names),'DUPLICATE_METADATA_COMPONENT')
+    return value
+
+# Closed schema-only disclosure: the thirteen known enum-like CHECKs. No user data.
+CHECKS={
+ ('GarageCommentReplyReport','GarageCommentReplyReport_decision_check'):('decision',('DISMISS','HIDE')),
+ ('GarageCommentReplyReport','GarageCommentReplyReport_reason_check'):('reason',('SPAM','ABUSE','OTHER')),
+ ('GarageCommentReplyReport','GarageCommentReplyReport_state_check'):('state',('OPEN','CLOSED')),
+ ('MarketTransferOperation','MarketTransferOperation_kind_check'):('kind',('DISPATCH','RECEIVE','RETURN')),
+ ('ProfileLinkRequest','ProfileLinkRequest_status_check'):('status',('PENDING','APPROVED','REJECTED','CONFLICT')),
+ ('StudioCommentReport','StudioCommentReport_decision_check'):('decision',('DISMISS','HIDE')),
+ ('StudioCommentReport','StudioCommentReport_reason_check'):('reason',('SPAM','ABUSE','OTHER')),
+ ('StudioCommentReport','StudioCommentReport_state_check'):('state',('OPEN','CLOSED')),
+ ('StudioWorkComment','StudioWorkComment_state_check'):('state',('VISIBLE','REMOVED','HIDDEN')),
+ ('TeamMembership','TeamMembership_status_check'):('status',('PENDING','APPROVED','REJECTED','LEFT')),
+ ('TeamPost','TeamPost_kind_check'):('kind',('NEWS','ACHIEVEMENT')),
+ ('TeamPost','TeamPost_status_check'):('status',('DRAFT','IN_REVIEW','PUBLISHED')),
+ ('VenueReturnReview','VenueReturnReview_status_check'):('status',('PENDING','DEFERRED','APPROVED','APPLIED')),
+}
+
+def public_definition(value,rule):
+    # Disclosure filter, NOT an equivalence algorithm. Only allow the precise
+    # public migration's fixed column and closed status literals, SQL cast
+    # vocabulary and punctuation. Unknown text is not emitted.
+    if type(value) is not str or len(value)>512:return None
+    col,expected=rule
+    chunks=re.findall(r"'[A-Z_]{1,40}'|'\{[A-Z_,]{1,240}\}'|\"[a-z_]+\"|[A-Za-z_]+|::|[()\[\],=]|[ \t\n]+",value)
+    if ''.join(chunks)!=value:return None
+    literals=[];words=[]
+    for t in chunks:
+        if t.startswith("'"):
+            body=t[1:-1];literals.extend(body[1:-1].split(',') if body.startswith('{') and body.endswith('}') else [body])
+        elif re.fullmatch(r'"?[A-Za-z_]+"?',t):words.append(t.strip('"'))
+    if sorted(literals)!=sorted(expected) or col not in words or set(words)-{col,'CHECK','ANY','ARRAY','text','character','varying','varchar','IN'}:return None
+    return value
+
+CHECK_SQL="""SELECT coalesce(json_agg(json_build_object('table',c.relname,'name',con.conname,
+ 'definition',pg_get_constraintdef(con.oid,false),'expr',pg_get_expr(con.conbin,con.conrelid,false),
+ 'type',con.contype,'validated',con.convalidated,'enforced',con.conenforced,'noinherit',con.connoinherit,
+ 'columns',(SELECT json_agg(a.attname ORDER BY k.ordinality) FROM unnest(con.conkey) WITH ORDINALITY AS k(num,ordinality) JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum=k.num))
+ ORDER BY c.relname,con.conname),'[]') FROM pg_constraint con JOIN pg_class c ON c.oid=con.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND (c.relname,con.conname) IN ("""+','.join("('%s','%s')"%pair for pair in CHECKS)+");"
+
+def ddl_report(current,restored,details):
+    a={(row['table'],row['name']):row for row in restored['constraints']};b={(row['table'],row['name']):row for row in current['constraints']}
+    req(type(details) is list and len(details)==len(CHECKS),'EXACT_DIAGNOSTIC_CHECK_SET_REQUIRED')
+    actual={(row['table'],row['name']):row for row in details};req(set(actual)==set(CHECKS),'EXACT_DIAGNOSTIC_CHECK_SET_REQUIRED')
+    out=[]
+    for pair,rule in CHECKS.items():
+        req(pair in a and pair in b,'EXACT_DIAGNOSTIC_CHECK_MISSING')
+        d=actual[pair];req(set(d)=={'table','name','definition','expr','type','validated','enforced','noinherit','columns'} and d['type']=='c' and all(type(d[k]) is bool for k in ('validated','enforced','noinherit')) and d['columns']==[rule[0]],'UNREVIEWED_DIAGNOSTIC_CHECK_SHAPE')
+        out.append({'table':pair[0],'name':pair[1],'column':rule[0],
+         'current_pretty':public_definition(b[pair]['definition'],rule),'archive_pretty':public_definition(a[pair]['definition'],rule),
+         'archive_plain':public_definition(d['definition'],rule),'archive_expr':public_definition(d['expr'],rule),
+         'archive_validated':d['validated'],'archive_enforced':d['enforced'],'archive_noinherit':d['noinherit'],
+         'current_validated':b[pair]['validated'],'all_text_known':all(public_definition(x,rule) is not None for x in (b[pair]['definition'],a[pair]['definition'],d['definition'],d['expr']))})
+    return out
+
+def report(current,restored,signed):
+    validate_components(current);validate_components(restored);req(type(signed) is str and HEX.fullmatch(signed),'INVALID_SIGNED_RECEIPT')
+    differs=[key for key in COMPONENTS if current[key]!=restored[key]]
+    matches=[]
+    for flags in itertools.product((False,True),repeat=len(differs)):
+        chosen=dict(zip(differs,flags));payload={key:(current[key] if chosen.get(key,False) else restored[key]) for key in COMPONENTS}
+        if digest(payload)==signed:
+            matches.append({key:('current' if chosen[key] else 'archive') if key in chosen else 'equal' for key in COMPONENTS})
+    def differences(key):
+        a={(item['table'],item['name']):item for item in restored[key]};b={(item['table'],item['name']):item for item in current[key]};out=[]
+        for item in sorted(set(a)|set(b)):
+            if item not in a: fields=['missing_in_archive']
+            elif item not in b: fields=['missing_in_current']
+            else:fields=sorted(f for f in set(a[item])|set(b[item]) if a[item].get(f)!=b[item].get(f))
+            if fields:out.append({'table':safe_name(item[0]),'name':safe_name(item[1]),'fields':fields})
+        # Column order is meaningful even when dictionaries match.
+        order_diff=set(key0 for key0 in {row['table'] for row in restored[key]}|{row['table'] for row in current[key]} if [row['name'] for row in restored[key] if row['table']==key0]!=[row['name'] for row in current[key] if row['table']==key0]) if key=='columns' else set()
+        return {'difference_count':len(out),'examples':out[:60],'order_difference_tables':[safe_name(n) for n in sorted(order_diff)][:60]}
+    table_diff=sorted(k for k in set(restored['hashes'])|set(current['hashes']) if restored['hashes'].get(k)!=current['hashes'].get(k))
+    return {'outcome':'ARCHIVE_DIAGNOSTIC_ONLY_NO_ADMISSION','same_components':[k for k in COMPONENTS if k not in differs],'different_components':differs,'counts':{k:{'current':len(current[k]),'archive':len(restored[k])} for k in COMPONENTS},'signed_match_choices':matches,'combinations_checked':2**len(differs),'archive_row_and_history_proven':any(m['hashes'] in ('equal','archive') and m['history'] in ('equal','archive') for m in matches),'metadata_differences':{k:differences(k) for k in ('columns','constraints','triggers')},'table_hash_difference_count':len(table_diff),'table_hash_difference_names':[safe_name(n) for n in table_diff][:60],'live_apply_allowed':False}
+
+def main(argv):
+    req(os.geteuid()==0 and sys.flags.isolated==1 and Path(__file__)==SELF and len(argv)==1 and NONCE.fullmatch(argv[0]),'ROOT_PRIVATE_DIAGNOSTIC_REQUIRED')
+    req(not any(k.startswith(('DOCKER_','COMPOSE_','LD_','PYTHON','OPENSSL_')) for k in os.environ),'UNTRUSTED_CONTEXT')
+    os.umask(0o077);trusted(SELF);verify_package()
+    a=runpy.run_path(str(INSTALL/'reviewed-market-archive.py'));os.environ.clear();os.environ.update(a['ENV'])
+    planner=runpy.run_path(str(INSTALL/'reviewed-complex-plan.py'));profile=runpy.run_path(str(INSTALL/'reviewed-market-profile.py'))
+    folder=ROOT/argv[0];req(folder.resolve()==folder,'ARCHIVE_PATH_CHANGED')
+    for name in ('plan.json','permit.json','permit.sig','source-components.json'):
+        p=folder/name;st=a['root_file'](p,LIMIT);req(not st.st_mode&0o077,'PRIVATE_DIAGNOSTIC_INPUT_REQUIRED')
+    a['root_file'](KEY,1024*1024)
+    plan=planner['decode_json']((folder/'plan.json').read_bytes(),canonical_only=True)
+    raw=(folder/'permit.json').read_bytes();permit=planner['decode_json'](raw,maximum=4096,canonical_only=True)
+    planner['verify_ed25519'](raw,(folder/'permit.sig').read_bytes(),KEY.read_bytes())
+    lab,root=a['observe_lab']();a['validate_scope'](permit,plan,FILES['reviewed-market-profile.py'],lab,int(time.time()))
+    req(permit['version']==2 and permit['nonce']==argv[0],'EXACT_SIGNED_SOURCE_REQUIRED')
+    before,after=profile['manifests_from_plan'](plan);a['check_images'](permit,plan,planner)
+    with contextlib.ExitStack() as stack:
+        archive=stack.enter_context(a['archive_file'](folder/'postgres.dump'));media=stack.enter_context(a['archive_file'](folder/'SHA256SUMS'));tar=stack.enter_context(a['archive_file'](folder/'rustfs.tar')) if os.path.lexists(folder/'rustfs.tar') else None
+        source=stack.enter_context(a['archive_file'](folder/'source-components.json'));source_raw=source.read(LIMIT+1);req(len(source_raw)<=LIMIT,'COMPONENTS_TOO_LARGE');current=validate_components(json.loads(source_raw));req(canonical(current)==source_raw,'NONCANONICAL_SOURCE_COMPONENTS')
+        a['check_pair'](archive,media,permit,tar);a['readiness'](root,archive)
+        n=f'usd-migration-rehearsal-{int(time.time())}-{secrets.randbelow(10**12)}';db=n+'-db';volume=n+'-data';cmd=a['cmd'];created=[]
+        req(not cmd('network','ls','--filter','name=^'+n+'$','--format','{{.Name}}',capture=True).strip() and not cmd('volume','ls','--filter','name=^'+volume+'$','--format','{{.Name}}',capture=True).strip() and not cmd('ps','-a','--filter','name=^/'+db+'$','--format','{{.Names}}',capture=True).strip(),'LAB_NAME_COLLISION')
+        stage='NETWORK'
+        try:
+            cmd('network','create','--internal','--label','usd.migration.disposable=true',n);created.append(('network',n));stage='VOLUME'
+            cmd('volume','create','--label','usd.migration.disposable=true',volume);created.append(('volume',volume));stage='POSTGRES_START';created.append(('container',db))
+            cmd('run','-d','--pull','never','--name',db,'--network',n,'--network-alias',db,'--memory=512m','--memory-swap=512m','--log-driver=none','--security-opt=no-new-privileges','--mount',f'type=volume,source={volume},target=/var/lib/postgresql','-e','POSTGRES_USER=usd','-e','POSTGRES_DB=usd','-e','POSTGRES_PASSWORD='+secrets.token_hex(24),'--label','usd.migration.disposable=true',permit['images']['postgres'])
+            a['wait_ready'](db,['pg_isready','-h','127.0.0.1','-U','usd','-d','usd']);stage='POSTGRES_RESTORE'
+            d=profile['CHECK']['DisposableDatabase'](db,command=a['DOCKER']);req(d.json("SELECT to_json(current_setting('server_version_num'))").startswith('18'),'NOT_PG18')
+            archive.seek(0);cmd('exec','-i',db,'pg_restore','--exit-on-error','--no-owner','--no-acl','-U','usd','-d','usd',stdin=archive,timeout=1800);stage='COMPONENTS'
+            d=profile['CHECK']['DisposableDatabase'](db,command=a['DOCKER']);baseline=profile['capture_before'](d,before,after)
+            restored={'columns':d.json(profile['LOGICAL_COLUMNS_SQL']),'history':baseline['history'],'hashes':baseline['baseline']['hashes'],'constraints':baseline['constraints'],'triggers':baseline['triggers']}
+            result=report(current,restored,permit['source_sha']);result['reviewed_check_definitions']=ddl_report(current,restored,d.json(CHECK_SQL));req(digest(restored)==profile['logical_receipt'](d,baseline),'DIAGNOSTIC_PROJECTION_MISMATCH');stage='PAIR_RECHECK';a['check_pair'](archive,media,permit,tar);verify_package()
+        except BaseException:raise Block('DIAGNOSTIC_'+stage+'_FAILED') from None
+        finally:
+            failed=False
+            for kind,name in reversed(created):
+                try:
+                    if kind=='container':
+                        if cmd('ps','-a','--filter','name=^/'+name+'$','--format','{{.Names}}',capture=True).strip():cmd('rm','-f','-v',name)
+                    else:cmd(kind,'rm',name)
+                except Exception:failed=True
+            req(not failed,'PRIVATE_DIAGNOSTIC_CLEANUP_REQUIRED')
+        req(a['observe_lab']()[0]==lab,'PRIVATE_DIAGNOSTIC_LAB_CHANGED')
+    print(canonical(result).decode('ascii'))
+if __name__=='__main__':
+    try:main(sys.argv[1:])
+    except Block as exc:print(str(exc),file=sys.stderr);sys.exit(1)
+    except Exception:print('PRIVATE_DIAGNOSTIC_REFUSED_NO_ADMISSION',file=sys.stderr);sys.exit(1)
