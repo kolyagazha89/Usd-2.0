@@ -43,7 +43,7 @@ class RequestTests(unittest.TestCase):
         self.assertEqual(len(self.starts), 2)
 
     def test_real_blocker_stops_immediately_without_revision_probe(self):
-        for reason in ('SCHEMA_POLICY_MISSING', 'QUARANTINED', 'MIGRATION_CHECK_FAILED', 'CURRENT_RELEASE_INCONSISTENT'):
+        for reason in ('SCHEMA_POLICY_MISSING', 'QUARANTINED', 'MIGRATION_CHECK_FAILED', 'SCHEMA_MUTATION_UNRESOLVED', 'CURRENT_RELEASE_INCONSISTENT'):
             with self.subTest(reason=reason):
                 self.assertNotEqual(self.execute([None, row('1', reason)], outcomes=[1]), 0)
                 self.assertEqual(len(self.starts), 1)

@@ -105,6 +105,19 @@ class ReadinessTests(unittest.TestCase):
                 report=readiness.assess(root)
             self.assertFalse(next(x for x in report['checks'] if x['name']=='schema-pin')['ok'])
 
+    def test_durable_active_intent_blocks_readiness_but_verified_archive_does_not(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder); state=root/'var/lib/usd-deployer';state.mkdir(parents=True)
+            archive=state/('schema-mutation-verified-'+'1'*64+'.json');archive.write_text('private nonce fixture')
+            intent=state/'schema-mutation-intent.json'
+            def check():
+                report=readiness.assess(root)
+                self.assertNotIn('private nonce fixture',json.dumps(report))
+                return next(x for x in report['checks'] if x['name']=='schema-mutation-intent-clear')['ok']
+            self.assertTrue(check())
+            intent.write_text('private nonce fixture'); self.assertFalse(check()); intent.unlink()
+            intent.symlink_to(state/'absent'); self.assertFalse(check())
+
     def test_live_rejected_for_synthetic_root(self):
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaises(SystemExit) as raised:

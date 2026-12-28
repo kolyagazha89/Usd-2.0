@@ -1,0 +1,25 @@
+[Unit]
+Description=Rotate explicitly authorized verified USD local media duplicates
+RequiresMountsFor=/srv/usd-s3
+After=local-fs.target
+ConditionPathIsMountPoint=/srv/usd-s3
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+ExecStart=/usr/bin/python3 -I -B /usr/local/libexec/local-media-retention.py --apply
+TimeoutStartSec=90min
+KillMode=control-group
+Nice=10
+IOSchedulingClass=idle
+CPUQuota=50%
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ReadWritePaths=-/srv/usd-s3/backups/rustfs -/srv/usd-s3/backups/rustfs-manifests

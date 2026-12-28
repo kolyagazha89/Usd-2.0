@@ -17,6 +17,15 @@ fi
 # Serialize installer, local builder and release under the same host lock.
 exec 9>/run/lock/usd-home-deploy.lock
 flock -n 9 || { echo "USD deployment is active; installer must retry later" >&2; exit 75; }
+# Never let general installation/retry/legacy pin repair erase or bypass an
+# unresolved schema mutation. A separately reviewed recovery implementation
+# must inspect and resolve the exact durable intent under this same lock.
+[[ ! -e /var/lib/usd-deployer/schema-mutation-intent.json && ! -L /var/lib/usd-deployer/schema-mutation-intent.json ]] ||
+  { echo "Unresolved durable schema mutation intent; supervised recovery required before updating helpers" >&2; exit 1; }
+if systemctl is-active --quiet usd-local-media-retention.timer || systemctl is-enabled --quiet usd-local-media-retention.timer || systemctl is-active --quiet usd-local-media-retention.service; then
+  echo 'Stop and disable the separately approved local retention timer/service before updating helpers.' >&2
+  exit 1
+fi
 cd "$(dirname "$(realpath "$0")")"
 for tool in git docker flock systemctl install bash awk df python3 cmp readlink; do
   command -v "$tool" >/dev/null || { echo "Missing dependency: $tool" >&2; exit 1; }
@@ -27,6 +36,8 @@ python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("verify-main-ci.py").read
 python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("initial-schema.py").read_text())'
 python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("safe-schema-migration.py").read_text())'
 python3 test-safe-schema-migration.py -v
+python3 -B test-rehearse-schema-data-check.py -v
+python3 test-schema-mutation-intent.py -v
 python3 test-unchanged-schema-review.py -v
 python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("verify-prerelease.py").read_text())'
 python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("prepare-host-files.py").read_text())'
@@ -35,13 +46,16 @@ python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("verify-second-disk-db-ba
 python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("verify-second-disk-media-backup.py").read_text())'
 python3 test-second-disk-db-backup.py -v
 python3 test-second-disk-media-backup.py -v
+python3 -B test-local-media-retention.py -v
 python3 test-deploy-status.py -q
+python3 -B test-backup-attempt-budget.py -q
 python3 -B test-public-maintenance-flag.py -q
 python3 test-request-deploy.py -q
 python3 test-prune-release-images.py -q
 bash install-cosign.sh
 install -d -o root -g root -m 0755 /usr/local/libexec
 install -o root -g root -m 0755 deploy-status.py /usr/local/libexec/usd-deploy-status
+install -o root -g root -m 0750 backup-attempt-budget.py /usr/local/libexec/usd-backup-attempt-budget
 install -o root -g root -m 0755 request-deploy.py /usr/local/libexec/usd-request-deploy
 install -o root -g root -m 0750 prune-release-images.sh /usr/local/libexec/usd-prune-release-images
 if [[ -e /run/usd-deployer || -L /run/usd-deployer ]]; then
@@ -64,11 +78,13 @@ install -o root -g root -m 0755 verify-main-ci.py /usr/local/libexec/usd-verify-
 install -o root -g root -m 0750 initial-schema.py /usr/local/libexec/usd-initial-schema
 install -o root -g root -m 0750 safe-schema-migration.py /usr/local/libexec/usd-safe-schema-migration
 install -o root -g root -m 0755 verify-prerelease.py /usr/local/libexec/usd-verify-prerelease
+install -o root -g root -m 0640 rehearse-schema-data-check.py /usr/local/libexec/rehearse-schema-data-check.py
 install -o root -g root -m 0750 rehearse-schema-on-backup.sh /usr/local/libexec/usd-rehearse-schema-on-backup
 install -o root -g root -m 0750 verify-media-backup.sh /usr/local/libexec/usd-verify-media-backup
 install -o root -g root -m 0750 verify-db-offsite-backup.sh /usr/local/libexec/usd-verify-db-offsite-backup
 install -o root -g root -m 0750 s3/verify-local-hdd-snapshot.py /usr/local/libexec/usd-verify-local-hdd-snapshot
 install -o root -g root -m 0750 verify-second-disk-db-backup.py /usr/local/libexec/usd-verify-second-disk-db-backup
+install -o root -g root -m 0750 local-media-retention.py /usr/local/libexec/local-media-retention.py
 install -o root -g root -m 0750 verify-second-disk-media-backup.py /usr/local/libexec/usd-verify-second-disk-media-backup
 # Docker Compose runs as root through the release helper. Never execute a
 # Compose YAML directly from the usd-owned checkout during an automatic release.
@@ -100,10 +116,16 @@ if [[ -e "$PIN" || -L "$PIN" ]]; then
     [[ "$(cat "$PIN")" =~ ^[0-9a-f]{40}$ ]] ||
     { echo "Unsafe schema pin; installation refused" >&2; exit 1; }
 fi
-install -o root -g root -m 0750 auto-deploy.sh /usr/local/sbin/usd-auto-deploy
+# Upgrade the mutation-refusing executor before enabling the matching
+# controller binaries. An interrupted install leaves a protocol mismatch,
+# never a controller able to start SQL with an old bypassing executor.
 install -o root -g root -m 0750 release-approved.sh /usr/local/sbin/usd-release-approved
+install -o root -g root -m 0750 auto-deploy.sh /usr/local/sbin/usd-auto-deploy
 install -o root -g root -m 0644 usd-auto-deploy.service /etc/systemd/system/usd-auto-deploy.service
 install -o root -g root -m 0644 usd-auto-deploy.timer /etc/systemd/system/usd-auto-deploy.timer
+# Retention is independently owner-authorized and installed inert.
+install -o root -g root -m 0644 usd-local-media-retention.service /etc/systemd/system/usd-local-media-retention.service
+install -o root -g root -m 0644 usd-local-media-retention.timer /etc/systemd/system/usd-local-media-retention.timer
 systemctl daemon-reload
 if [[ "$review_retry" == 1 ]]; then
   # Retry is permitted ONLY for the exact reviewed current main, after the

@@ -33,12 +33,15 @@ for script in verify-db-offsite-backup.sh verify-media-backup.sh rehearse-schema
   bash -n "$script"
 done
 [[ -f daily-backup.py && ! -L daily-backup.py ]] || exit 1
+[[ -f rehearse-schema-data-check.py && ! -L rehearse-schema-data-check.py ]] || exit 1
 python3 -I -c 'from pathlib import Path; compile(Path("daily-backup.py").read_bytes(), "daily-backup.py", "exec")'
+python3 -I -c 'from pathlib import Path; compile(Path("rehearse-schema-data-check.py").read_bytes(), "rehearse-schema-data-check.py", "exec")'
 install -d -o root -g root -m 0755 /usr/local/sbin /usr/local/libexec /etc/systemd/system
 install -d -o root -g root -m 0700 /var/lib/usd-deployer /etc/usd-deployer
 install -o root -g root -m 0750 daily-backup.py /usr/local/sbin/usd-daily-backup
 install -o root -g root -m 0750 verify-db-offsite-backup.sh /usr/local/libexec/usd-verify-db-offsite-backup
 install -o root -g root -m 0750 verify-media-backup.sh /usr/local/libexec/usd-verify-media-backup
+install -o root -g root -m 0640 rehearse-schema-data-check.py /usr/local/libexec/rehearse-schema-data-check.py
 install -o root -g root -m 0750 rehearse-schema-on-backup.sh /usr/local/libexec/usd-rehearse-schema-on-backup
 install -o root -g root -m 0644 usd-daily-backup.service /etc/systemd/system/usd-daily-backup.service
 install -o root -g root -m 0644 usd-daily-backup.timer /etc/systemd/system/usd-daily-backup.timer
