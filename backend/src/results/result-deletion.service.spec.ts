@@ -3,9 +3,8 @@ import { ResultDeletionService } from './result-deletion.service';
 
 describe('ResultDeletionService', () => {
   const prisma: any = { $transaction: jest.fn() };
-  const records: any = { recalculateCurrentRecord: jest.fn() };
-  const ranking: any = { recalculateByStageClass: jest.fn() };
-  const service = new ResultDeletionService(prisma, records, ranking);
+  const processing: any = { enqueue: jest.fn(), processPair: jest.fn() };
+  const service = new ResultDeletionService(prisma, processing);
   const adminRequest: any = {
     user: { sub: 'admin-1', role: 'ADMIN' },
     ip: '127.0.0.1',
@@ -13,8 +12,8 @@ describe('ResultDeletionService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    records.recalculateCurrentRecord.mockResolvedValue([]);
-    ranking.recalculateByStageClass.mockResolvedValue([]);
+    processing.enqueue.mockResolvedValue(undefined);
+    processing.processPair.mockResolvedValue({postProcessingPending:false,postProcessingWarnings:[]});
   });
 
   it('rejects deletion for non-admin users before touching the database', async () => {
@@ -80,9 +79,9 @@ describe('ResultDeletionService', () => {
       }),
     }));
     expect(tx.result.delete).toHaveBeenCalledWith({ where: { id: 'result-1' } });
-    expect(records.recalculateCurrentRecord).toHaveBeenCalledWith('class-1');
-    expect(ranking.recalculateByStageClass).toHaveBeenCalledWith('stage-1', 'class-1');
-    expect(response).toEqual({ success: true, deletedResultId: 'result-1', postProcessingWarnings: [] });
+    expect(processing.enqueue).toHaveBeenCalledWith(tx,{stageId:'stage-1',classId:'class-1'});
+    expect(processing.processPair).toHaveBeenCalledWith({stageId:'stage-1',classId:'class-1'});
+    expect(response).toEqual({ success: true, deletedResultId: 'result-1', postProcessingPending:false, postProcessingWarnings: [] });
   });
 
   it('does not allow regular deletion of historical results', async () => {

@@ -105,3 +105,18 @@ test('sign-in returns only to a canonical public studio work, without extra URL 
   assert.equal(accountLanding(participant,route),'/participant',route);
  }
 });
+
+test('staff landing never advertises dead configuration/car/team-only sections',()=>{
+ const staff=permissions=>({...judge,customRole:{...judge.customRole,permissions}});
+ for(const permissions of [{configurations:['view']},{cars:['*']},{teams:['*']}]){
+  const user=staff(permissions);
+  assert.equal(hasAdminPanelAccess(user),false);
+  assert.equal(accountLanding(user,'/admin',true),'/participant');
+ }
+ const staffWithResult=staff({results:['view'],teams:['*'],cars:['view']});
+ assert.equal(hasAdminPanelAccess(staffWithResult),true);
+ assert.equal(accountLanding(staffWithResult,'/admin/teams'),'/admin/results');
+ assert.equal(accountLanding(staffWithResult,'/admin/cars'),'/admin/results');
+ assert.equal(accountLanding(staffWithResult,'/admin/cars/configurations?carId=x'),'/admin/results');
+ assert.equal(accountLanding(admin,'/admin/teams'),'/admin/teams');
+});

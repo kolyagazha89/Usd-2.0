@@ -7,6 +7,7 @@ describe('administrator equipment-request PUSH',()=>{
    componentCatalogRequest:{findUnique:jest.fn(async()=>({status:'PENDING'}))},
    pushSubscription:{findMany:jest.fn(async()=>[{id:'device'}])},
    pushMessage:{findUnique:jest.fn(async({where}:any)=>messages.get(where.eventKey)),create:jest.fn(async({data}:any)=>{messages.set(data.eventKey,data);return data})}};
+  db.$queryRaw=jest.fn(async()=>messages.has('catalog-request:request')?[]:[{eventKey:'catalog-request:request',sourceId:'request'}]);
   db.$transaction=async(fn:any)=>fn(db);
   const transport:any={configured:()=>true,send:jest.fn(async()=>201)};
   return {db,transport,service:new PushService(db,transport,{} as never)};
@@ -16,6 +17,22 @@ describe('administrator equipment-request PUSH',()=>{
   expect(db.pushMessage.create).toHaveBeenCalledTimes(1);
   expect(db.pushMessage.create).toHaveBeenCalledWith({data:expect.objectContaining({eventKey:'catalog-request:request',category:'catalogRequests',path:'/admin/inbox'})});
   expect(db.pushSubscription.findMany).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({announcements:true,user:{role:'ADMIN',isActive:true,emailVerifiedAt:{not:null}}})}));
+ });
+ it('filters already queued and resolved sources BEFORE the bounded batch, with no request N+1',async()=>{
+  const {db,service}=fixture(),queued=new Set(Array.from({length:500},(_,i)=>'catalog-request:old-'+i));
+  const rows=[...Array.from(queued,eventKey=>({eventKey,sourceId:eventKey.slice(16),pending:true})),
+   {eventKey:'catalog-request:resolved',sourceId:'resolved',pending:false},
+   {eventKey:'catalog-request:new',sourceId:'new',pending:true}];
+  db.$queryRaw.mockImplementation(async(parts:TemplateStringsArray)=>{
+   const sql=parts.join('?');expect(sql).toContain('JOIN "ComponentCatalogRequest"');
+   expect(sql).toContain("r.status='PENDING'");expect(sql).toContain('NOT EXISTS');
+   expect(sql).toContain('ORDER BY n."createdAt",n.id LIMIT 500');
+   return rows.filter(row=>row.pending&&!queued.has(row.eventKey)).slice(0,500);
+  });
+  await service.scheduleCatalogRequests();
+  expect(db.pushMessage.create).toHaveBeenCalledTimes(1);
+  expect(db.pushMessage.create).toHaveBeenCalledWith({data:expect.objectContaining({eventKey:'catalog-request:new'})});
+  expect(db.componentCatalogRequest.findUnique).not.toHaveBeenCalled();
  });
  it.each([['ADMIN',true,'PENDING',false,true],['PARTICIPANT',true,'PENDING',false,false],['ADMIN',false,'PENDING',false,false],['ADMIN',true,'APPROVED',false,false],['ADMIN',true,'PENDING',true,false]])('delivery rechecks role %s, consent %s, request %s, completion %s',async(role,announcements,status,done,sends)=>{
   const {db,transport,service}=fixture();

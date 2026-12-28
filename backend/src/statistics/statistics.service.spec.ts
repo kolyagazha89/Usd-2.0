@@ -122,3 +122,13 @@ describe('StatisticsService stage team enrolment',()=>{
   expect(result.stats.teamParticipation.teams[0].key).toBe('unknown');
  });
 });
+
+describe('StatisticsService participant pagination', () => {
+  it('uses a stable unique tie-breaker for participants with identical names on page boundaries', async () => {
+    const prisma:any={participant:{count:jest.fn().mockResolvedValue(101),findMany:jest.fn().mockResolvedValue([])}};
+    await new StatisticsService(prisma).getParticipants({page:2,limit:50});
+    expect(prisma.participant.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      orderBy:[{lastName:'asc'},{firstName:'asc'},{id:'asc'}],skip:50,take:50,
+    }));
+  });
+});

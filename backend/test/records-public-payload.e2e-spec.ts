@@ -6,6 +6,8 @@ import { PrismaService } from '../src/prisma/prisma.service';
 const suite = process.env.USD_RECORDS_PAYLOAD_TEST === '1' ? describe : describe.skip;
 suite('bounded public records on isolated PostgreSQL 18', () => {
  let db: PrismaService, service: RecordsService;
+ let previousRegistration: string | undefined;
+ let settingsPrepared = false;
  const ids = Object.fromEntries(['season','stage','direction','class','participant','car','configuration','version','registration','number','registrationClass','result','record'].map(key => [key, randomUUID()]));
  const snapshot = { revisionId:'synthetic-snapshot', blocks:[{type:'paragraph',text:'SYNTHETIC_RULES '.repeat(20000)}] };
  beforeAll(async () => {
@@ -29,6 +31,13 @@ suite('bounded public records on isolated PostgreSQL 18', () => {
   await db.result.create({data:{id:ids.result,registrationId:ids.registration,registrationClassId:ids.registrationClass,value:155,unit:'DB'}});
   await db.record.create({data:{id:ids.record,classId:ids.class,seasonId:ids.season,stageId:ids.stage,resultId:ids.result,participantId:ids.participant,carId:ids.car,value:155,unit:'DB',achievedAt:new Date('2098-01-01'),isCurrent:true}});
   service = new RecordsService(db);
+  const oldSettings = await db.siteSettings.findUnique({where:{id:'default'},select:{registration:true}});
+  previousRegistration = oldSettings ? JSON.stringify(oldSettings.registration) : undefined;
+  // Emulate the snapshot already admitted by the signed venue-package importer.
+  // Never weaken the runtime fail-closed check just to exercise LIVE filtering.
+  const registration = {venueDisqualificationSnapshot:{stageId:ids.stage,generatedAt:new Date().toISOString(),records:[]}};
+  await db.siteSettings.upsert({where:{id:'default'},update:{registration},create:{id:'default',branding:{},homepage:{},stream:{},liveResults:{},navigation:{},contacts:{},social:{},seo:{},legal:{},footer:{},registration}});
+  settingsPrepared = true;
  });
  afterAll(async () => {
   if (!db) return;
@@ -40,6 +49,10 @@ suite('bounded public records on isolated PostgreSQL 18', () => {
   await db.class.deleteMany({where:{id:ids.class}});
   await db.direction.deleteMany({where:{id:ids.direction}});
   await db.season.deleteMany({where:{id:ids.season}});
+  if (settingsPrepared) {
+   if (previousRegistration === undefined) await db.siteSettings.delete({where:{id:'default'}});
+   else await db.$executeRaw`UPDATE "SiteSettings" SET registration = ${previousRegistration}::jsonb WHERE id = 'default'`;
+  }
   await db.$disconnect();
  });
  it('keeps public metadata compact and preserves the full stored regulation', async () => {
@@ -59,7 +72,7 @@ suite('bounded public records on isolated PostgreSQL 18', () => {
   ['Басс-рейс 129.9', 'IMPORTED-BR'],
  ])('keeps imported BassRace out of the venue feed and official records: %s (%s)', async (name, code) => {
   const priorMode = process.env.USD_VENUE_LAN_MODE, priorStage = process.env.VENUE_STAGE_ID;
-  const results = new ResultsService(db,service,{} as never);
+  const results = new ResultsService(db,{} as never);
   const original = await db.class.findUniqueOrThrow({where:{id:ids.class},select:{name:true,code:true}});
   try {
    process.env.USD_VENUE_LAN_MODE = 'true';
@@ -112,7 +125,7 @@ suite('bounded public records on isolated PostgreSQL 18', () => {
   ['129.9','USD_BASS-RACER_129'],
  ])('keeps ordinary custom SPL classes eligible for LIVE, records and ranking: %s (%s)', async (name,code) => {
   const priorMode = process.env.USD_VENUE_LAN_MODE, priorStage = process.env.VENUE_STAGE_ID;
-  const results = new ResultsService(db,service,{} as never);
+  const results = new ResultsService(db,{} as never);
   const original = await db.class.findUniqueOrThrow({where:{id:ids.class},select:{name:true,code:true}});
   const stageClass = await db.stageClass.create({data:{stageId:ids.stage,classId:ids.class}});
   try {
