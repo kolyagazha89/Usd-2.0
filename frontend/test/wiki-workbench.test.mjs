@@ -37,6 +37,7 @@ test('Wiki workbench opens directly, retains ordinary news, and starts an unpubl
       {id:'wiki',title:'Тестовая статья об установке',wiki:{topic:'INSTALLATION',author:'Редакция',reviewedOn:'2026-12-14',sources:[]},isPublished:true}
      ]}});
      export const updateSiteSettings=async()=>{throw Error('No writes in this test')};
+     export const apiReadWiki=async p=>{throw Error('Unexpected Wiki GET '+p)}; export const uploadWikiContributionPhoto=async()=>{throw Error('No Wiki uploads in this test')}; export const getPrivateWikiContributionPhoto=async()=>{throw Error('No Wiki photo reads in this test')}; export const getPublicWikiContributionPhoto=()=>{throw Error('No public Wiki photo reads in this test')}; export const apiPatch=async()=>{throw Error('No Wiki writes in this test')}; export const apiPost=apiPatch;
      export const getPrivateMediaObjectUrl=async()=>{throw Error('No media reads in this test')}; export const releasePrivateMediaUrl=()=>{}; export const getPublicGaragePhotoUrl=()=>''; export const uploadSiteAsset=async()=>{throw Error('No uploads in this test')};
     `}));
    }}],

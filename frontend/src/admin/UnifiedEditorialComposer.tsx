@@ -13,6 +13,7 @@ type Pending={anchor:string;files:File[];ready?:Photo};
 type Props={
  id:string;title:string;blocks:DocumentBlock[];readOnly:boolean;
  onTitle:(s:string)=>void;onBody:(b:DocumentBlock[])=>void;onPending:(v:boolean)=>void;
+ photoAdapter?:{upload:(file:File)=>Promise<string>;read:(assetId:string)=>Promise<string>};
 };
 
 /** The authoring surface is shared; editorial media still uses the ADMIN-only,
@@ -42,8 +43,9 @@ export default function UnifiedEditorialComposer(props:Props){
     if(blocks.length>=40||blocks.filter(b=>b.kind==='image').length>=8)
      throw Error('Освободите место: в статье до 40 блоков и 8 фото.');
     if(!job.ready){
-     const id=await newEditorialAssetId(current.current.id);
-     await uploadSiteAsset(id,file);
+     const adapter=current.current.photoAdapter;
+     const id=adapter?await adapter.upload(file):await newEditorialAssetId(current.current.id);
+     if(!adapter)await uploadSiteAsset(id,file);
      if(!mounted.current||engine.current!==e||pending.current!==job)return;
      job.ready=editorialPhoto(id,file);
     }
@@ -106,7 +108,7 @@ export default function UnifiedEditorialComposer(props:Props){
   action(details,'Сохранить описание',()=>change('alt'));action(details,'Выше',()=>change('up'));
   action(details,'Ниже',()=>change('down'));action(details,'Удалить фото',()=>change('delete'));
   const load=()=>{notice.textContent='Загружаем фото…';retry.hidden=true;
-   void getPrivateMediaObjectUrl('SITE_ASSET',photo.assetId).then(src=>{
+   void (current.current.photoAdapter?.read(photo.assetId)??getPrivateMediaObjectUrl('SITE_ASSET',photo.assetId)).then(src=>{
     if(!active){releasePrivateMediaUrl(src);return}
     if(url)releasePrivateMediaUrl(url);url=src;image.src=src;image.hidden=false;notice.textContent='';
    }).catch(()=>{if(active){notice.textContent='Фото не загрузилось.';retry.hidden=false}});
@@ -118,7 +120,7 @@ export default function UnifiedEditorialComposer(props:Props){
  };
  return <div ref={container} className="settings-field-wide editorial-composer editorial-unified">
   <textarea ref={headline} rows={1} className="editorial-unified-title" aria-label="Заголовок статьи" placeholder="Заголовок статьи"
-   value={props.title} maxLength={160} onChange={ev=>props.onTitle(ev.currentTarget.value.replace(/[\n\r]+/g,' '))} onKeyDown={ev=>{if(ev.key==='Enter'&&!ev.nativeEvent.isComposing){ev.preventDefault();engine.current?.view.focus()}}}/>
+   value={props.title} maxLength={160} readOnly={props.readOnly} onChange={ev=>props.onTitle(ev.currentTarget.value.replace(/[\n\r]+/g,' '))} onKeyDown={ev=>{if(ev.key==='Enter'&&!ev.nativeEvent.isComposing){ev.preventDefault();engine.current?.view.focus()}}}/>
   <UnifiedArticleDocument blocks={props.blocks} readOnly={props.readOnly} onMount={value=>{engine.current=value}}
    theme="light" stickyHeader={()=>container.current?.closest('.main')?.querySelector<HTMLElement>(':scope > .topbar')??null}
    onChange={props.onBody} onFiles={add} renderPhoto={renderPhoto}/>
