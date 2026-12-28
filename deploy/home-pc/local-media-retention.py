@@ -104,12 +104,31 @@ def mount_entries():
     # st_dev and ismount miss same-device bind mounts. Inspect actual kernel
     # namespace, including escaped spaces/backslashes in mountpoint names.
     entries=[]
+    def absolute_path(raw):
+        # Linux mountinfo encodes only these four characters. Reject
+        # unknown escapes and paths that pathlib would silently normalize.
+        require(re.fullmatch(r"(?:[^\\]|\\(?:040|011|012|134))*",raw),"untrusted mountpoint escape")
+        path=re.sub(r"\\([0-7]{3})",lambda m:chr(int(m.group(1),8)),raw)
+        require(path=="/" or (path.startswith("/") and
+                all(x not in ("",".","..") for x in path[1:].split("/"))),
+                "untrusted mountpoint")
+        return Path(path)
     for line in MOUNTINFO.read_text().splitlines():
-        rows=line.split()
-        require(len(rows)>=10 and " - " in line,"untrusted mount inventory")
-        decoded=[re.sub(r"\\([0-7]{3})",lambda m:chr(int(m.group(1),8)),raw) for raw in rows[3:5]]
-        require(all(p.startswith("/") for p in decoded) and re.fullmatch(r"[0-9]+:[0-9]+",rows[2]),"untrusted mountpoint")
-        entries.append((Path(decoded[1]),Path(decoded[0]),rows[2]))
+        require(line.count(" - ")==1,"untrusted mount inventory")
+        left,right=line.split(" - ")
+        rows=left.split(" "); filesystem=right.split(" ")
+        require(len(rows)>=6 and len(filesystem)==3 and all(rows) and all(filesystem)
+                and re.fullmatch(r"[0-9]+",rows[0]) and re.fullmatch(r"[0-9]+",rows[1])
+                and re.fullmatch(r"[0-9]+:[0-9]+",rows[2]),"untrusted mount inventory")
+        target=absolute_path(rows[4])
+        # Docker's nsfs network namespace bind mounts have a kernel token
+        # as root, not a path. Retain the entry for nested mount checks;
+        # it cannot satisfy the dedicated HDD or managed-root assertions.
+        if filesystem[0]=="nsfs" and re.fullmatch(r"net:\[[1-9][0-9]*\]",rows[3]):
+            root=Path(rows[3])
+        else:
+            root=absolute_path(rows[3])
+        entries.append((target,root,rows[2]))
     require(any(target==Path("/") for target,_,_ in entries),"missing root mount inventory")
     return entries
 

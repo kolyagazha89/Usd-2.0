@@ -193,6 +193,55 @@ class RotationTests(unittest.TestCase):
             mountinfo.unlink()
             with self.assertRaises(OSError):r.rotate(True)
         self.assertTrue(all((self.dest/n).exists() for n in (a,b,c)))
+    def test_docker_nsfs_namespace_roots_are_retained_and_checked(self):
+        mountinfo=self.dest.parent/"mountinfo"
+        base=f"1 0 8:1 / / rw - ext4 /dev/sda1 rw\n2 1 8:2 / {r.MOUNT} rw - ext4 /dev/sdb1 rw\n"
+        namespace="3 1 0:4 net:[4026532299] /run/docker/netns/test rw - nsfs nsfs rw\n"
+        mountinfo.write_text(base+namespace)
+        with patch.object(r,"MOUNTINFO",mountinfo):
+            self.assertIn((Path("/run/docker/netns/test"),Path("net:[4026532299]"),"0:4"),r.mount_entries())
+            r.assert_managed_roots()
+            # A namespace bind under a backup is still a nested mount, even
+            # though its mount root is not a real filesystem pathname.
+            mountinfo.write_text(base+namespace.replace("/run/docker/netns/test",str(self.dest/"mounted")))
+            with self.assertRaisesRegex(RuntimeError,"nested or bound mount"):
+                r.assert_no_mounts(self.dest)
+            # Neither the dedicated HDD nor its managed roots may be a
+            # namespace bind, even with an otherwise valid nsfs record.
+            mountinfo.write_text(base.splitlines()[0]+"\n"+namespace.replace("/run/docker/netns/test",str(r.MOUNT)))
+            with self.assertRaisesRegex(RuntimeError,"unexpected backup disk mount root"):
+                r.assert_managed_roots()
+
+    def test_mountinfo_rejects_noncanonical_namespace_roots_and_paths(self):
+        mountinfo=self.dest.parent/"mountinfo"
+        base="1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        normal="3 1 0:4 net:[4026532299] /run/docker/netns/test rw - nsfs nsfs rw\n"
+        invalid=(
+            normal.replace("nsfs nsfs","ext4 nsfs"),
+            normal.replace("net:[4026532299]","pid:[4026532299]"),
+            normal.replace("net:[4026532299]","net:[123x]"),
+            normal.replace("net:[4026532299]","net:[0]"),
+            normal.replace("net:[4026532299]",r"net:[\06023]"),
+            normal.replace("/run/docker/netns/test","run/docker/netns/test"),
+            normal.replace("/run/docker/netns/test","/run/../test"),
+            normal.replace("/run/docker/netns/test","/run//test"),
+            normal.replace("/run/docker/netns/test",r"/run/\057test"),
+            normal.replace("/run/docker/netns/test",r"/run/test\000"),
+            normal.replace("/run/docker/netns/test",r"/run/test\999"),
+            normal.replace("rw - nsfs","rw - nsfs -"),
+            normal.replace("rw - nsfs","rw nsfs"),
+            normal.replace("nsfs nsfs rw\n","nsfs nsfs rw extra\n"),
+            normal.replace("0:4","untrusted"),
+        )
+        with patch.object(r,"MOUNTINFO",mountinfo):
+            for line in invalid:
+                with self.subTest(line=line):
+                    mountinfo.write_text(base+line)
+                    with self.assertRaises(RuntimeError):r.mount_entries()
+            # The documented kernel escapes are decoded, not resolved.
+            mountinfo.write_text(base+normal.replace("/run/docker/netns/test",r"/run/test\040space\134name"))
+            self.assertIn((Path("/run/test space\\name"),Path("net:[4026532299]"),"0:4"),r.mount_entries())
+
     def test_exact_systemd_protected_root_mount_is_allowed(self):
         a,b,c=(self.make(i) for i in range(1,4));self.policy_on()
         mountinfo=self.dest.parent/"mountinfo"
