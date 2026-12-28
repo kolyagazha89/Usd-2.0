@@ -26,10 +26,15 @@ def digest(path):
 
 def run(label):
     retention=runpy.run_path(str(Path(__file__).with_name("local-media-retention.py")))
+    def validated_target(target):
+        retention["assert_managed_roots"]()
+        retention["assert_no_mounts"](target)
     with retention["locked"]():
-        copy_verified(label,retention["seal"])
+        copy_verified(label,retention["seal"],validated_target)
 
-def copy_verified(label,seal):
+def copy_verified(label,seal,no_mounts=None):
+    if no_mounts is None:
+        no_mounts=runpy.run_path(str(Path(__file__).with_name("local-media-retention.py")))["assert_no_mounts"]
     if os.geteuid() != 0:
         raise RuntimeError("root required")
     source = subprocess.check_output(
@@ -50,13 +55,17 @@ def copy_verified(label,seal):
         raise RuntimeError("insufficient second-disk space for media snapshot")
     if DEST.is_symlink() or DEST.parent.is_symlink():
         raise RuntimeError("unsafe backup directory")
+    target = DEST / label
+    no_mounts(target)
     DEST.mkdir(parents=True, exist_ok=True, mode=0o700)
     if DEST.stat().st_uid != 0:
         raise RuntimeError("backup directory must be root-owned")
     os.chmod(DEST, 0o700)
-    target = DEST / label
+    no_mounts(target)
     target.mkdir(mode=0o700)
+    created=target.lstat()
     try:
+        no_mounts(target)
         for item in files:
             relative = item.relative_to(SOURCE)
             destination = target / relative
@@ -86,6 +95,12 @@ def copy_verified(label,seal):
         seal(label)
         print(f"Verified same-disk RustFS copy: {len(files)} files")
     except BaseException:
+        # Do not let a seal rejection trigger deletion across a nested bind
+        # mount or an unexpectedly replaced target. Leave it for review.
+        no_mounts(target)
+        actual=target.lstat()
+        if (actual.st_dev,actual.st_ino)!=(created.st_dev,created.st_ino):
+            raise RuntimeError("failed snapshot identity changed; review required")
         shutil.rmtree(target)
         raise
 

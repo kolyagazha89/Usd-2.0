@@ -176,6 +176,36 @@ class RotationTests(unittest.TestCase):
         self.assertEqual(sum((self.dest/n).exists() for n in (a,b,c,d)),3)
         with patch.object(r.time,"time",return_value=first_day+1),contextlib.redirect_stdout(io.StringIO()):r.rotate(True)
         self.assertEqual(sum((self.dest/n).exists() for n in (a,b,c,d)),2)
+    def test_same_device_nested_mount_and_unreadable_inventory_refused(self):
+        a,b,c=(self.make(i) for i in range(1,4));self.policy_on()
+        mountinfo=self.dest.parent/"mountinfo"
+        base="1 0 8:1 / / rw - ext4 /dev/sdb1 rw\n"
+        nested=self.dest/a/"with space"
+        nested.mkdir()
+        escaped=str(nested).replace(" ",r"\040")
+        # Same major:minor as root: device checks alone cannot detect this.
+        mountinfo.write_text(base+f"2 1 8:1 /another/path {escaped} rw - ext4 /dev/sdb1 rw\n")
+        with patch.object(r,"MOUNTINFO",mountinfo):
+            with contextlib.redirect_stdout(io.StringIO()),self.assertRaises(RuntimeError):r.rotate(True)
+            with self.assertRaises(RuntimeError):r.inventory(self.dest/a,self.device)
+            mountinfo.write_text("malformed\n")
+            with self.assertRaises(RuntimeError):r.rotate(True)
+            mountinfo.unlink()
+            with self.assertRaises(OSError):r.rotate(True)
+        self.assertTrue(all((self.dest/n).exists() for n in (a,b,c)))
+    def test_exact_systemd_protected_root_mount_is_allowed(self):
+        a,b,c=(self.make(i) for i in range(1,4));self.policy_on()
+        mountinfo=self.dest.parent/"mountinfo"
+        correct=f"1 0 8:1 / / rw - ext4 /dev/sdb1 rw\n2 1 8:2 / {r.MOUNT} rw - ext4 /dev/sdb1 rw\n3 2 8:2 /rustfs {self.dest} rw - ext4 /dev/sdb1 rw\n4 2 8:2 /manifest {self.man} rw - ext4 /dev/sdb1 rw\n"
+        mountinfo.write_text(correct)
+        with patch.object(r,"MOUNTINFO",mountinfo),contextlib.redirect_stdout(io.StringIO()):
+            r.assert_managed_roots()
+            mountinfo.write_text(correct.replace("/rustfs ","/other-source ",1))
+            with self.assertRaises(RuntimeError):r.assert_managed_roots()
+            mountinfo.write_text(correct)
+            r.rotate(True)
+        self.assertFalse((self.dest/a).exists())
+        self.assertTrue(all((self.dest/n).exists() for n in (b,c)))
     def test_lock_contention(self):
         lock=self.dest.parent/"lock";lock.touch(mode=0o600)
         # Re-enable the actual lock implementation in a separate import.

@@ -23,6 +23,7 @@ MANIFESTS=MOUNT/"backups"/"rustfs-manifests"
 LOCK=Path("/run/lock/usd-home-deploy.lock")
 POLICY=Path("/etc/usd-deployer/local-media-retention.json")
 GUARD=Path("/var/lib/usd-deployer/schema-mutation-intent.json")
+MOUNTINFO=Path("/proc/self/mountinfo")
 LABEL=re.compile(r"media[0-9a-f]{40}[0-9]{8}T[0-9]{6}Z[0-9]{1,14}")
 POLICY_BODY={"version":1,"allow_delete_verified_local_duplicates":True,
              "keep_newest_per_group":2,"minimum_age_days":7,
@@ -63,6 +64,7 @@ def mount_device():
         require(stat.S_ISDIR(s.st_mode) and s.st_uid==ROOT_UID and not s.st_mode&0o022
                 and s.st_dev==device,"untrusted backup path")
     private_dir(DEST,device)
+    assert_managed_roots()
     return device
 
 @contextlib.contextmanager
@@ -98,7 +100,34 @@ def file_hash(path, expected):
                 "file changed while hashing")
     return digest.hexdigest()
 
+def mount_entries():
+    # st_dev and ismount miss same-device bind mounts. Inspect actual kernel
+    # namespace, including escaped spaces/backslashes in mountpoint names.
+    entries=[]
+    for line in MOUNTINFO.read_text().splitlines():
+        rows=line.split()
+        require(len(rows)>=10 and " - " in line,"untrusted mount inventory")
+        decoded=[re.sub(r"\\([0-7]{3})",lambda m:chr(int(m.group(1),8)),raw) for raw in rows[3:5]]
+        require(all(p.startswith("/") for p in decoded) and re.fullmatch(r"[0-9]+:[0-9]+",rows[2]),"untrusted mountpoint")
+        entries.append((Path(decoded[1]),Path(decoded[0]),rows[2]))
+    require(any(target==Path("/") for target,_,_ in entries),"missing root mount inventory")
+    return entries
+
+def assert_managed_roots():
+    entries=mount_entries()
+    hdd=[(root,dev) for target,root,dev in entries if target==MOUNT]
+    require(hdd and len(set(hdd))==1 and hdd[0][0]==Path("/"),"unexpected backup disk mount root")
+    for target,root,dev in entries:
+        if target in (MOUNT/"backups",DEST,MANIFESTS):
+            require(root==Path("/")/target.relative_to(MOUNT) and dev==hdd[0][1],
+                    "managed backup path is an unexpected mount alias")
+
+def assert_no_mounts(path, include_root=True):
+    require(not any((include_root and m==path) or path in m.parents for m,_,_ in mount_entries()),
+            "nested or bound mount under snapshot path")
+
 def inventory(path,device):
+    assert_no_mounts(path)
     root=private_dir(path,device)
     entries=[]
     size=0
@@ -121,6 +150,7 @@ def inventory(path,device):
                             sha256=file_hash(p,st)); entries.append(item); size+=st.st_size
     scan(path)
     require(any(e["kind"]=="file" for e in entries),"empty snapshot")
+    assert_no_mounts(path)
     root2=path.lstat()
     require((root.st_dev,root.st_ino,root.st_ctime_ns)==(root2.st_dev,root2.st_ino,root2.st_ctime_ns),
             "snapshot changed")
@@ -140,6 +170,8 @@ def seal(label):
     if not LABEL.fullmatch(label):
         return  # Noncanonical and manual legacy labels remain unsealed.
     device=mount_device()
+    assert_no_mounts(DEST,include_root=False)
+    assert_no_mounts(MANIFESTS,include_root=False)
     MANIFESTS.mkdir(mode=0o700,exist_ok=True)
     private_dir(MANIFESTS,device)
     evidence=inventory(DEST/label,device)
@@ -177,6 +209,10 @@ def read_receipt(path,device,now,verify=True):
     return value
 
 def plan(device,now):
+    # systemd ReadWritePaths may mount the exact managed root; nested mounts
+    # (including candidates/receipt files themselves) are never permitted.
+    assert_no_mounts(DEST,include_root=False)
+    assert_no_mounts(MANIFESTS,include_root=False)
     if not MANIFESTS.exists() and not MANIFESTS.is_symlink():
         return [],sum(1 for _ in DEST.iterdir()),0
     private_dir(MANIFESTS,device)
@@ -273,10 +309,12 @@ def rotate(apply=False):
             quarantine=DEST/(".retiring-"+rec["label"])
             require(not quarantine.exists() and not quarantine.is_symlink(),"retirement path exists")
             require(utc_day(int(time.time()))==day,"UTC day changed; further retirement refused")
+            assert_no_mounts(victim)
             os.rename(victim,quarantine); sync_dir(DEST)
             # If interrupted, the private quarantine and receipt remain
             # visible to review. Subsequent runs refuse the invalid receipt.
             require(quarantine.lstat().st_ino==rec["inode"],"retired inode changed")
+            assert_no_mounts(quarantine)
             shutil.rmtree(quarantine);sync_dir(DEST)
             receipt.unlink();sync_dir(MANIFESTS)
             print("removed verified duplicate "+rec["label"],flush=True)
