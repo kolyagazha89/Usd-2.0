@@ -2,7 +2,7 @@ import {BadRequestException} from '@nestjs/common';
 import {createHash} from 'node:crypto';
 import {formatValidatedArticleBlocks} from '../garage-journal/journal-rich-document';
 import type {ArticleBlock} from '../garage-journal/journal-content';
-import {visibleWikiArticle} from './wiki-editorial';
+import {isWikiCmsRow,visibleWikiArticle} from './wiki-editorial';
 
 const prefix='rules-draft-editorial-';
 const uuid='[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
@@ -20,7 +20,7 @@ const text=(v:unknown,max:number,optional=false)=>{
  return v;
 };
 
-function coverAsset(value:unknown){
+export function newsCoverAsset(value:unknown){
  if(typeof value!=='string'||/\s|\\/.test(value))return null;
  const match=/^(?:https?:\/\/[^/]+)?\/media\/public-file\/SITE_ASSET\/([^/?#]+)(?:[?#].*)?$/u.exec(value);
  if(!match)return null;
@@ -28,7 +28,7 @@ function coverAsset(value:unknown){
 }
 
 export function editorialPhotoFromCover(value:unknown){
- const key=coverAsset(value);
+ const key=newsCoverAsset(value);
  return key&&isEditorialPhoto(key)?key:null;
 }
 
@@ -97,11 +97,15 @@ export function newsPhotoReferences(row:Record<string,unknown>,strict=false){
 
 export function newsPhotoIsPublic(news:unknown,target:string,wikiEnabled:boolean){
  if(!isManagedEditorialPhoto(target)||!Array.isArray(news))return false;
+ // A shared legacy cover alias cannot override a private Wiki reference.
+ // A published ordinary row alone is not authority for another hidden article.
+ if(news.some(row=>isObject(row)&&isWikiCmsRow(row)&&!(wikiEnabled&&visibleWikiArticle(row))&&
+   (newsCoverAsset(row.photoUrl)===target||newsPhotoReferences(row).includes(target))))return false;
  return news.some(row=>isObject(row)&&
-  (row.wiki==null||wikiEnabled&&visibleWikiArticle(row))&&
+  (!isWikiCmsRow(row)||wikiEnabled&&visibleWikiArticle(row))&&
   (isEditorialPhoto(target)
    ? row.isPublished===true&&validEditorialPhoto(target)&&newsPhotoReferences(row).includes(target)
    // Original news cover keys are kept working, including legacy imports whose
    // visibility field was absent. An unpublished article never grants access.
-   : row.isPublished!==false&&coverAsset(row.photoUrl)===target));
+   : row.isPublished!==false&&newsCoverAsset(row.photoUrl)===target));
 }

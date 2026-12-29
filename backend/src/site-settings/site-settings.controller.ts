@@ -17,7 +17,7 @@ const DOCX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordpro
 @Controller('site-settings')
 export class SiteSettingsController{
   constructor(private readonly service:SiteSettingsService, private readonly mediaService: MediaService){}
-  @Roles('ADMIN') @Get() getAdmin(){return this.service.getAdmin();}
+  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get() getAdmin(@Req() req:AuthenticatedRequest){return this.service.getAdmin(req.user.role);}
   @Roles('ADMIN') @Post('rules/preview') async previewRules(@Body() body: RulesDocumentTargetDto) {
     const file = await this.mediaService.getSiteAssetBuffer(body.targetId);
     try { return { success: true, targetId: body.targetId, blocks: parseDocxRules(file) }; }
@@ -25,7 +25,7 @@ export class SiteSettingsController{
   }
   @Roles('ADMIN') @Post('component-brands/preview') previewBrandMerge(@Body() body:any){return this.service.previewBrandMerge(body);}
   @Roles('ADMIN') @Post('component-brands/merge') mergeBrands(@Body() body:any,@Req() req:AuthenticatedRequest){return this.service.mergeBrands(body,req.user.sub);}
-  @Roles('ADMIN') @Patch() update(@Body() body:Record<string,unknown>,@Req() req:AuthenticatedRequest){return this.service.update(body,req.user.sub);}
+  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Patch() update(@Body() body:Record<string,unknown>,@Req() req:AuthenticatedRequest){return this.service.update(body,req.user.sub,req.user.role);}
   @Public() @Get('documents/:documentKey') async publicDocument(@Param('documentKey') documentKey: string) {
     if (!PUBLIC_LEGAL_DOCUMENT_KEYS.has(documentKey)) throw new NotFoundException('Документ не найден');
     // Read only from the filtered public settings, never from unapproved drafts.

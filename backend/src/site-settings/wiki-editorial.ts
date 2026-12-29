@@ -32,3 +32,14 @@ export function visibleWikiArticle(post:Record<string,unknown>,now=Date.now()){
  return post.isPublished===true&&typeof post.publishedAt==='string'&&Number.isFinite(Date.parse(post.publishedAt))&&
   Date.parse(post.publishedAt)<=now&&typeof post.body==='string'&&!!post.body.trim()&&!!readWikiEditorial(post.wiki,now);
 }
+
+// The editorial CMS stores both news and knowledge entries in one JSON array.
+// A malformed non-null marker or old explicit type must remain private to the
+// permanent ADMIN rather than being reinterpreted as ordinary news.
+export function isWikiCmsRow(value:unknown):boolean{
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;
+ const row=value as Record<string,unknown>;
+ if(row.wiki!==null&&row.wiki!==undefined)return true;
+ return ['type','kind','category','section'].some(key=>typeof row[key]==='string'&&
+  ['wiki','knowledgebase','knowledge-base','knowledge_base'].includes((row[key] as string).trim().toLowerCase()));
+}
