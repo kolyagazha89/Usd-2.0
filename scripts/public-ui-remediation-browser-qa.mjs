@@ -29,6 +29,11 @@ const server=process.env.USD_QA_BASE?null:createServer(async(req,res)=>{
 if(server)await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const base = process.env.USD_QA_BASE ?? 'http://127.0.0.1:'+server.address().port;
 const stage = {id:'public-stage-fixture',name:'Аудит этапа USD',status:'COMPLETED',date:'2026-09-10',season:{year:2026},resultsPublishedAt:'2026-09-10'};
+// The archived case uses the stable historical fixture. Only the explicit
+// active case is published within its real Moscow 24-hour window.
+const moscowRecent=new Date(Date.now()+2*60*60*1000).toISOString();
+const currentLiveStage={...stage,status:'PUBLISHED',date:moscowRecent.slice(0,10),startTimeMsk:moscowRecent.slice(11,16)};
+let stageLiveMode=false;
 const calendarStages=Array.from({length:25},(_,i)=>({...stage,id:i===0?stage.id:'calendar-'+i,name:i===24?'Уникальный этап поиска':'Аудит этапа '+i}));
 const publicPerson = {id:'public-athlete',lastName:'Синтетический',firstName:'Спортсмен ДлинноеИмя',publicProfileAvailable:true,isPublic:true};
 const carFixture={photoUrl:'synthetic-avatar',id:'synthetic-car',brand:'Lada',model:'Тестовый автомобиль',isActive:true,isPublic:true,configurations:[]};
@@ -116,8 +121,8 @@ try {
     const data=filtered.slice(start,start+12);
     body={data,nextCursor:filtered.length>start+12?data.at(-1).id:null,seasons:[2026]};
     if(calendarFailed)status=503;
-  } else if (apiPath==='/stages/public') {body=protocolHistory?[stage,archive,upcoming]:[stage];if(stageListFailed)status=503;}
-  else if (apiPath==='/stages/public/'+stage.id) body=stage;
+  } else if (apiPath==='/stages/public') {body=protocolHistory?[stage,archive,upcoming]:[stageLiveMode?currentLiveStage:stage];if(stageListFailed)status=503;}
+  else if (apiPath==='/stages/public/'+stage.id) body=stageLiveMode?currentLiveStage:stage;
   else if (protocolHistory && apiPath==='/results/stage/archive') {
    if(holdArchive)await holdArchive;
    body=rows.map((row,i)=>({...row,registration:{...row.registration,stage:archive},registrationClass:{
@@ -293,6 +298,24 @@ try {
  const latestProtocol=page.getByRole('link',{name:'Последний протокол',exact:true});
  await latestProtocol.waitFor();
  assert.equal(await latestProtocol.getAttribute('href'),'/results?stageId='+stage.id,'homepage links directly to the confirmed published protocol');
+ const homeLive=page.locator('[data-home-block="live-results"]');
+ assert.equal(await homeLive.getAttribute('data-live-state'),'archive');
+ assert.ok(await homeLive.getByText('АРХИВ ЭТАПА',{exact:true}).count());
+ assert.ok(await homeLive.getByText('Архивный Спортсмен',{exact:true}).count(),'archive retains official public results');
+ const countStageReads=()=>calls.filter(path=>path==='/results/stage/'+stage.id).length;
+ const archiveReads=countStageReads();
+ await page.waitForTimeout(6200);
+ assert.equal(countStageReads(),archiveReads,'completed stage must not poll every five seconds');
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await page.waitForFunction(()=>Boolean(document.querySelector('[data-live-state="archive"] .public-live-freshness time')));
+ for(let attempt=0;attempt<30&&countStageReads()===archiveReads;attempt++)await page.waitForTimeout(100);
+ assert.ok(countStageReads()>archiveReads,'archive refreshes when visitor returns');
+ if(screenshots)await homeLive.screenshot({path:screenshots+'/'+engine+'-390-archive.png'});
+ stageLiveMode=true;
+ await page.reload();
+ await page.locator('[data-live-state="live"] .public-live-freshness time').waitFor();
+ assert.ok(await homeLive.getByText('ОБНОВЛЯЕТСЯ',{exact:true}).count());
+ if(screenshots)await homeLive.screenshot({path:screenshots+'/'+engine+'-390-active.png'});
  offline=true;
  await page.locator('.public-live-freshness').getByText('Показаны данные последней успешной загрузки.').waitFor({timeout:15000});
  assert.ok(await page.locator('[data-home-block="live-results"]').getByText('Архивный Спортсмен',{exact:true}).count());
@@ -306,6 +329,7 @@ try {
  await page.locator('.public-live-freshness').getByText('Показаны данные последней успешной загрузки.').waitFor();
  await context.setOffline(false);
  await page.locator('.public-live-freshness [role="status"]').waitFor({state:'hidden'});
+ stageLiveMode=false;
  stageListFailed=true;
  await page.goto(base);
  const stagesError=page.getByText('Не удалось загрузить этапы.',{exact:true});
