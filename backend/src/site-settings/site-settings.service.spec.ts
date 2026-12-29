@@ -453,12 +453,27 @@ describe('SiteSettingsService partner CMS safety', () => {
     return { service: new SiteSettingsService(withSettingsTransaction(prisma)), prisma };
   };
 
+  it('rejects direct studio admission, conversion and profile promotion through the CMS', async () => {
+    const ordinary={id:'ordinary',name:'Обычный партнёр',tier:'REGULAR',isActive:true,isPublished:true};
+    const logo={id:'legacy-logo',name:'Старый логотип',tier:'STUDIO',studioPlacement:'PARTNERS',isActive:true,isPublished:true};
+    const {service}=makeService({id:'default',partners:[ordinary,logo]});
+    const profile={city:'Тюмень',verifiedOn:'2026-11-10',services:['Установка'],contactUrl:'https://example.invalid/contact'};
+    for(const partners of [
+      [ordinary,logo,{id:'studio-new',name:'Новая студия',tier:'STUDIO',isActive:true,isPublished:false,studioProfile:profile}],
+      [{...ordinary,tier:'STUDIO'},logo],
+      [ordinary,{...logo,studioProfile:profile,studioPlacement:'BOTH'}],
+    ]){
+      await expect(updateContentSettings(service,{partners},'admin')).rejects.toThrow('только по заявке владельца');
+      expect((await service.getAdmin()).settings.partners).toMatchObject([ordinary,logo]);
+    }
+    await updateContentSettings(service,{partners:[{...ordinary,name:'Обновлённый партнёр'},logo]},'admin');
+    expect((await service.getAdmin()).settings.partners[0].name).toBe('Обновлённый партнёр');
+  });
   it('keeps unowned legacy studio profile private after publication and preserves the partner logo', async () => {
-    const {service}=makeService();
     const meta={city:'Тюмень',verifiedOn:'2026-11-10',services:['Установка'],contactUrl:'https://example.invalid/contact',
       portfolioUrl:'https://example.invalid/portfolio',editorEmail:'private@example.invalid'};
     const draft={id:'studio-1',name:'Тестовая студия',tier:'STUDIO',isActive:true,isPublished:false,studioProfile:meta};
-    await updateContentSettings(service,{partners:[draft]},'admin');
+    const {service}=makeService({id:'default',partners:[draft]});
     expect((await service.getPublic()).settings.partners).toHaveLength(0);
     await expect(updateContentSettings(service,{partners:[{...draft,isPublished:true,studioProfile:{...meta,city:''}}]},'admin')).rejects.toThrow(BadRequestException);
     await updateContentSettings(service,{partners:[{...draft,isPublished:true}]},'admin');
@@ -499,7 +514,6 @@ describe('SiteSettingsService partner CMS safety', () => {
   });
 
   it('preserves the existing partner tiers and publishes studios only as an explicit fourth category', async () => {
-    const { service } = makeService();
     const original = (['GENERAL', 'PREMIUM', 'REGULAR'] as const).map((tier, index) => ({
       id: 'old-' + index, name: 'Existing ' + tier, tier,
       isActive: true, isPublished: true, sortOrder: index,
@@ -508,7 +522,7 @@ describe('SiteSettingsService partner CMS safety', () => {
       website: 'https://studio.example.org', isActive: true, isPublished: false,
       sortOrder: 5, photoUrl: '/media/studio.webp',
       imageLayout: {mode:'LOGO',scale:100,positionX:50,positionY:50} };
-    await updateContentSettings(service,{ partners: [...original, studio] } as any, 'admin-1');
+    const {service}=makeService({id:'default',partners:[...original,studio]});
     expect((await service.getAdmin()).settings.partners.map(p => p.tier))
       .toEqual(['GENERAL', 'PREMIUM', 'REGULAR', 'STUDIO']);
     expect((await service.getPublic()).settings.partners.map(p => p.tier))

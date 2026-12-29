@@ -174,6 +174,16 @@ export class SiteSettingsService{
         throw new BadRequestException('Выберите, где показывать студию: в партнёрах, в каталоге студий автозвука или в обоих разделах.');
       }
       const placement=item.tier==='STUDIO'?studioPlacement(item):null;
+      // The CMS edits existing cards, but must never become an alternative
+      // admission route. Only an authenticated owner with current public
+      // profile consent can submit a studio; acceptance creates its card.
+      // Preserve historical partner-only logos and existing data without
+      // letting a manual logo become a new directory studio.
+      if(item.tier==='STUDIO'&&(old?.tier!=='STUDIO'||
+        (!fromStudioApplication(id)&&studioPlacement(old)==='PARTNERS'&&
+        (placement!=='PARTNERS'||old.studioProfile==null&&item.studioProfile!=null)))) {
+        throw new BadRequestException('Новая студия создаётся только по заявке владельца с открытым публичным профилем. Откройте раздел «Студии автозвука» и рассмотрите заявку.');
+      }
       if(placement&&placement!=='PARTNERS'&&item.isPublished!==false&&!readStudioProfile(item.studioProfile)){
         throw new BadRequestException('Для публикации в каталоге студий автозвука заполните город, услуги, дату проверки и HTTPS-контакт студии.');
       }
