@@ -26,7 +26,7 @@ test("admin workspaces preserve routes, custom role scopes, venue access and dra
         name: "mock-api",
         setup(build) {
           build.onLoad({ filter: /[\\/]api\.ts$/ }, () => ({
-            loader: "ts", contents: "export const getPublicSiteAsset=async()=>null;export const apiGet=async p=>p==='/market/status'?(globalThis.__usdTestMarketStatus??{enabled:false}):({unread:0});export const apiPatch=async()=>({success:true});",
+            loader: "ts", contents: "export const getPublicSiteAsset=async()=>null;export const apiGet=async p=>p==='/market/status'?(globalThis.__usdTestMarketStatus??{enabled:false}):({unread:0});export const apiPatch=async()=>({success:true});export const markAdminInboxReadOnce=async()=>({success:true});",
           }));
         },
       }],
