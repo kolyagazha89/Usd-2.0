@@ -183,10 +183,23 @@ try{
    if(wiki){
     await g.getByText('Тестовый автор',{exact:false}).first().waitFor();
     await g.getByRole('link',{name:'Инструкция производителя',exact:true}).waitFor();
+    // Once published, the legacy news URL resolves to the standalone Wiki.
+    const canonical=base+'/wiki/'+encodeURIComponent(story.id);
+    await g.waitForURL(canonical);
     wikiEnabled=false;await g.reload();
-    await g.getByText('Материал не найден',{exact:true}).waitFor();
+    await g.getByText('База знаний пока недоступна',{exact:true}).waitFor();
+    assert.equal(await g.getByRole('heading',{name:title,exact:true}).count(),0);
+    assert.equal(await g.locator('article.p-article').count(),0);
     assert.equal(await photoStatus(bodyUrl),404);
-    wikiEnabled=true;await g.reload();await caption.waitFor();
+    assert.equal(await photoStatus(story.photoUrl),404);
+    // Old bookmarks must not expose the disabled article either.
+    await g.goto(base+'/news/'+encodeURIComponent(story.id));
+    await g.getByText('Материал не найден',{exact:true}).waitFor();
+    assert.equal(await g.getByRole('heading',{name:title,exact:true}).count(),0);
+    assert.equal(await g.locator('article.p-article').count(),0);
+    wikiEnabled=true;await g.reload();await g.waitForURL(canonical);await caption.waitFor();
+    assert.equal(await photoStatus(bodyUrl),200);
+    assert.equal(await photoStatus(story.photoUrl),200);
    }
    await assertFit(g);
    await g.locator('article.p-article').screenshot({path:join(out,(wiki?'wiki':'news')+'-public-'+width+'.png')});
