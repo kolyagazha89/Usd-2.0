@@ -39,6 +39,7 @@ try{
     const user={role:'ADMIN',id:'editor',email:'qa@example.test',participantId:null};
     if(p==='/auth/refresh')return admin?r.fulfill({json:{accessToken:'qa-token',user}}):r.fulfill({status:401,json:{}});
     if(p==='/auth/me')return admin?r.fulfill({json:user}):r.fulfill({status:401,json:{}});
+    if(p==='/wiki/public')return r.fulfill({json:{enabled:wikiEnabled,items:[],hasMore:false}});
     if(p==='/site-settings/public')return r.fulfill({json:{settings:{...settings,features:{wiki:wikiEnabled},news:settings.news.filter(n=>n.isPublished&&(wikiEnabled||!n.wiki))}}});
     if(admin&&p==='/site-settings'){
      if(m==='PATCH'){
@@ -85,7 +86,7 @@ try{
   if(await adminConsent.isVisible())await adminConsent.click();
   for(const wiki of [false,true]){
    const title=wiki?'Проверка усилителя':'Репортаж с площадки';
-   await a.getByRole('button',{name:wiki?'База знаний':'Новости USD',exact:true}).click();
+   if(wiki)await a.goto(base+'/admin/wiki');
    await a.getByRole('button',{name:wiki?'Создать статью':'Создать новость',exact:true}).click();
    if(wiki){
     await a.getByRole('textbox',{name:'Имя автора для сайта'}).fill('Тестовый автор');
@@ -135,9 +136,9 @@ try{
     assert.equal(await cap.textContent(),'Схема установки');
     assert.equal(await last.locator('strong').textContent(),'Продолжение');
    }
-   await a.getByLabel('Обложка новости').setInputFiles({name:'cover.png',mimeType:'image/png',buffer:png});
+   await a.getByLabel(wiki?'Обложка статьи':'Обложка новости').setInputFiles({name:'cover.png',mimeType:'image/png',buffer:png});
    await a.getByRole('button',{name:'Предпросмотр',exact:true}).click();
-   const preview=a.getByRole('region',{name:'Предпросмотр новости'});
+   const preview=a.getByRole('region',{name:wiki?'Предпросмотр статьи':'Предпросмотр новости'});
    await preview.getByText('Схема установки',{exact:true}).waitFor();
    await preview.locator('figure img').waitFor();
    await assertFit(a);
@@ -197,7 +198,7 @@ try{
   // Mixed-release rollback: old API returns raw stored records but no v2 capability.
   // Never send rich body edits to a server incapable of validating their marks.
   delete settings._newsArticleFormat;
-  await a.reload();await a.getByRole('row').filter({hasText:'Репортаж с площадки'}).getByRole('button',{name:'Изменить'}).click();
+  await a.goto(base+'/admin/news');await a.getByRole('row').filter({hasText:'Репортаж с площадки'}).getByRole('button',{name:'Изменить'}).click();
   await a.getByRole('region',{name:'Статья только для чтения'}).waitFor();
   assert.equal(await a.getByRole('button',{name:'Сохранить черновик',exact:true}).count(),0);
   await a.getByRole('button',{name:'К материалам',exact:true}).click();

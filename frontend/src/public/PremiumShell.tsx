@@ -81,6 +81,6 @@ export function PublicMetadata({path,settings,stage}:{path:string;settings:any;s
    if(!script){script=document.createElement('script');script.id='usd-public-structured-data';script.type='application/ld+json';document.head.append(script)}
    script.textContent=JSON.stringify(schema).replace(/</g,'\\u003c');
   }else script?.remove();
- },[path,settings.partners,settings.features?.usdPro,settings.seo?.title,settings.seo?.description,settings.seo?.ogTitle,settings.seo?.ogDescription,settings.seo?.ogImage,settings.seo?.canonical,settings.seo?.keywords,settings.branding?.faviconUrl,stage]);
+ },[path,settings.partners,settings.features?.usdPro,settings.features?.wiki,settings.news,settings.seo?.title,settings.seo?.description,settings.seo?.ogTitle,settings.seo?.ogDescription,settings.seo?.ogImage,settings.seo?.canonical,settings.seo?.keywords,settings.branding?.faviconUrl,stage]);
  return null;
 }

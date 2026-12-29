@@ -3,6 +3,7 @@ import {ArrowUpRight,BookOpen,ChevronRight,FileText,Gauge,Layers3,ListFilter,Mes
 import {EmptyState,Link} from '../public/PremiumUI';
 import {safeHref} from '../public/premium-model';
 import {wikiDate,wikiFilter,wikiRelatedArticles,wikiPath,wikiTopics,wikiCatalogPath,wikiReaderPath,type WikiArticle,type WikiEditorial} from './wiki-model';
+import {wikiPublicationClosed} from './use-wiki-publication-authority';
 import {useWikiRead} from './use-wiki-read';
 import {wikiArticlePath,wikiAuthorPath,wikiForumPath,type WikiPublicArticle,type WikiPage} from './wiki-contribution-model';
 import {WikiAuthorCabinet} from './WikiAuthorCabinet';
@@ -25,8 +26,9 @@ export function WikiSources({editorial}:{editorial:WikiEditorial}){
 }
 export function RelatedWikiArticles({article,articles}:{article:WikiArticle;articles:WikiArticle[]}){
  const remote=useWikiRead<WikiPage<WikiPublicArticle>>('/wiki/public?'+new URLSearchParams({topic:article.wiki.topic,q:'',page:'0'}));
- const legacy=wikiRelatedArticles(articles,article).map(row=>({id:'legacy:'+row.id,title:row.title,path:'/news/'+encodeURIComponent(row.id)}));
- const community=(Array.isArray(remote.data?.items)?remote.data.items:[]).filter(row=>row.id!==article.id&&row.wiki?.topic===article.wiki.topic).map(row=>({id:'public:'+row.id,title:row.title,path:wikiArticlePath(row.id)}));
+ useLayoutEffect(()=>{if(remote.data?.enabled===false)window.dispatchEvent(new Event(wikiPublicationClosed))},[remote.data?.enabled]);
+ const legacy=(remote.data?.enabled===true?wikiRelatedArticles(articles,article):[]).map(row=>({id:'legacy:'+row.id,title:row.title,path:'/wiki/'+encodeURIComponent(row.id)}));
+ const community=(remote.data?.enabled===true&&Array.isArray(remote.data?.items)?remote.data.items:[]).filter(row=>row.id!==article.id&&row.wiki?.topic===article.wiki.topic).map(row=>({id:'public:'+row.id,title:row.title,path:wikiArticlePath(row.id)}));
  const related=[...community,...legacy].slice(0,3);
  return <section className="usd-wiki-related" aria-label="По этой теме">
   <div><h2>По этой теме</h2><Link className="u-text-link" to={wikiCatalogPath(article.wiki.topic)}>Все материалы темы <ChevronRight size={17} aria-hidden/></Link></div>
@@ -45,12 +47,15 @@ export function PublicWikiIndex({articles,topic,path=wikiPath,go}:{articles:Wiki
  const effectivePage=query===urlQuery?page:0;
  const remote=useWikiRead<WikiPage<WikiPublicArticle>>('/wiki/public?'+new URLSearchParams({topic,q:settled,page:String(effectivePage)}));
  const pending=settled!==query||remote.loading;
- const legacy=effectivePage===0?wikiFilter(articles,topic,query):[],community=Array.isArray(remote.data?.items)&&settled===query?remote.data.items:[];
- const entries=[...legacy.map(article=>({article,path:'/news/'+encodeURIComponent(article.id),participantId:undefined})),...community.map(article=>({article,path:wikiArticlePath(article.id),participantId:article.authorParticipantId}))];
+ useLayoutEffect(()=>{if(remote.data?.enabled===false)window.dispatchEvent(new Event(wikiPublicationClosed))},[remote.data?.enabled]);
+ const confirmed=remote.data?.enabled===true;
+ const legacy=confirmed&&effectivePage===0?wikiFilter(articles,topic,query):[],community=confirmed&&Array.isArray(remote.data?.items)&&settled===query?remote.data.items:[];
+ const entries=[...legacy.map(article=>({article,path:'/wiki/'+encodeURIComponent(article.id),participantId:undefined})),...community.map(article=>({article,path:wikiArticlePath(article.id),participantId:article.authorParticipantId}))];
  const href=(nextTopic:string,nextPage=0)=>wikiCatalogPath(nextTopic,query,nextPage);
  // A debounced search is shareable without adding one history entry per key.
- useEffect(()=>{if(query!==settled||query===urlQuery||typeof window==='undefined')return;const current=new URL(window.location.href);if(current.pathname!=='/news'||current.searchParams.get('feed')!=='wiki'||current.searchParams.has('view'))return;window.history.replaceState(window.history.state,'',wikiCatalogPath(topic,query,effectivePage))},[query,settled,urlQuery,topic,effectivePage]);
- const hasNext=!pending&&!remote.failed&&remote.data?.hasMore;
+ useEffect(()=>{if(query!==settled||query===urlQuery||typeof window==='undefined')return;const current=new URL(window.location.href);if(current.pathname!=='/wiki'||current.searchParams.has('view'))return;window.history.replaceState(window.history.state,'',wikiCatalogPath(topic,query,effectivePage))},[query,settled,urlQuery,topic,effectivePage]);
+ const hasNext=confirmed&&!pending&&!remote.failed&&remote.data?.hasMore;
+ if(remote.data?.enabled===false)return <EmptyState title="База знаний пока недоступна"/>;
  return <section className="p-section usd-wiki usd-wiki-catalog" aria-label="База знаний USD">
   <div className="usd-wiki-search-deck">
    <div><h2>Статьи и инструкции</h2><p>Инструкции, практические советы и опыт участников. Каждый материал проходит проверку редакцией.</p></div>
@@ -70,10 +75,10 @@ export function PublicWikiIndex({articles,topic,path=wikiPath,go}:{articles:Wiki
       <div className="usd-wiki-card-content"><span className="usd-wiki-category">{wikiTopics[article.wiki.topic]}</span>
       <h2><Link to={wikiReaderPath(link,topic,query,effectivePage)}>{article.title}<span className="usd-wiki-card-arrow" aria-hidden><ChevronRight size={22} aria-hidden/></span></Link></h2>{article.excerpt&&<p>{article.excerpt}</p>}
       <div className="usd-wiki-card-meta"><span>{participantId?<Link className="u-text-link" to={'/participants/'+encodeURIComponent(participantId)}>{article.wiki.author}</Link>:article.wiki.author}</span><span>Проверено <time dateTime={article.wiki.reviewedOn}>{wikiDate(article.wiki.reviewedOn)}</time></span></div></div>
-     </article>)}</div>:!pending&&!remote.failed?<EmptyState title={articles.length||query||topic?'Не нашли материалов по этому запросу':'Редакция готовит первые материалы'} action={query||topic?<Link className="u-btn u-quiet" to={wikiPath} onClick={()=>setQuery('')}>Сбросить фильтры</Link>:undefined}>
+     </article>)}</div>:!pending&&confirmed&&!remote.failed?<EmptyState title={articles.length||query||topic?'Не нашли материалов по этому запросу':'Редакция готовит первые материалы'} action={query||topic?<Link className="u-btn u-quiet" to={wikiPath} onClick={()=>setQuery('')}>Сбросить фильтры</Link>:undefined}>
       {query||topic?'Измените запрос или выберите другую тему.':'После публикации здесь появятся инструкции с проверяемыми источниками.'}
      </EmptyState>:null}
-    {!pending&&remote.failed&&<p role="status" className="usd-wiki-muted">Не удалось обновить материалы участников. <button type="button" className="u-btn u-quiet" onClick={remote.retry}>Повторить</button></p>}
+    {!pending&&(remote.failed||!confirmed)&&<p role="status" className="usd-wiki-muted">Не удалось обновить материалы участников. <button type="button" className="u-btn u-quiet" onClick={remote.retry}>Повторить</button></p>}
     {(effectivePage>0||hasNext)&&<nav className="u-actions" aria-label="Страницы базы знаний">{effectivePage>0&&<Link className="u-btn u-quiet" to={href(topic,effectivePage-1)}>Назад</Link>}{hasNext&&<Link className="u-btn u-quiet" to={href(topic,effectivePage+1)}>Дальше</Link>}</nav>}
    </div>
   </div>

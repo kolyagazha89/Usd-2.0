@@ -152,7 +152,7 @@ export class WikiContributionService {
    const draft=normalizeWikiContribution(row.draft,await assets(tx,id),true);
    const result=await tx.wikiContribution.update({where:{id},data:{draft:draft as Prisma.InputJsonObject,state:'SUBMITTED',revision:{increment:1},submittedAt:new Date(),decisionReason:null}});
    await audit(tx,actor.sub,id,'WIKI_SUBMITTED',result.revision);
-   await tx.adminNotification.create({data:{eventKey:`wiki-review:${id}:${result.revision}`,kind:'WIKI_REVIEW',sourceId:id,title:'Новая статья на проверке',body:'Проверьте текст и источники в редакции базы знаний.',path:'/admin/news?section=wiki'}});
+   await tx.adminNotification.create({data:{eventKey:`wiki-review:${id}:${result.revision}`,kind:'WIKI_REVIEW',sourceId:id,title:'Новая статья на проверке',body:'Проверьте текст и источники в редакции базы знаний.',path:'/admin/wiki?tab=moderation'}});
    return privateDto(result,false);
   });
  }

@@ -5,7 +5,7 @@ import {ANALYTICS_CONSENT_KEY,publicTrafficPath,mayRecordTraffic} from '../src/p
 
 test('traffic route is a broad public category, never a user or record identifier',()=>{
  assert.equal(ANALYTICS_CONSENT_KEY,'usd_traffic_analytics_consent_v1');
- for(const [path,expected] of [['/','/'],['/stages/secret-stage?stageId=a','/stages'],['/participants/some-id','/participants'],['/news/item','/news'],['/results?stageId=x','/results']])
+ for(const [path,expected] of [['/','/'],['/stages/secret-stage?stageId=a','/stages'],['/participants/some-id','/participants'],['/news/item','/news'],['/wiki/article?topic=secret','/wiki'],['/results?stageId=x','/results']])
   assert.equal(publicTrafficPath(path),expected);
  for(const value of ['/admin','/participant','/participant/cars','/offline-event','/usd-id/secret','/auth/login','not-a-path'])
   assert.equal(publicTrafficPath(value),null);

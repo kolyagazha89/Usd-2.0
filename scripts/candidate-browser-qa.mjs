@@ -42,7 +42,7 @@ const rulesBlocks=[
  {type:'heading',level:2,text:'Раздел Б'},
  {type:'list-item',ordered:true,level:0,text:'Новый список'},
 ];
-const settings={features:{communityFollows:true,audioTools:true,marketPilot:true,marketSandbox:true,usdPro:true,publicEquipment:true},news:[{id:'news-image-fixture',title:'Проверка полного отображения постера USD',excerpt:'Фотография должна быть видна целиком',body:'Текст новости',photoUrl:'/__qa_news_portrait.svg',publishedAt:'2026-11-01T12:00:00Z',isPublished:true}],branding:{siteName:'USD'},homepage:{blocks:[]},legal:{},registration:{rulesDocument:{published:{id:'rules-fixture',fileName:'regulation-fixture.docx',createdAt:'2026-10-01T00:00:00Z',blocks:rulesBlocks}}},catalogs:{componentBrands:[{id:'fixture-brand-alphard',category:'SUBWOOFER',name:'Alphard',isActive:true},{id:'fixture-brand-pride',category:'SUBWOOFER',name:'Pride',isActive:false}],componentModels:[{id:'00000000-0000-4000-8000-000000000001',category:'SUBWOOFER',brand:'Alphard',model:'Machete',isActive:true},{id:'fixture-model-pride',category:'SUBWOOFER',brand:'Pride',model:'Black 15',isActive:false}],vehicleDirectory:{brands:[],models:[{id:'seed-model:toyota|camry',brandId:'seed-brand:toyota',name:'Camry',isActive:false}]},batteryTypes:[{code:'AGM',name:'AGM (свинцово-кислотный)',isActive:true}],vibrationBrands:[]},contacts:{},partners:[{id:'pg',name:'Генеральный тестовый',tier:'GENERAL',isActive:true,sortOrder:1},{id:'pp',name:'Премиальный тестовый',tier:'PREMIUM',isActive:true,sortOrder:1},{id:'pr',name:'Обычный тестовый',tier:'REGULAR',isActive:true,sortOrder:1},{id:'ph',name:'Скрытый тестовый',tier:'GENERAL',isActive:false,sortOrder:0}]};
+const settings={features:{wiki:true,communityFollows:true,audioTools:true,marketPilot:true,marketSandbox:true,usdPro:true,publicEquipment:true},news:[{id:'news-image-fixture',title:'Проверка полного отображения постера USD',excerpt:'Фотография должна быть видна целиком',body:'Текст новости',photoUrl:'/__qa_news_portrait.svg',publishedAt:'2026-11-01T12:00:00Z',isPublished:true}],branding:{siteName:'USD'},homepage:{blocks:[]},legal:{},registration:{rulesDocument:{published:{id:'rules-fixture',fileName:'regulation-fixture.docx',createdAt:'2026-10-01T00:00:00Z',blocks:rulesBlocks}}},catalogs:{componentBrands:[{id:'fixture-brand-alphard',category:'SUBWOOFER',name:'Alphard',isActive:true},{id:'fixture-brand-pride',category:'SUBWOOFER',name:'Pride',isActive:false}],componentModels:[{id:'00000000-0000-4000-8000-000000000001',category:'SUBWOOFER',brand:'Alphard',model:'Machete',isActive:true},{id:'fixture-model-pride',category:'SUBWOOFER',brand:'Pride',model:'Black 15',isActive:false}],vehicleDirectory:{brands:[],models:[{id:'seed-model:toyota|camry',brandId:'seed-brand:toyota',name:'Camry',isActive:false}]},batteryTypes:[{code:'AGM',name:'AGM (свинцово-кислотный)',isActive:true}],vibrationBrands:[]},contacts:{},partners:[{id:'pg',name:'Генеральный тестовый',tier:'GENERAL',isActive:true,sortOrder:1},{id:'pp',name:'Премиальный тестовый',tier:'PREMIUM',isActive:true,sortOrder:1},{id:'pr',name:'Обычный тестовый',tier:'REGULAR',isActive:true,sortOrder:1},{id:'ph',name:'Скрытый тестовый',tier:'GENERAL',isActive:false,sortOrder:0}]};
 settings.news.push({id:'wiki-fixture',title:'Расчёт объёма короба',excerpt:'Практическая инструкция редакции.',body:'Проверьте внутренние размеры и полезный объём.',
  isPublished:true,publishedAt:'2026-11-18T10:00:00Z',wiki:{topic:'INSTALLATION',author:'Редакция USD',reviewedOn:'2026-11-17',
  sources:[{label:'Технический источник USD',href:'https://example.invalid/fixture-wiki'}]}});
@@ -88,6 +88,7 @@ function dataFor(url,role){
  if(p==='/cars/car1/configurations')return [configuration];
  if(p==='/configurations/config1')return configuration;
  if(p==='/site-settings'||p==='/site-settings/public')return {settings};
+ if(p==='/wiki/public')return {enabled:true,items:[],hasMore:false};
  if(p.startsWith('/media/'))return {url:''};
  if(p==='/records/current')return Array.from({length:7},(_,index)=>({
   id:'record'+(index+1),value:190-index*3.25,unit:'DB',
@@ -199,7 +200,7 @@ function dataFor(url,role){
  if(p==='/push/admin/templates')return {revision:'a'.repeat(64),templates:[{key:'profileLinkRequest',label:'Заявка на привязку',description:'Администраторам',enabled:true,title:'Новая заявка',body:'Проверьте заявку'}]};
  return [];
 }
-const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/hall-of-fame?view=compare','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/equipment?category=GENERATOR','/equipment?view=brands','/partners?view=studios','/tools?tool=energy','/market','/market?category=CLOTHING','/market/desk','/news','/news?feed=garage','/news?feed=garage&view=following','/news?feed=wiki','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
+const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/hall-of-fame?view=compare','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/equipment?category=GENERATOR','/equipment?view=brands','/partners?view=studios','/tools?tool=energy','/market','/market?category=CLOTHING','/market/desk','/news','/news?feed=garage','/news?feed=garage&view=following','/wiki','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
 const participantRoutes=['/participant?tab=profile&section=achievements',...publicRoutes.filter(route=>!['/login','/reset-password','/confirm-email-change'].includes(route.split('?')[0])),'/participant','/participant?tab=profile','/participant?tab=profile&section=consents','/participant?tab=profile&section=security','/participant?tab=profile&section=sessions','/participant?tab=profile&section=notifications','/participant?tab=cars','/participant?tab=registrations','/participant/car?carId=car1','/participant/car/new','/participant/configurations?carId=car1','/participant/configurations?carId=car1&view=config1','/participant/configurations?carId=car1&edit=config1','/participant/registration?registrationId=reg1','/participant/registration-success?registrationId=reg1','/participant/register?stageId=stage1','/participant/register?stageId=missing','/participant/register','/participant/register?stageId=outage'];
 participantRoutes.push('/equipment/candidate-equipment-model');
 participantRoutes.push('/participants/p1?community=1','/teams/USD%20Follow%20Team');
@@ -1162,7 +1163,7 @@ try{
       const pageHeading=page.locator('.public-page-heading');
       await pageHeading.waitFor({state:'visible'});
       assert.equal(await pageHeading.locator('h1').count(),1,'shared premium page title on every public inner route');
-      assert.equal(await pageHeading.locator('.public-page-kicker').count(),1,'shared official site kicker');
+      assert.equal(await pageHeading.locator('.public-page-kicker').count(),0,'no duplicate site kicker above public title');
       const tone=await pageHeading.locator('h1').evaluate(el=>getComputedStyle(el).color);
       assert.equal(tone,'rgb(247, 248, 250)','public inner heading stays light on dark graphite');
       row.sitewideInnerPages='shared graphite header and CMS body';
@@ -1385,9 +1386,10 @@ try{
       await page.getByRole('button',{name:'Сбросить фильтры новостей'}).click();
       assert.equal(await search.inputValue(),'');
       row.newsFilters='draft/published filter, search, reset; no publication changes';
-      const create=page.getByRole('button',{name:'Создать новость',exact:true});
+      await page.goto(base+'/admin/wiki',{waitUntil:'networkidle'});
+      const create=page.getByRole('button',{name:'Создать статью',exact:true});
       await create.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await create.click();
-      await page.getByRole('combobox',{name:'Раздел публикации'}).selectOption('wiki');
+      assert.equal(await page.getByRole('combobox',{name:'Раздел публикации'}).count(),0,'separate Wiki route fixes the content kind');
       await page.getByRole('textbox',{name:'Имя автора для сайта'}).fill('Редакция USD');
       await page.getByRole('button',{name:'Добавить источник'}).click();
       await page.getByRole('textbox',{name:'HTTPS-ссылка 2'}).waitFor();
@@ -2846,7 +2848,7 @@ try{
       await desk.getByText('Отзыв опубликован.',{exact:true}).waitFor();
       row.equipmentReviewModeration='existing catalog moderation and explicit publication';
      }
-     if(role===null&&route==='/news?feed=wiki'){
+     if(role===null&&route==='/wiki'){
       const wiki=page.getByRole('region',{name:'База знаний USD',exact:true});
       const search=wiki.getByRole('searchbox',{name:'Поиск по базе знаний'});
       await search.fill('объема');

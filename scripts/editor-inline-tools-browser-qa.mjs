@@ -38,6 +38,7 @@ try{
     const user={role:'ADMIN',id:'editor',email:'qa@example.test',participantId:null};
     if(p==='/auth/refresh')return admin?r.fulfill({json:{accessToken:'qa-token',user}}):r.fulfill({status:401,json:{}});
     if(p==='/auth/me')return admin?r.fulfill({json:user}):r.fulfill({status:401,json:{}});
+    if(p==='/wiki/public')return r.fulfill({json:{enabled:wikiEnabled,items:[],hasMore:false}});
     if(p==='/site-settings/public')return r.fulfill({json:{settings:{...settings,features:{wiki:wikiEnabled},news:settings.news.filter(n=>n.isPublished&&(wikiEnabled||!n.wiki))}}});
     if(admin&&p==='/site-settings'){
      if(m==='PATCH'){
@@ -82,7 +83,6 @@ try{
   await a.goto(base+'/admin/news');
   const adminConsent=a.getByRole('button',{name:'Только необходимые',exact:true});
   if(await adminConsent.isVisible())await adminConsent.click();
-  await a.getByRole('button',{name:'Новости USD',exact:true}).click();
   await a.getByRole('button',{name:'Создать новость',exact:true}).click();
   const title=a.getByRole('textbox',{name:'Заголовок статьи'});
   await title.fill('Технический репортаж о монтаже');await title.press('Enter');

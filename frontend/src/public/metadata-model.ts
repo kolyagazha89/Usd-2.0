@@ -1,3 +1,4 @@
+import {canonicalWikiPath} from '../wiki/wiki-route-model.ts';
 // Reserved origin of the synthetic CI candidate (not a public site).
 export const SYNTHETIC_CANDIDATE_ORIGIN = 'https://usd-staging.invalid';
 
@@ -28,7 +29,7 @@ function localUrl(value:unknown,origin:string):URL|null{
 
 export function canonicalForRoute(path:string,configured:unknown,origin:string):string{
  const route=typeof path==='string'&&path.startsWith('/')&&!path.startsWith('//')?path:'/';
- const routeUrl=localUrl(route,origin)??new URL('/',origin);
+ const routeUrl=localUrl(canonicalWikiPath(route),origin)??new URL('/',origin);
  if(route==='/'){
   const override=localUrl(configured,origin);
   if(override)return override.href;

@@ -7,9 +7,9 @@ export type WikiPublicArticle=WikiArticle&{authorParticipantId:string;publishedA
 export type WikiPage<T>={items:T[];hasMore:boolean;enabled?:boolean;canWrite?:boolean};
 export const wikiStates:Record<WikiState,string>={DRAFT:'Черновик',SUBMITTED:'На проверке',RETURNED:'На доработке',REJECTED:'Отклонена',PUBLISHED:'Опубликована',DISCARDED:'В архиве'};
 export const wikiArticleId=(id:unknown):id is string=>typeof id==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id);
-export const wikiArticlePath=(id:string)=>'/news/wiki-'+encodeURIComponent(id);
-export const wikiAuthorPath=(id?:string)=>'/news?feed=wiki&view=write'+(id?'&article='+encodeURIComponent(id):'');
-export const wikiForumPath='/news?feed=wiki&view=forum';
+export const wikiArticlePath=(id:string)=>'/wiki/wiki-'+encodeURIComponent(id);
+export const wikiAuthorPath=(id?:string)=>'/wiki?view=write'+(id?'&article='+encodeURIComponent(id):'');
+export const wikiForumPath='/wiki?view=forum';
 export const contributionRoute=(id:string)=>id.startsWith('wiki-')&&wikiArticleId(id.slice(5))?id.slice(5):null;
 export function wikiDraftPayload(value:WikiDraft):WikiDraft {
  return {...value,blocks:value.blocks.flatMap((block):DocumentBlock[]=>{

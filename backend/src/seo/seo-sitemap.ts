@@ -1,3 +1,4 @@
+import {visibleWikiArticle} from '../site-settings/wiki-editorial';
 /** XML builder has no DB dependencies and never serializes private registrations. */
 export type SitemapStage={id:string;status:string;isDeleted:boolean;updatedAt:Date};
 const PUBLIC_PATHS=['/','/stages','/results','/records','/hall-of-fame','/rules','/participants','/teams','/cars','/news','/partners','/documents','/contacts','/about','/privacy','/terms','/consent'];
@@ -6,9 +7,10 @@ function sitemapOrigin(input:string):string{
  if(!['http:','https:'].includes(parsed.protocol)||parsed.username||parsed.password)throw new Error('Invalid frontend origin for sitemap');
  return parsed.origin;
 }
-export function renderSitemapXml(origin:string,stages:readonly SitemapStage[],news:readonly unknown[]=[]):string{
+export function renderSitemapXml(origin:string,stages:readonly SitemapStage[],news:readonly unknown[]=[],wikiEnabled=false):string{
  const root=sitemapOrigin(origin);
  const rows=PUBLIC_PATHS.map(path=>({path,updatedAt:null as Date|null}));
+ if(wikiEnabled)rows.push({path:'/wiki',updatedAt:null});
  for(const stage of stages){
   if(stage.isDeleted||!['PUBLISHED','COMPLETED'].includes(stage.status))continue;
   rows.push({path:'/stages/'+encodeURIComponent(stage.id),updatedAt:stage.updatedAt});
@@ -21,6 +23,8 @@ export function renderSitemapXml(origin:string,stages:readonly SitemapStage[],ne
   const article=item as Record<string,unknown>;
   const id=article.id;
   if(typeof id!=='string'||!id.trim()||id.length>150||/[\/\\?#]/.test(id)||/[\u0000-\u001f\u007f]/.test(id)||article.isPublished===false)continue;
+  const wiki=article.wiki!==null&&article.wiki!==undefined;
+  if(wiki&&(!wikiEnabled||!visibleWikiArticle(article)))continue;
   let updatedAt:Date|null=null;
   if(article.publishedAt){
    if(typeof article.publishedAt!=='string')continue;
@@ -31,7 +35,7 @@ export function renderSitemapXml(origin:string,stages:readonly SitemapStage[],ne
    const date=new Date(article.createdAt);
    if(Number.isFinite(date.valueOf()))updatedAt=date;
   }
-  rows.push({path:'/news/'+encodeURIComponent(id),updatedAt});
+  rows.push({path:(wiki?'/wiki/':'/news/')+encodeURIComponent(id),updatedAt});
  }
  const urls=rows.map(({path,updatedAt})=>{
   const url=root+path;

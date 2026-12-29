@@ -13,6 +13,7 @@ import {lazy, Suspense, useCallback, useMemo, useEffect, useState} from 'react';
 import PremiumHome from './public/PremiumHome';
 import {Photo as PublicPhoto, Link as PublicLink, EmptyState, Button, PublicReadError} from './public/PremiumUI';
 import {recordConsentedTrafficVisit} from './public/traffic-tracking';
+import {useWikiPublicationAuthority} from './wiki/use-wiki-publication-authority';
 import {communityRoutes, communityTitle} from './public/community-routes';
 import {studioWorkRoute} from './studios/studio-model';
 import {studioVisibilityChanged,updateStudioHideFloors,withoutHiddenStudios,type StudioVisibilityChange} from './studios/studio-owner-visibility-model';
@@ -65,8 +66,10 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  const [calendarPage,setCalendarPage]=useState<{key:string;cursor:string;rows:any[]}|null>(null);
  const [stageSeasons,setStageSeasons]=useState<number[]>([]);
  const [stageDetailLoading,setStageDetailLoading]=useState(false),[stageDetailSettledId,setStageDetailSettledId]=useState<string|null>(null),[stageDetailError,setStageDetailError]=useState(''),[stageDetailRetry,setStageDetailRetry]=useState(0),[stageDetailData,setStageDetailData]=useState<any>(null);
- const route=path.split('?')[0],stageDetailMatch=route.match(/^\/stages\/([^/]+)$/),stageDetailId=(()=>{try{return stageDetailMatch?decodeURIComponent(stageDetailMatch[1]):''}catch{return ''}})(),page=/^\/tools\/?$/.test(route)?'tools':isPublicEquipmentEntry(route)?'equipment':/^\/usd-id\/[a-f0-9]{48}$/.test(route)?'usd-id':stageDetailId?'stage-detail':route==='/stages'?'stages':route==='/results'?'results':route==='/records'?'records':route==='/hall-of-fame'?'hall-of-fame':route==='/rules'?'rules':route==='/privacy'?'privacy':route==='/terms'?'terms':route==='/consent'?'consent':communityRoutes.includes(route.split('/')[1])&&route.split('/').length<=3&&(route.split('/').length===2||['participants','cars','teams','news','documents'].includes(route.split('/')[1]))||studioWorkRoute(route)?'community':route==='/'?'home':'not-found';
+ const route=path.split('?')[0],stageDetailMatch=route.match(/^\/stages\/([^/]+)$/),stageDetailId=(()=>{try{return stageDetailMatch?decodeURIComponent(stageDetailMatch[1]):''}catch{return ''}})(),page=/^\/tools\/?$/.test(route)?'tools':isPublicEquipmentEntry(route)?'equipment':/^\/usd-id\/[a-f0-9]{48}$/.test(route)?'usd-id':stageDetailId?'stage-detail':route==='/stages'?'stages':route==='/results'?'results':route==='/records'?'records':route==='/hall-of-fame'?'hall-of-fame':route==='/rules'?'rules':route==='/privacy'?'privacy':route==='/terms'?'terms':route==='/consent'?'consent':communityRoutes.includes(route.split('/')[1])&&route.split('/').length<=3&&(route.split('/').length===2||['participants','cars','teams','news','wiki','documents'].includes(route.split('/')[1]))||studioWorkRoute(route)?'community':route==='/'?'home':'not-found';
  const settingsRead=usePublicResource<any>('/site-settings/public?view=compact');
+ const wikiScope=route==='/wiki'||route.startsWith('/wiki/')||route.startsWith('/news/')?route+'?'+(new URLSearchParams(path.split('?')[1]??'').get('view')??''):'outside';
+ const wikiAuthority=useWikiPublicationAuthority(wikiScope,user?.id,(settingsRead.data?.settings??settingsRead.data)?.features?.wiki===true);
  const [studioChanges,setStudioChanges]=useState<{epoch:number;hideFloors:ReadonlyMap<string,number>}>({epoch:0,hideFloors:new Map()});
  const studioQuery=new URLSearchParams(path.split('?')[1]??'');
  const studioArea=route==='/partners'||route==='/usd-pro'||Boolean(studioWorkRoute(route));
@@ -90,12 +93,14 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  const baseSettings=settingsRead.data?.settings??settingsRead.data??EMPTY_SETTINGS;
  const fullSettings=documentRead.data?.settings??documentRead.data;
  const settings=useMemo(()=>{
-  const shared=fullSettings?{...baseSettings,...fullSettings}:baseSettings;
+  const original=fullSettings?{...baseSettings,...fullSettings}:baseSettings;
+  const wikiKnown=wikiAuthority.status==='idle'?original.features?.wiki===true:wikiAuthority.status==='ready';
+  const shared={...original,features:{...original.features,wiki:wikiKnown},news:[...(Array.isArray(original.news)?original.news.filter((item:any)=>!item?.wiki):[]),...(wikiAuthority.status==='ready'?wikiAuthority.news.filter((item:any)=>item?.wiki):[])]};
   const publication=studioReader.data;
   const reader=studioReader.needed?{...shared,partners:publication?.partners??EMPTY_ROWS,
    features:typeof publication?.enabled==='boolean'?{...shared.features,usdPro:publication.enabled}:shared.features}:shared;
   return withoutHiddenStudios(reader,studioChanges.hideFloors,Boolean(publication));
- },[fullSettings,baseSettings,studioChanges.hideFloors,studioReader.needed,studioReader.data]);
+ },[fullSettings,baseSettings,studioChanges.hideFloors,studioReader.needed,studioReader.data,wikiAuthority.status,wikiAuthority.news]);
  const stagesRead=usePublicResource<any>(['home','results'].includes(page)?'/stages/public':'');
  const now=new Date(),day=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
  const calendarFilterCount=[stageSeason!=='LATEST',calendarFilter!=='all',savedStagesOnly].filter(Boolean).length;
@@ -161,23 +166,29 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  const publicStages=stages.filter((s:any)=>s.status==='PUBLISHED'||s.status==='COMPLETED');
  const navItems=publicHeaderNavigationItems(settings.navigation,settings);
  const formatStageDate=(value:any)=>{const d=new Date(value);return Number.isNaN(d.getTime())?'Дата уточняется':new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric'}).format(d)};
- const pageTitle=page==='tools'?'Калькуляторы USD':page==='equipment'?'Оборудование USD':page==='usd-id'?'Постоянный USD ID':page==='community'?communityTitle(route.split('/')[1],new URLSearchParams(path.split('?')[1]).get('view'),new URLSearchParams(path.split('?')[1]).get('feed')):page==='not-found'?'Страница не найдена':page==='stages'?'Этапы чемпионата':page==='stage-detail'?(stageDetailData?.id===stageDetailId?stageDetailData.name:'Карточка этапа'):page==='results'?'Результаты соревнований':page==='records'?'Рекорды USD':page==='hall-of-fame'?'Зал славы':page==='rules'?'Правила и документы':page==='privacy'?'Политика обработки персональных данных':page==='terms'?'Пользовательское соглашение':page==='consent'?'Согласие на обработку персональных данных':'Звук. Мощность. Характер.';
+ const pageTitle=page==='tools'?'Калькуляторы USD':page==='equipment'?'Оборудование USD':page==='usd-id'?'Постоянный USD ID':page==='community'?communityTitle(route.split('/')[1],new URLSearchParams(path.split('?')[1]).get('view'),route==='/news'||!route.startsWith('/news/')?new URLSearchParams(path.split('?')[1]).get('feed'):null):page==='not-found'?'Страница не найдена':page==='stages'?'Этапы чемпионата':page==='stage-detail'?(stageDetailData?.id===stageDetailId?stageDetailData.name:'Карточка этапа'):page==='results'?'Результаты соревнований':page==='records'?'Рекорды USD':page==='hall-of-fame'?'Зал славы':page==='rules'?'Правила и документы':page==='privacy'?'Политика обработки персональных данных':page==='terms'?'Пользовательское соглашение':page==='consent'?'Согласие на обработку персональных данных':'Звук. Мощность. Характер.';
+ const editorialWikiAlias=route.startsWith('/news/')&&settings.features?.wiki===true&&publishedNews(settings.news).some(post=>post.wiki&&'/news/'+encodeURIComponent(String(post.id))===route);
+ useEffect(()=>{
+  if(!editorialWikiAlias||location.pathname+location.search!==path)return;
+  history.replaceState(history.state,'','/wiki'+path.slice('/news'.length));
+  window.dispatchEvent(new PopStateEvent('popstate',{state:history.state}));
+ },[path,editorialWikiAlias]);
  const preliminaryNews=publishedNews(settings.news).find(post=>/предварительн.*календар/iu.test(post.title));
  const settingsError=!studioReader.needed&&settingsRead.failed&&<PublicReadError retry={settingsRead.retry} stale={Boolean(settingsRead.data)}>Не удалось загрузить настройки сайта.</PublicReadError>;
  const community=page==='community'?<PublicCommunity key={route==='/partners'||studioWorkRoute(route)?'/usd-pro':route} accountId={user?.id} path={path} go={go} settings={settings}
   studioCompact={studioReader.data?.compact===true||studioMode==='v1'} studioCatalogue={studioReader.data?.catalogue} studioPortfolio={studioReader.data?.portfolio} retryStudioCatalogue={studioReader.retry}
-  studioReaderPending={studioReader.pending||studioReader.failed} loadingSettings={!studioReader.needed&&loading} settingsFailed={!studioReader.needed&&((settingsRead.failed&&!settingsRead.data)||(documentRead.failed&&!documentRead.data))}/>:null;
+  wikiStatus={wikiAuthority.status} wikiRetry={wikiAuthority.retry} legacyWikiCandidate={route.startsWith('/news/')&&publishedNews(baseSettings.news).some(post=>post.wiki&&'/news/'+encodeURIComponent(String(post.id))===route)} studioReaderPending={studioReader.pending||studioReader.failed} loadingSettings={!studioReader.needed&&loading} settingsFailed={!studioReader.needed&&((settingsRead.failed&&!settingsRead.data)||(documentRead.failed&&!documentRead.data))}/>:null;
  const stagesError=stagesRead.failed&&<PublicReadError retry={stagesRead.retry} stale={Boolean(stagesRead.data)}>Не удалось загрузить этапы.</PublicReadError>;
  const recordsError=recordsRead.failed&&<PublicReadError retry={recordsRead.retry} stale={Boolean(recordsRead.data)}>Не удалось загрузить рекорды.</PublicReadError>;
  return <PremiumProvider go={go} placeholders={settings.branding?.placeholders}><div className="usd usd-live" data-home={page==='home'?'':undefined} data-studio-view={studioView}>{studioView&&<StudioRouteStyles/>}<PublicMetadata path={path} settings={settings} stage={stageDetailData?.id===stageDetailId?stageDetailData:null}/><PremiumHeader route={path} go={go} user={user} items={navItems} settings={settings}/>
   {page==='home'?<main id="public-content" tabIndex={-1} className="p-home-main"><PremiumHome settings={settings} stages={stages} results={latest.data?.rows??EMPTY_ROWS} latestProtocolStageId={latest.data?.stageId??''} records={records} teams={listData(teamsRead.data?.teams??teamsRead.data)} participants={listData(peopleRead.data)} liveResults={live.data??EMPTY_ROWS} liveResultsStageId={liveStageId} liveStageClasses={liveStageClasses} loading={settingsRead.loading} blocks={{settingsError, stagesError, recordsError, loadingStages:homeStagesPending, loadingRecords:homeRecordsPending, loadingLatest:latest.loading||homeStagesPending, latestError:(latest.failed&&<PublicReadError retry={latest.retry}>Не удалось загрузить последние результаты.</PublicReadError>), teamsError:teamsRead.failed&&<PublicReadError retry={teamsRead.retry}>Не удалось загрузить команды.</PublicReadError>, live, loadingTeams:homeTeamsPending}}/></main>:<main id="public-content" tabIndex={-1} className={"u-container public-page p-inner-page public-page-"+page} data-studio-view={studioView} data-studio-state={studioView?(studioReader.pending?'pending':studioReader.failed?'error':'ready'):undefined}>
-   {!studioWorkRoute(path)&&<div className="public-page-heading"><span className="public-page-kicker">USD · ОФИЦИАЛЬНЫЙ САЙТ</span>{!(/^\/(participants|news|cars|teams|documents)\/[^/]+$/.test(route)||(page==='equipment'&&Boolean(route.split('/')[2])&&settings?.features?.publicEquipment===true))&&<h1>{pageTitle}</h1>}{page==='records'&&<Button to="/hall-of-fame" quiet>Зал славы</Button>}</div>}
+   {!studioWorkRoute(path)&&!(/^\/(participants|news|wiki|cars|teams|documents)\/[^/]+$/.test(route)||(page==='equipment'&&Boolean(route.split('/')[2])&&settings?.features?.publicEquipment===true))&&<div className="public-page-heading"><h1>{pageTitle}</h1>{page==='records'&&<Button to="/hall-of-fame" quiet>Зал славы</Button>}</div>}
    {settingsError}{stagesError}{page==='stages'&&calendarFailed&&<PublicReadError retry={calendarRead.retry} stale={visibleCalendarStages.length>0}>Не удалось загрузить этапы.</PublicReadError>}{recordsError}{documentRead.failed&&<PublicReadError retry={documentRead.retry} stale={Boolean(documentRead.data)}>Не удалось загрузить документы.</PublicReadError>}
    <Suspense fallback={studioView?<StudioRouteShell view={studioView}/>:<PageSkeleton layout="cards" label="Загружаем раздел"/>}>
    <SectionContent>
    {page==='hall-of-fame'&&<HallOfFame sportShowcase={settings?.features?.sportShowcase===true}/>}
    {page==='usd-id'&&<UsdIdLanding token={route.split('/')[2]} user={user} go={go}/>}
-   {page==='tools'&&(settingsRead.loading?<PageSkeleton layout="form" label="Загружаем калькуляторы"/>:<PublicAudioTools path={path} enabled={settings?.features?.audioTools===true} wikiEnabled={settings?.features?.wiki!==false} accountId={user?.id}/>)}
+   {page==='tools'&&(settingsRead.loading?<PageSkeleton layout="form" label="Загружаем калькуляторы"/>:<PublicAudioTools path={path} enabled={settings?.features?.audioTools===true} wikiEnabled={settings?.features?.wiki===true} accountId={user?.id}/>)}
    {page==='equipment'&&(settingsRead.loading?<PageSkeleton layout="cards" label="Загружаем справочник"/>:
     !settingsRead.failed&&<PublicEquipmentPage path={path} go={go} accountId={user?.id} enabled={settings?.features?.publicEquipment===true} toolsEnabled={settings?.features?.audioTools===true}/>)}
    {page==='community'&&(studioArea?<>{studioReader.pending&&studioView&&<StudioRouteShell view={studioView}/>}

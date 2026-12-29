@@ -1,6 +1,7 @@
 import UnifiedEditorialComposer from './UnifiedEditorialComposer';
 import {fromArticleBlocks,toSavedArticleBlocks,type DocumentBlock} from '../garage-journal/document-engine/model';
-import {clearEditorialDraft,editorialDraftKey,readEditorialDraft,storeEditorialDraft} from './news-editor-recovery';
+import {clearEditorialDraft,clearEditorialScopeDraft,editorialDraftKey,readEditorialDraft,readEditorialScopeDraft,storeEditorialDraft,type EditorialDraftScope} from './news-editor-recovery';
+import {useJournalWriterExit} from '../garage-journal/journal-writer-exit';
 import EditorialBody from '../public/EditorialBody';
 import {EditorialComposer,EditorialCover} from './EditorialArticle';
 import {cleanEditorialBlocks,editableNewsBlocks,editorialBlockBody,editorialPhoto,newEditorialAssetId} from './news-article-model';
@@ -12,7 +13,7 @@ import {WikiModeration} from '../wiki/WikiModeration';
 import './content-draft.css';
 import CollapsibleFilters from '../CollapsibleFilters';
 import {useEditorScroll} from './view-state';
-import {useEffect,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {AlertTriangle,Bell,Plus,Pencil,Trash2} from 'lucide-react';
 import {getSiteSettings,updateSiteSettings,uploadSiteAsset} from '../api';
 import {validateImageUpload} from './upload-validation';
@@ -20,11 +21,11 @@ import {newNewsDraft,prepareNewsItem,switchNewsPublication} from './news-content
 import {filterNewsItems,type NewsPublicationFilter} from './admin-communications-utils';
 import './news-workbench.css';
 
-function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,initialScope='all',go}: {
+function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,initialScope='all',fixedScope,go}: {
  accountId:string;
  PageFrame:React.ComponentType<any>;PanelTitle:React.ComponentType<any>;
  LoadingPage:React.ComponentType<any>;Empty:React.ComponentType<any>;
- formatDate:(value:string)=>string;initialScope?:WikiEditorialScope;go?:(path:string)=>void;
+ formatDate:(value:string)=>string;initialScope?:WikiEditorialScope;fixedScope?:EditorialDraftScope;go?:(path:string)=>void;
 }){
  const [settings,setSettings]=useState<any|null>(null),[items,setItems]=useState<any[]>([]);
  const [editing,setEditing]=useState<any|null>(null),[preview,setPreview]=useState(false);
@@ -41,22 +42,30 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
   return()=>window.removeEventListener('beforeunload',warn);
  },[dirty]);
  const [previewPhoto,setPreviewPhoto]=useState('');
- const recoveryKey=editorialDraftKey(accountId);
- const [recovery,setRecovery]=useState(()=>readEditorialDraft(recoveryKey));
+ const recoveryKey=editorialDraftKey(accountId,fixedScope);
+ const readRecovery=()=>fixedScope?readEditorialScopeDraft(accountId,fixedScope):readEditorialDraft(recoveryKey);
+ const clearRecovery=()=>fixedScope?clearEditorialScopeDraft(accountId,fixedScope):clearEditorialDraft(recoveryKey);
+ const [recovery,setRecovery]=useState(readRecovery);
  const [recoveryNote,setRecoveryNote]=useState('');
  const [tabSaved,setTabSaved]=useState(false);
- const [photoBusy,setPhotoBusy]=useState(false);
+ const [photoBusy,setPhotoBusy]=useState(false),[saving,setSaving]=useState(false);
+ // A request belongs to this editor instance, not to the storage key that a
+ // later instance can reuse after navigation. Layout cleanup fences late writes.
+ const live=useRef(false);
+ useLayoutEffect(()=>{live.current=true;return()=>{live.current=false}},[]);
+ useJournalWriterExit(saving||dirty&&(!tabSaved||photoBusy||!!pendingPhotos||richPending||editing.file instanceof File),saving?'Сохранение ещё выполняется. Если выйти сейчас, результат может быть неизвестен; локальный черновик останется. Всё равно выйти?':'В редакторе есть правки или незагруженные файлы, которые нельзя полностью восстановить. Выйти из редактора?');
  useEffect(()=>{
   if(!editing||(!dirty&&!pendingPhotos&&!photoBusy))return;
   setTabSaved(storeEditorialDraft(recoveryKey,editing,editorBaseline,Boolean(editing.file||pendingPhotos||photoBusy||richPending)));
  },[editing,dirty,editorBaseline,pendingPhotos,photoBusy,richPending,recoveryKey]);
  const [confirmDeleteId,setConfirmDeleteId]=useState('');
- const [scope,setScope]=useState<WikiEditorialScope>(initialScope);
+ const [selectedScope,setScope]=useState<WikiEditorialScope>(initialScope);
+ const scope=fixedScope??selectedScope;
  const [moderationOpen,setModerationOpen]=useState(false);
  useEffect(()=>{setScope(initialScope);setModerationOpen(false)},[initialScope]);
  const [query,setQuery]=useState(''),[publicationFilter,setPublicationFilter]=useState<NewsPublicationFilter>('all');
- const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState('');
- useEditorScroll('news',editing!==null,!loading);
+ const [loading,setLoading]=useState(true),[error,setError]=useState('');
+ useEditorScroll(fixedScope==='wiki'?'wiki-news':'news',editing!==null,!loading);
  const load=async()=>{
   setLoading(true);setError('');
   try{
@@ -80,12 +89,14 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
   // An unchanged revision is required even for toggles and deletion. On
   // conflict the editor remains open: no lost ADMIN draft or bulk overwrite.
   const response=await updateSiteSettings({_newsRevision:snapshot._newsRevision,...(unified?{_newsWriterVersion:2}:{}),news:next});
+  if(!live.current)return;
   setSettings(response.settings);
   setItems(Array.isArray(response.settings?.news)?response.settings.news:next);
  };
  const showError=(e:unknown)=>setError(e instanceof Error?e.message:'Не удалось сохранить изменения. Обновите страницу.');
  const save=async()=>{
   if(!settings||!editing||saving||photoBusy||pendingPhotos||richPending||unavailableRich)return;
+  if(fixedScope&&Boolean(editing.wiki)!==(fixedScope==='wiki')){setError('Тип публикации не соответствует этому разделу. Внесённые изменения сохранены в редакторе.');return;}
   setSaving(true);setPendingEditor(null);setError('');
   try{
    const {editorialId:id,draftBlocks,draftFormat:localFormat,...fields}=editing;
@@ -98,14 +109,17 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
     const uploadError=validateImageUpload(editing.file);
     if(uploadError)throw new Error(uploadError);
     const uploaded=await uploadSiteAsset(await newEditorialAssetId(id),editing.file);
+    if(!live.current)return;
     item={...item,photoUrl:uploaded.publicPath};
     setEditing((current:any)=>current?.editorialId===id?{...current,photoUrl:uploaded.publicPath,file:null}:current);
    }
    const replace=(rows:any[])=>editing.id?rows.map((x:any)=>x.id===id?item:x):[item,...rows];
    try{await persist(replace(items));}
    catch(conflict){
+    if(!live.current)return;
     if((conflict as {status?:number}|null)?.status!==409)throw conflict;
     const fresh=(await getSiteSettings())?.settings;
+    if(!live.current)return;
     // A race on another material can be merged without reopening this one.
     // If this exact article changed or disappeared, preserve the editor and never overwrite.
     if(!Array.isArray(fresh?.news)||typeof fresh._newsRevision!=='string'||fresh._newsRevision===settings._newsRevision)throw conflict;
@@ -114,11 +128,12 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
      throw new Error('Эту статью изменили в другом окне. Ваш текст остался в редакторе; сначала сравните обе версии.');
     await persist(replace(fresh.news),fresh);
    }
-   setRichPending(false);clearEditorialDraft(recoveryKey);setRecovery(null);setRecoveryNote('');setEditing(null);setPreview(false);
-  }catch(e){showError(e)}finally{setSaving(false)}
+   if(!live.current)return;
+   setRichPending(false);clearRecovery();setRecovery(null);setRecoveryNote('');setEditing(null);setPreview(false);
+  }catch(e){if(live.current)showError(e)}finally{if(live.current)setSaving(false)}
  };
  const toggle=async(item:any)=>{
-  if(!settings||saving||photoBusy||dirty)return;
+  if(!settings||saving||photoBusy||dirty||fixedScope&&Boolean(item.wiki)!==(fixedScope==='wiki'))return;
   setSaving(true);setError('');
   try{
    const updated=switchNewsPublication(item,new Date().toISOString());
@@ -126,7 +141,7 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
   }catch(e){showError(e)}finally{setSaving(false)}
  };
  const remove=async(item:any)=>{
-  if(!settings||saving||photoBusy||dirty)return;
+  if(!settings||saving||photoBusy||dirty||fixedScope&&Boolean(item.wiki)!==(fixedScope==='wiki'))return;
   setSaving(true);setError('');
   try{
    await persist(items.filter((x:any)=>x.id!==item.id));
@@ -135,7 +150,7 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
  };
  const applyEditor=(item:any)=>{
   const updated=item?{...item,editorialId:item.id??crypto.randomUUID()}:null;
-  clearEditorialDraft(recoveryKey);setRecovery(null);setRecoveryNote('');setTabSaved(false);
+  clearRecovery();setRecovery(null);setRecoveryNote('');setTabSaved(false);
   setError('');setPreview(false);setEditing(updated);setEditorBaseline(updated?JSON.stringify(updated):'');
   setPendingEditor(null);setPendingPhotos(null);setRichPending(false);
  };
@@ -157,7 +172,7 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
   }
   setRecovery(null);setError('');setPreview(false);
  };
- const openEditor=(item:any)=>{if(saving||photoBusy||recovery)return;if(dirty){setPendingEditor({value:item});return}applyEditor(item)};
+ const openEditor=(item:any)=>{if(saving||photoBusy||recovery||item&&fixedScope&&Boolean(item.wiki)!==(fixedScope==='wiki'))return;if(dirty){setPendingEditor({value:item});return}applyEditor(item)};
  const blocks:ArticleBlock[]=editing?.draftBlocks??editableNewsBlocks(editing??{});
  const uploadPhotos=async(files:File[],at:number,prepared?:{title:string;blocks:ArticleBlock[]})=>{
   if(saving||photoBusy||!editing||!files.length)return;
@@ -191,30 +206,30 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
  const scoped=wikiEditorialRows(items,scope,'');
  const visibleItems=filterNewsItems(wikiEditorialRows(scoped,'all',query),'',publicationFilter);
  const publishedCount=scoped.filter(item=>item.isPublished!==false).length;
- const wikiPaused=settings?.featureControls?.wiki===false;
- if(moderationOpen&&!editing)return <PageFrame title="База знаний USD" subtitle="Редакционная проверка статей участников" action={<button type="button" className="secondary-button" onClick={()=>setModerationOpen(false)}>К материалам редакции</button>}><WikiModeration/></PageFrame>;
- return <PageFrame title={scope==='wiki'?'База знаний USD':'Новости'} subtitle={scope==='wiki'?'Статьи, черновики и редакционная проверка':'Новости USD и база знаний: черновики, предпросмотр, публикация'}
-  action={<div className="page-actions">{scope==='wiki'&&!editing&&<button type="button" className="secondary-button compact" onClick={()=>setModerationOpen(true)}>Заявки участников</button>}<button type="button" className="primary-button compact" disabled={saving||loading||!settings||Boolean(recovery)}
+ const wikiPaused=settings?.featureControls?.wiki===false||settings?.features?.wiki===false;
+ if(!fixedScope&&moderationOpen&&!editing)return <PageFrame title="База знаний USD" subtitle="Редакционная проверка статей участников" action={<button type="button" className="secondary-button" onClick={()=>setModerationOpen(false)}>К материалам редакции</button>}><WikiModeration/></PageFrame>;
+ return <PageFrame title={scope==='wiki'?'База знаний USD':'Новости'} subtitle={scope==='wiki'?'Статьи, черновики и редакционная проверка':fixedScope?'Новости чемпионата: черновики, предпросмотр, публикация':'Новости USD и база знаний: черновики, предпросмотр, публикация'}
+  action={<div className="page-actions">{!fixedScope&&scope==='wiki'&&!editing&&<button type="button" className="secondary-button compact" onClick={()=>setModerationOpen(true)}>Заявки участников</button>}<button type="button" className="primary-button compact" disabled={saving||loading||!settings||Boolean(recovery)}
    onClick={()=>openEditor(scope==='wiki'?{...newNewsDraft(),wiki:newWikiEditorial()}:newNewsDraft())}><Plus size={15}/>{scope==='wiki'?'Создать статью':'Создать новость'}</button></div>}>
-  {!editing&&error&&<div className="form-error" role="alert"><AlertTriangle size={16}/><span>{error}</span>{!settings&&<button type="button" className="secondary-button compact" disabled={loading} onClick={()=>void load()}>Повторить загрузку новостей</button>}</div>}
+  {!editing&&error&&<div className="form-error" role="alert"><AlertTriangle size={16}/><span>{error}</span>{!settings&&<button type="button" className="secondary-button compact" disabled={loading} onClick={()=>void load()}>Повторить загрузку {scope==='wiki'?'статей':'новостей'}</button>}</div>}
   {!loading&&settings&&recovery&&<section className="content-draft-warning" aria-label="Восстановление статьи">
    <strong>В этой вкладке есть незавершённая статья{recovery.editing.title?' «'+recovery.editing.title+'»':''}</strong>
    <p>{recoveryConflicts?'На сервере версия уже другая. Можно восстановить текст отдельной копией, не затрагивая оригинал.':'Можно продолжить с места, где остановились.'}</p>
    <div className="page-actions">
     <button type="button" className="primary-button compact" onClick={resume}>{recoveryConflicts?'Восстановить как отдельную копию':'Продолжить статью'}</button>
-    <button type="button" className="secondary-button compact" onClick={()=>{clearEditorialDraft(recoveryKey);setRecovery(null);}}>Отбросить локальную копию</button>
+    <button type="button" className="secondary-button compact" onClick={()=>{clearRecovery();setRecovery(null);}}>Отбросить локальную копию</button>
    </div>
   </section>}
   {pendingEditor&&<div className="content-draft-warning" role="alert"><strong>{editing?.wiki?'Есть несохранённая статья':'Есть несохранённая новость'}</strong><p>Продолжите редактирование или отбросьте изменения перед переходом.</p><div className="page-actions"><button type="button" className="secondary-button compact" disabled={saving} onClick={()=>setPendingEditor(null)}>Продолжить редактирование</button><button type="button" className="danger-button compact" disabled={saving} onClick={()=>applyEditor(pendingEditor.value)}>Отбросить изменения</button></div></div>}
   {unavailableRich&&<section className="panel news-editor" aria-label="Статья только для чтения">
    <h2>{editing.title||'Новая статья'}</h2><p role="status">Сервер пока не поддерживает это оформление. Текст и фотографии сохранены без изменений.</p>
    <EditorialBody articleFormat={2} blocks={editing.draftBlocks??editing.blocks} body={editing.body} privatePreview/>
-   <button type="button" className="secondary-button compact" onClick={()=>{setEditing(null);setRecovery(readEditorialDraft(recoveryKey))}}>К материалам</button>
+   <button type="button" className="secondary-button compact" onClick={()=>{setEditing(null);setRecovery(readRecovery())}}>К материалам</button>
   </section>}
   {editing&&!unavailableRich&&<div className="panel news-editor"><fieldset className="content-draft-fields" disabled={saving||photoBusy}>
    <PanelTitle title={editing.wiki?(editing.id?'Редактировать статью базы знаний':'Новая статья · черновик'):(editing.id?'Редактировать новость':'Новая новость · черновик')} icon={Bell}/>
    {recoveryNote&&<p role="status">{recoveryNote}</p>}
-   {dirty&&tabSaved&&<p className="settings-help">Несохранённые правки остаются в этой вкладке. Чтобы открыть черновик с другого устройства, нажмите «Сохранить черновик».</p>}
+   {dirty&&tabSaved&&!saving&&<p className="settings-help">Несохранённые правки остаются в этой вкладке. Чтобы открыть черновик с другого устройства, нажмите «Сохранить черновик».</p>}
    <p className="settings-help">{editing.wiki?'Новая статья появится в базе знаний только после явной публикации.':'Новая новость не появляется на сайте до явной публикации. Сначала проверьте текст и изображение.'}</p>
    <div className="settings-form-grid">
     {unified?<UnifiedEditorialComposer key={editing.editorialId} id={editing.editorialId}
@@ -229,12 +244,12 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
       skip:()=>{setError('');setPendingPhotos(pendingPhotos.files.length>1?{...pendingPhotos,files:pendingPhotos.files.slice(1)}:null)},
       shift:at=>setPendingPhotos(current=>current?{...current,at}:null)}:undefined}/>}
     {photoBusy&&<p className="settings-field-wide" role="status">Загружаем фотографии в статью…</p>}
-    <WikiEditorialFields value={editing.wiki??null} onChange={wiki=>setEditing({...editing,wiki})}/>
+    {fixedScope!=='news'&&<WikiEditorialFields value={editing.wiki??null} locked={fixedScope==='wiki'} onChange={wiki=>setEditing({...editing,wiki})}/>}
     {!editing.wiki&&<label>Ссылка на материал (HTTPS)<input type="url" value={editing.url??''} placeholder="https://…"
      onChange={e=>setEditing({...editing,url:e.target.value})}/></label>}
     <label className="settings-field-wide">Краткое описание<textarea rows={3} maxLength={500}
      value={editing.excerpt??''} onChange={e=>setEditing({...editing,excerpt:e.target.value})}/></label>
-    <label>Обложка новости<input type="file" accept="image/png,image/jpeg,image/webp" disabled={saving||photoBusy}
+    <label>{fixedScope==='wiki'?'Обложка статьи':'Обложка новости'}<input type="file" accept="image/png,image/jpeg,image/webp" disabled={saving||photoBusy}
      onChange={e=>setEditing({...editing,file:e.target.files?.[0]??null})}/></label>
     {(editing.file||editing.photoUrl)&&<div>
      <EditorialCover url={editing.photoUrl} localUrl={previewPhoto}/>
@@ -247,10 +262,10 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
     <button type="button" className="secondary-button compact" aria-pressed={preview}
      onClick={()=>setPreview(x=>!x)}>{preview?'Закрыть предпросмотр':'Предпросмотр'}</button>
    </div>
-   {preview&&<section className="panel" aria-label="Предпросмотр новости">
+   {preview&&<section className="panel" aria-label={fixedScope==='wiki'?'Предпросмотр статьи':'Предпросмотр новости'}>
     <span className="eyebrow">{editing.isPublished!==false?'ПРОВЕРКА ПУБЛИКАЦИИ':'ЧЕРНОВИК · НЕ ВИДЕН ГОСТЯМ'}</span>
     <EditorialCover url={editing.photoUrl} localUrl={previewPhoto}/>
-    <h3>{String(editing.title??'').trim()||'Заголовок новости'}</h3>
+    <h3>{String(editing.title??'').trim()||(fixedScope==='wiki'?'Заголовок статьи':'Заголовок новости')}</h3>
     {editing.excerpt&&<p>{editing.excerpt}</p>}
     <EditorialBody articleFormat={unified||editing.articleFormat===2?2:undefined} blocks={editing.draftBlocks??(Array.isArray(editing.blocks)?blocks:null)} body={editing.body} privatePreview/>
     {editing.wiki&&<><WikiByline editorial={editing.wiki}/><WikiSources editorial={editing.wiki}/></>}
@@ -264,13 +279,13 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
    </div>
   </fieldset></div>}
   {(!editing||!unified)&&<><div className="panel news-workbench">
-   <nav className="page-actions" aria-label="Тип публикации">
+   {!fixedScope&&<nav className="page-actions" aria-label="Тип публикации">
     {([{key:'all',name:'Все материалы'},{key:'news',name:'Новости USD'},{key:'wiki',name:'База знаний'}] as const).map(tab=>
      <button type="button" className={(scope===tab.key?'primary':'secondary')+'-button compact'} aria-pressed={scope===tab.key}
       key={tab.key} onClick={()=>setScope(tab.key)}>{tab.name}</button>)}
-   </nav>
+   </nav>}
    {scope==='wiki'&&wikiPaused&&<div className="settings-help" role="status">База знаний скрыта для посетителей. Статьи и их статусы сохранены. {go&&<button type="button" className="secondary-button compact" disabled={editing!==null} onClick={()=>go('/admin/site-settings?section=featureControls')}>Функции сайта</button>}</div>}
-   <div className="news-workbench-toolbar" role="search" aria-label="Поиск и фильтры новостей">
+   <div className="news-workbench-toolbar" role="search" aria-label={scope==='wiki'?'Поиск и фильтры статей':'Поиск и фильтры новостей'}>
     <label>Поиск<input type="search" aria-label={scope==='wiki'?'Поиск статей':'Поиск новостей'} value={query} onChange={e=>setQuery(e.target.value)} placeholder={scope==='wiki'?'Заголовок, автор или текст':'Заголовок или текст'} autoComplete="off"/></label>
     <CollapsibleFilters activeCount={Number(publicationFilter!=='all')}><label>Публикация<select aria-label={scope==='wiki'?'Статус публикации статьи':'Статус публикации новости'} value={publicationFilter} onChange={e=>setPublicationFilter(e.target.value as NewsPublicationFilter)}><option value="all">{scope==='wiki'?'Все статьи':'Все новости'}</option><option value="published">Опубликованные</option><option value="draft">Черновики</option></select></label></CollapsibleFilters>
     {(query||publicationFilter!=='all')&&<button type="button" className="secondary-button compact" onClick={()=>{setQuery('');setPublicationFilter('all')}}>{scope==='wiki'?'Сбросить фильтры статей':'Сбросить фильтры новостей'}</button>}
@@ -288,7 +303,7 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
       onClick={()=>openEditor(n)}><Pencil size={14}/>Изменить</button>
      <button type="button" className="secondary-button compact" disabled={saving||photoBusy||dirty}
       onClick={()=>void toggle(n)}>{n.isPublished===false?'Опубликовать':'Скрыть'}</button>
-     {confirmDeleteId===n.id?<span className="inline-confirm-actions"><span>Удалить новость?</span>
+     {confirmDeleteId===n.id?<span className="inline-confirm-actions"><span>{scope==='wiki'?'Удалить статью?':'Удалить новость?'}</span>
       <button type="button" className="danger-button compact" disabled={saving||photoBusy||dirty}
        onClick={()=>void remove(n)}>Подтвердить</button>
       <button type="button" className="secondary-button compact" disabled={saving}
@@ -297,7 +312,7 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
        onClick={()=>setConfirmDeleteId(n.id)} title="Удалить"><Trash2 size={14}/></button>}
     </td>
    </tr>)}</tbody>
-  </table>:!settings?null:items.length?<div className="news-workbench-empty"><Empty text="По выбранным фильтрам новости не найдены."/><button type="button" className="secondary-button compact" onClick={()=>{setQuery('');setPublicationFilter('all');setScope('all')}}>{scope==='wiki'?'Показать все материалы':'Показать все новости'}</button></div>:<Empty text="Новостей пока нет. Создайте первую публикацию."/>}</div> </>}
+  </table>:!settings?null:scoped.length?<div className="news-workbench-empty"><Empty text={scope==='wiki'?'По выбранным фильтрам статьи не найдены.':'По выбранным фильтрам новости не найдены.'}/><button type="button" className="secondary-button compact" onClick={()=>{setQuery('');setPublicationFilter('all');if(!fixedScope)setScope('all')}}>{scope==='wiki'?(fixedScope?'Показать все статьи':'Показать все материалы'):'Показать все новости'}</button></div>:<Empty text={scope==='wiki'?'Статей пока нет. Создайте первый материал.':'Новостей пока нет. Создайте первую публикацию.'}/>}</div> </>}
  </PageFrame>
 }
 

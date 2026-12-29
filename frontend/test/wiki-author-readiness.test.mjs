@@ -18,5 +18,5 @@ test('draft payload retains incomplete citations and trims empty rich list rows 
 test('reader return retains only bounded catalog filters and cannot redirect',()=>{
  const path=wikiReaderPath('/news/wiki-article','INSTALLATION','короба',2);
  assert.equal(wikiCatalogReturnPath(path),wikiCatalogPath('INSTALLATION','короба',2));
- assert.equal(wikiCatalogReturnPath('/news/wiki-article?topic=https://evil.test&next=https://evil.test&wikiPage=10001'),'/news?feed=wiki');
+ assert.equal(wikiCatalogReturnPath('/news/wiki-article?topic=https://evil.test&next=https://evil.test&wikiPage=10001'),'/wiki');
 });

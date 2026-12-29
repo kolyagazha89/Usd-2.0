@@ -26,7 +26,8 @@ suite('administrative inbox, read isolation, queued PUSH and rollback on isolate
   await db.pushMessage.deleteMany({where:{category:'catalogRequests'}});
   await db.pushSubscription.deleteMany({where:{userId:{in:ids}}});
   await db.auditLog.deleteMany({where:{userId:{in:ids}}});
-  await db.adminNotification.deleteMany({where:{kind:'CATALOG_REQUEST'}});
+  await db.adminNotification.deleteMany({where:{kind:{in:['CATALOG_REQUEST','STUDIO_APPLICATION','UNKNOWN_FIXTURE']}}});
+  await db.studioApplication.deleteMany({where:{userId:{in:ids}}});
   await db.componentCatalogRequest.deleteMany({where:{userId:{in:ids}}});
   await db.user.deleteMany({where:{id:{in:ids}}});await db.$disconnect();
  });
@@ -42,6 +43,30 @@ suite('administrative inbox, read isolation, queued PUSH and rollback on isolate
   await Promise.all([inbox.update(admin,notice.id,'DONE'),inbox.update(other,notice.id,'DONE')]);
   expect((await inbox.list(other,'done')).items.map(x=>x.id)).toContain(notice.id);
   expect(await db.auditLog.count({where:{entityId:notice.id,action:'ADMIN_NOTIFICATION_COMPLETED'}})).toBe(1);
+ });
+ it('groups per-account receipts, keeps unseen rows, and uses real studio/source decisions',async()=>{
+  const studio=await db.studioApplication.create({data:{userId:participant,name:'Synthetic',nameKey:'synthetic',profile:{}}});
+  const result=await requests.create(participant,{category:'AMPLIFIER',brand:'Synthetic',model:randomUUID()});
+  const catalog=await db.adminNotification.findUniqueOrThrow({where:{eventKey:'catalog-request:'+result.requestId}});
+  const unknown=await db.adminNotification.create({data:{eventKey:'unknown-fixture',kind:'UNKNOWN_FIXTURE',sourceId:'unknown',title:'Fixture',body:'Fixture',path:'https://evil.invalid'}});
+  await inbox.syncSources();
+  const notice=await db.adminNotification.findUniqueOrThrow({where:{eventKey:'studio-application:'+studio.id}});
+  expect((await inbox.summary(admin))).toEqual({unread:3,bySection:{'/admin/components':1,'/admin/partners?section=usd-pro':1}});
+  expect((await inbox.list(admin)).items.find(item=>item.id===unknown.id)?.path).toBeNull();
+  await expect(inbox.readMany(participant,[catalog.id])).rejects.toBeInstanceOf(ForbiddenException);
+  await Promise.all([inbox.readMany(admin,[catalog.id]),inbox.readMany(admin,[catalog.id])]);
+  expect(await db.adminNotificationRead.count({where:{notificationId:catalog.id,userId:admin}})).toBe(1);
+  expect(await inbox.summary(admin)).toEqual({unread:2,bySection:{'/admin/partners?section=usd-pro':1}});
+  expect(await inbox.summary(other)).toEqual({unread:3,bySection:{'/admin/components':1,'/admin/partners?section=usd-pro':1}});
+  expect((await db.adminNotification.findUniqueOrThrow({where:{id:catalog.id}})).completedAt).toBeNull();
+  expect((await db.componentCatalogRequest.findUniqueOrThrow({where:{id:result.requestId}})).status).toBe('PENDING');
+  const resolvedAt=new Date();await db.studioApplication.update({where:{id:studio.id},data:{state:'DECLINED',resolvedAt}});
+  await db.componentCatalogRequest.update({where:{id:result.requestId},data:{status:'REJECTED',resolvedAt,resolvedByUserId:admin}});
+  await inbox.syncSources();
+  expect(await db.adminNotification.findUniqueOrThrow({where:{id:notice.id}})).toMatchObject({completedAt:resolvedAt});
+  expect(await db.adminNotification.findUniqueOrThrow({where:{id:catalog.id}})).toMatchObject({completedAt:resolvedAt,completedByUserId:admin});
+  expect((await inbox.summary(other)).unread).toBe(1);
+  expect((await inbox.list(admin,'done')).items.map(item=>item.id)).toEqual(expect.arrayContaining([notice.id,catalog.id]));
  });
  it('rolls the saved request back when inbox insertion fails inside the transaction',async()=>{
   const before=await db.componentCatalogRequest.count({where:{userId:participant}});

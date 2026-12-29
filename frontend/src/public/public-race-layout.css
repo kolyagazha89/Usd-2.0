@@ -20,8 +20,6 @@ body .usd-live .public-page-heading{
  display:flex;flex-wrap:wrap;align-items:end;column-gap:18px;row-gap:7px;
  border-color:var(--race-line);
 }
-body .usd-live .public-page-heading .public-page-kicker{flex-basis:100%}
-body .usd-live .public-page-heading:has(> .public-page-kicker:only-child){display:none}
 body .usd-live .public-page-heading h1{
  flex:1 1 270px;max-width:none;margin:0!important;
  font-size:clamp(38px,4.4vw,62px)!important;line-height:1.04!important;text-wrap:pretty;

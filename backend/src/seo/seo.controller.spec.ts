@@ -14,7 +14,7 @@ describe('SEO sitemap controller',()=>{
    siteSettings:{findUnique:siteFind},
   } as any);
   const xml=await controller.sitemap();
-  expect(siteFind).toHaveBeenCalledWith({where:{id:'default'},select:{news:true}});
+  expect(siteFind).toHaveBeenCalledWith({where:{id:'default'},select:{news:true,navigation:true}});
   expect(xml).toContain('/news/published</loc>');
   expect(xml).not.toContain('/news/draft</loc>');
   expect(xml).not.toContain('/news/future</loc>');

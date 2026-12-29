@@ -21,9 +21,10 @@ export function wikiEditorialRows<T extends EditorialRow>(items:readonly T[],sco
 export function wikiRelatedArticles(items:readonly WikiArticle[],article:WikiArticle):WikiArticle[]{
  return items.filter(row=>row.id!==article.id&&row.wiki.topic===article.wiki.topic).slice(0,3);
 }
-export const wikiPath='/news?feed=wiki';
+import {wikiPath} from './wiki-route-model.ts';
+export {wikiPath};
 export function wikiCatalogParams(topic:string,query:string,page:number){const p=new URLSearchParams();if(Object.hasOwn(wikiTopics,topic))p.set('topic',topic);if(query.trim())p.set('q',query.trim().slice(0,100));if(Number.isSafeInteger(page)&&page>0&&page<=10000)p.set('wikiPage',String(page));return p;}
-export function wikiCatalogPath(topic='',query='',page=0){const p=wikiCatalogParams(topic,query,page);return wikiPath+(p.size?'&'+p:'');}
+export function wikiCatalogPath(topic='',query='',page=0){const p=wikiCatalogParams(topic,query,page);return wikiPath+(p.size?'?'+p:'');}
 export function wikiCatalogReturnPath(path:string){const p=new URLSearchParams(path.split('?')[1]??''),raw=p.get('wikiPage')??'0';return wikiCatalogPath(p.get('topic')??'',p.get('q')??'',/^\d{1,5}$/.test(raw)?Number(raw):0);}
 export function wikiReaderPath(path:string,topic:string,query:string,page:number){const p=wikiCatalogParams(topic,query,page);return path+(p.size?'?'+p:'');}
 export function wikiDate(value:string){
