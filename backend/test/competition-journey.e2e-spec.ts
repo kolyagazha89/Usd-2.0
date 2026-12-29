@@ -477,6 +477,64 @@ integration('live competition journey on isolated PostgreSQL 18', () => {
     expect(await db.user.findUniqueOrThrow({ where: { id: judge.userId } })).toMatchObject({ role: 'PARTICIPANT' });
   });
 
+  it('rejects a queued registration after official protocol consent was withdrawn', async () => {
+    const stageId = await createStage();
+    let releaseStage!: () => void;
+    let stageLocked!: () => void;
+    let consentRead!: () => void;
+    const held = new Promise<void>((resolve) => { releaseStage = resolve; });
+    const locked = new Promise<void>((resolve) => { stageLocked = resolve; });
+    const observed = new Promise<void>((resolve) => { consentRead = resolve; });
+    // Real PG18 advisory lock delays number allocation. Gate only the outer
+    // consent read to observe when the stale snapshot exists.
+    const holder = db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${stageId}))`;
+      stageLocked();
+      await held;
+    }, { timeout: 30000 });
+    try {
+      await Promise.race([locked, holder.then(() => { throw Error('Stage lock released prematurely'); })]);
+      const gated = new Proxy(db, {
+        get(target, key) {
+          if (key === '$transaction') return target.$transaction.bind(target);
+          if (key === 'user') return {
+            findUnique: async (args: any) => {
+              const row = await target.user.findUnique(args);
+              consentRead();
+              return row;
+            },
+          };
+          return Reflect.get(target, key);
+        },
+      });
+      const pending = new RegistrationsService(gated).create({
+        user: { sub: neighbour.userId, role: 'PARTICIPANT', participantId: neighbour.participantId },
+      } as any, registrationBody(stageId, neighbour, [classIds[0]]));
+      const outcome = pending.then(() => null, (error: unknown) => error);
+      try {
+        await Promise.race([observed, outcome.then(() => { throw Error('Registration ended before consent read'); })]);
+        await api('patch', '/auth/protocol-consent', neighbour)
+          .send({ consent: false }).expect(200);
+      } finally {
+        releaseStage();
+        await holder;
+      }
+      expect(await outcome).toMatchObject({ status: 400, message: expect.stringContaining('подтвердите публикацию ФИО') });
+      expect(await db.registration.count({ where: { stageId } })).toBe(0);
+      expect(await db.registrationNumber.count({ where: { stageId } })).toBe(0);
+    } finally {
+      releaseStage();
+      await holder.catch(() => undefined);
+      // Restore synthetic fixture consent so later unrelated journeys keep
+      // their original assumptions. An explicit fresh decision is still required.
+      await api('patch', '/auth/protocol-consent', neighbour)
+        .send({ consent: true, version: legalVersion + '@legal-document-officialProtocolConsent-' + tag }).expect(200);
+    }
+    await api('post', '/registrations/me', neighbour)
+      .send(registrationBody(stageId, neighbour, [classIds[0]])).expect(201);
+    expect(await db.registrationNumber.count({ where: { stageId } })).toBe(1);
+  }, 30000);
+
   it('takes a participant through inspection, judging, publication and immutable personal history', async () => {
     const stageId = await createStage();
     const registration = (

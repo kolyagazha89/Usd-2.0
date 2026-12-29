@@ -610,15 +610,6 @@ export class RegistrationsService {
       configurationVersionId,
     } = body;
     const source = body.source ?? 'PRE_REGISTRATION';
-    let consentLegalVersion: string | null = null;
-    let consentProtocolVersion: string | null = null;
-    let registrationPrivacyConsentAt: Date | null = null;
-    let registrationTermsAcceptedAt: Date | null = null;
-    let protocolConsentAt: Date | null = null;
-    let consentCapturedByUserId: string | null = null;
-    let publishedRulesReady = false;
-    let publishedRulesVersion = '';
-
     const participantId =
       (request.user.role === 'PARTICIPANT' && !request.user.customRoleId)
         ? request.user.participantId
@@ -650,75 +641,90 @@ export class RegistrationsService {
       );
     }
 
-    if (source !== 'IMPORT') {
-      const legalRow = await this.prisma.siteSettings.findUnique({
-        where: { id: 'default' },
-        select: { legal: true, contacts: true, footer: true, registration: true },
-      });
-      const registrationSettings = (legalRow?.registration ?? {}) as Record<string, any>;
-      const publishedRules = registrationSettings.rulesDocument?.published;
-      publishedRulesReady = Boolean(publishedRules && Array.isArray(publishedRules.blocks) && publishedRules.blocks.length > 0 && String(publishedRules.id ?? '').trim());
-      publishedRulesVersion = String(publishedRules?.id ?? '');
-      const legal = (legalRow?.legal ?? {}) as Record<string, any>;
-      const contactEmail = (legalRow?.contacts as Record<string, any> | null)?.email
-        ?? (legalRow?.footer as Record<string, any> | null)?.email;
-      const version = String(legal.legalVersion ?? '');
-      const legalReady = legal.legalApproved === true && Boolean(version)
-        && Boolean(String(legal.ipName ?? '').trim())
-        && Boolean(String(legal.privacyText ?? '').trim())
-        && Boolean(String(legal.consentText ?? '').trim())
-        && Boolean(String(legal.termsText ?? '').trim())
-        && Boolean(String(contactEmail ?? '').trim());
-      if (!legalReady) {
-        throw new BadRequestException('Регистрация временно недоступна: юридические документы не утверждены организатором');
-      }
-      const publishedProtocolVersion=currentProtocolConsentVersion(legal);
-      if (!publishedProtocolVersion) {
-        throw new BadRequestException('Регистрация временно недоступна: отдельное согласие на публикацию протоколов не утверждено');
-      }
-      consentLegalVersion = version;
-      consentProtocolVersion = publishedProtocolVersion;
-      if ((request.user.role === 'PARTICIPANT' && !request.user.customRoleId)) {
-        const consentUser = await this.prisma.user.findUnique({
-          where: { id: request.user.sub },
-          select: { privacyConsentAt: true, privacyConsentVersion: true, termsAcceptedAt: true, termsVersion: true,
-            protocolConsentAt: true, protocolConsentVersion: true, protocolConsentRevokedAt: true },
+    // Preflight rejects invalid consent before opening a transaction. The same
+    // policy must be evaluated again against locked rows after the stage wait.
+    const readConsentSnapshot = async (db: Pick<Prisma.TransactionClient, 'siteSettings' | 'user'>) => {
+      let consentLegalVersion: string | null = null;
+      let consentProtocolVersion: string | null = null;
+      let registrationPrivacyConsentAt: Date | null = null;
+      let registrationTermsAcceptedAt: Date | null = null;
+      let protocolConsentAt: Date | null = null;
+      let consentCapturedByUserId: string | null = null;
+      let publishedRulesReady = false;
+      let publishedRulesVersion = '';
+      if (source !== 'IMPORT') {
+        const legalRow = await db.siteSettings.findUnique({
+          where: { id: 'default' },
+          select: { legal: true, contacts: true, footer: true, registration: true },
         });
-        const currentConsents = consentUser
-          && consentUser.privacyConsentAt && consentUser.privacyConsentVersion === 'privacy-v' + version
-          && consentUser.termsAcceptedAt && consentUser.termsVersion === 'terms-v' + version;
-        if (!currentConsents) {
-          throw new BadRequestException('Перед регистрацией примите актуальные юридические документы в форме регистрации');
+        const registrationSettings = (legalRow?.registration ?? {}) as Record<string, any>;
+        const publishedRules = registrationSettings.rulesDocument?.published;
+        publishedRulesReady = Boolean(publishedRules && Array.isArray(publishedRules.blocks) && publishedRules.blocks.length > 0 && String(publishedRules.id ?? '').trim());
+        publishedRulesVersion = String(publishedRules?.id ?? '');
+        const legal = (legalRow?.legal ?? {}) as Record<string, any>;
+        const contactEmail = (legalRow?.contacts as Record<string, any> | null)?.email
+          ?? (legalRow?.footer as Record<string, any> | null)?.email;
+        const version = String(legal.legalVersion ?? '');
+        const legalReady = legal.legalApproved === true && Boolean(version)
+          && Boolean(String(legal.ipName ?? '').trim())
+          && Boolean(String(legal.privacyText ?? '').trim())
+          && Boolean(String(legal.consentText ?? '').trim())
+          && Boolean(String(legal.termsText ?? '').trim())
+          && Boolean(String(contactEmail ?? '').trim());
+        if (!legalReady) {
+          throw new BadRequestException('Регистрация временно недоступна: юридические документы не утверждены организатором');
         }
-        if (!consentUser.protocolConsentAt ||
-          consentUser.protocolConsentVersion !== 'protocol-v' + consentProtocolVersion ||
-          consentUser.protocolConsentRevokedAt) {
-          throw new BadRequestException('Перед регистрацией подтвердите публикацию ФИО и официального результата в личном кабинете');
+        const publishedProtocolVersion=currentProtocolConsentVersion(legal);
+        if (!publishedProtocolVersion) {
+          throw new BadRequestException('Регистрация временно недоступна: отдельное согласие на публикацию протоколов не утверждено');
         }
-        protocolConsentAt = consentUser.protocolConsentAt;
-        registrationPrivacyConsentAt = consentUser.privacyConsentAt;
-        registrationTermsAcceptedAt = consentUser.termsAcceptedAt;
-        consentCapturedByUserId = request.user.sub;
-      } else {
-        if (body.rulesAccepted !== true || body.privacyConsent !== true || body.termsAccepted !== true) {
-          throw new BadRequestException('Для регистрации участника подтвердите согласие на обработку данных, пользовательское соглашение и ознакомление с регламентом');
+        consentLegalVersion = version;
+        consentProtocolVersion = publishedProtocolVersion;
+        if ((request.user.role === 'PARTICIPANT' && !request.user.customRoleId)) {
+          const consentUser = await db.user.findUnique({
+            where: { id: request.user.sub },
+            select: { privacyConsentAt: true, privacyConsentVersion: true, termsAcceptedAt: true, termsVersion: true,
+              protocolConsentAt: true, protocolConsentVersion: true, protocolConsentRevokedAt: true },
+          });
+          const currentConsents = consentUser
+            && consentUser.privacyConsentAt && consentUser.privacyConsentVersion === 'privacy-v' + version
+            && consentUser.termsAcceptedAt && consentUser.termsVersion === 'terms-v' + version;
+          if (!currentConsents) {
+            throw new BadRequestException('Перед регистрацией примите актуальные юридические документы в форме регистрации');
+          }
+          if (!consentUser.protocolConsentAt ||
+            consentUser.protocolConsentVersion !== 'protocol-v' + consentProtocolVersion ||
+            consentUser.protocolConsentRevokedAt) {
+            throw new BadRequestException('Перед регистрацией подтвердите публикацию ФИО и официального результата в личном кабинете');
+          }
+          protocolConsentAt = consentUser.protocolConsentAt;
+          registrationPrivacyConsentAt = consentUser.privacyConsentAt;
+          registrationTermsAcceptedAt = consentUser.termsAcceptedAt;
+          consentCapturedByUserId = request.user.sub;
+        } else {
+          if (body.rulesAccepted !== true || body.privacyConsent !== true || body.termsAccepted !== true) {
+            throw new BadRequestException('Для регистрации участника подтвердите согласие на обработку данных, пользовательское соглашение и ознакомление с регламентом');
+          }
+          if (body.protocolConsent !== true) {
+            throw new BadRequestException('Для регистрации на месте подтвердите публикацию ФИО и официального результата участником');
+          }
+          protocolConsentAt = new Date();
+          registrationPrivacyConsentAt = new Date();
+          registrationTermsAcceptedAt = new Date();
+          consentCapturedByUserId = request.user.sub;
         }
-        if (body.protocolConsent !== true) {
-          throw new BadRequestException('Для регистрации на месте подтвердите публикацию ФИО и официального результата участником');
-        }
-        protocolConsentAt = new Date();
-        registrationPrivacyConsentAt = new Date();
-        registrationTermsAcceptedAt = new Date();
-        consentCapturedByUserId = request.user.sub;
       }
-    }
 
-    // A participant must be blocked before opening a transaction if the shared
-    // organizer regulation is not published. This applies to the single general
-    // regulation for the competition, not a separate document per stage.
-    if ((request.user.role === 'PARTICIPANT' && !request.user.customRoleId) && source !== 'IMPORT' && !publishedRulesReady) {
-      throw new BadRequestException('Регистрация недоступна: организатор должен опубликовать действующий общий регламент соревнований в разделе «Документы»');
-    }
+      // Require the published general regulation for self-registration; gate and
+      // import retain their existing rules.
+      if ((request.user.role === 'PARTICIPANT' && !request.user.customRoleId) && source !== 'IMPORT' && !publishedRulesReady) {
+        throw new BadRequestException('Регистрация недоступна: организатор должен опубликовать действующий общий регламент соревнований в разделе «Документы»');
+      }
+      return { consentLegalVersion, consentProtocolVersion, registrationPrivacyConsentAt,
+        registrationTermsAcceptedAt, protocolConsentAt, consentCapturedByUserId,
+        publishedRulesReady, publishedRulesVersion };
+    };
+    const initialConsent = await readConsentSnapshot(this.prisma);
 
     if (
       (request.user.role === 'PARTICIPANT' && !request.user.customRoleId) &&
@@ -810,6 +816,39 @@ export class RegistrationsService {
             hashtext(${stageId})
           )
         `;
+
+        // PostgreSQL READ COMMITTED gives these statements a fresh view after the
+        // advisory stage lock. SHARE locks conflict with consent/settings updates
+        // and remain held until the registration and all number rows commit.
+        let currentConsent = initialConsent;
+        if (source !== 'IMPORT') {
+          const settingsLocked = await tx.$queryRaw<{ id: string }[]>`
+            SELECT id FROM "SiteSettings" WHERE id = 'default' FOR SHARE
+          `;
+          if (!settingsLocked.length) {
+            throw new BadRequestException('Регистрация временно недоступна: юридические документы не утверждены организатором');
+          }
+          if (request.user.role === 'PARTICIPANT' && !request.user.customRoleId) {
+            const accountLocked = await tx.$queryRaw<{ id: string }[]>`
+              SELECT id FROM "User" WHERE id = ${request.user.sub} FOR SHARE
+            `;
+            if (!accountLocked.length) {
+              throw new BadRequestException('Перед регистрацией примите актуальные юридические документы в форме регистрации');
+            }
+          }
+          currentConsent = await readConsentSnapshot(tx);
+          // Never reinterpret an earlier checkbox (including gate attestation)
+          // as acceptance of a different document published during the wait.
+          if (initialConsent.consentLegalVersion !== currentConsent.consentLegalVersion ||
+              initialConsent.consentProtocolVersion !== currentConsent.consentProtocolVersion ||
+              initialConsent.publishedRulesVersion !== currentConsent.publishedRulesVersion ||
+              initialConsent.publishedRulesReady !== currentConsent.publishedRulesReady) {
+            throw new BadRequestException('Юридические документы или регламент изменились. Откройте форму регистрации заново и подтвердите актуальные версии.');
+          }
+        }
+        const { consentLegalVersion, consentProtocolVersion, registrationPrivacyConsentAt,
+          registrationTermsAcceptedAt, protocolConsentAt, consentCapturedByUserId,
+          publishedRulesVersion } = currentConsent;
 
         // 1. Проверяем этап.
         const stage =
@@ -1281,6 +1320,7 @@ export class RegistrationsService {
           include: this.registrationInclude,
         });
       },
+      { isolationLevel: 'ReadCommitted' },
     );
     // Success is shown in the participant account after the saved response.
     // Do not send a duplicate registration-confirmation email.
