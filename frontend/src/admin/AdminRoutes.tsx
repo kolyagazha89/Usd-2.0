@@ -91,7 +91,7 @@ function AdminRouteContent({path,go,user,PageFrame,ErrorPanel,LoadingPage,Empty,
   if(adminRouteMatches(path,'/admin/records'))return <RecordsPage user={user} PageFrame={PageFrame} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} Empty={Empty} EntityDetailModal={EntityDetailModal} displayCarName={displayCarName} formatDate={formatDate}/>;
   if(adminRouteMatches(path,'/admin/season-report'))return <SeasonReportPage PageFrame={PageFrame} LoadingPage={LoadingPage} ErrorPanel={ErrorPanel}/>;
   if(adminRouteMatches(path,'/admin/stage-report'))return <StageReportPage path={path} go={go} PageFrame={PageFrame} LoadingPage={LoadingPage} Empty={Empty} ErrorPanel={ErrorPanel}/>;
-  if(adminRouteMatches(path,'/admin/inbox'))return user.role==='ADMIN'?<AdminInboxPage go={go} PageFrame={PageFrame}/>:<PageFrame title="Уведомления" subtitle="Раздел доступен только ADMIN"/>;
+  if(adminRouteMatches(path,'/admin/inbox'))return user.role==='ADMIN'?<AdminInboxPage key={user.id} go={go} PageFrame={PageFrame}/>:<PageFrame title="Уведомления" subtitle="Раздел доступен только ADMIN"/>;
   if(adminRouteMatches(path,'/admin/profile-links'))return <ProfileLinksPage PageFrame={PageFrame} LoadingPage={LoadingPage} ErrorPanel={ErrorPanel}/>;
   if(adminRouteMatches(path,'/admin/statistics'))return <StatisticsPage go={go} PageFrame={PageFrame} PanelTitle={PanelTitle} LoadingPage={LoadingPage} Empty={Empty} ErrorPanel={ErrorPanel}/>;
   if(adminRouteMatches(path,'/admin/users'))return <UsersPage go={go} PageFrame={PageFrame} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} EntityForm={EntityForm} EntityDetailModal={EntityDetailModal} formatDate={formatDate}/>;
