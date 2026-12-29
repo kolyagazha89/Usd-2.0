@@ -300,9 +300,28 @@ try {
  await latestProtocol.waitFor();
  assert.equal(await latestProtocol.getAttribute('href'),'/results?stageId='+stage.id,'homepage links directly to the confirmed published protocol');
  const homeLive=page.locator('[data-home-block="live-results"]');
+ const captureHomeLive=async state=>{
+  if(!screenshots)return;
+  // Capture the real viewport with the fixed header in its normal position,
+  // not a stitched element screenshot obscured by sticky overlays.
+  await page.evaluate(()=>{
+   if(document.activeElement instanceof HTMLElement)document.activeElement.blur();
+   const section=document.querySelector('[data-home-block="live-results"]');
+   const header=document.querySelector('.u-header');
+   window.scrollTo(0,section.getBoundingClientRect().top+window.scrollY-(header?.getBoundingClientRect().height||70)-18);
+  });
+  await page.waitForTimeout(300);
+  await page.screenshot({path:screenshots+'/'+engine+'-390-'+state+'.png'});
+ };
  assert.equal(await homeLive.getAttribute('data-live-state'),'archive');
  assert.ok(await homeLive.getByText('АРХИВ ЭТАПА',{exact:true}).count());
  assert.ok(await homeLive.getByText('Архивный Спортсмен',{exact:true}).count(),'archive retains official public results');
+ const liveSummary=homeLive.locator('.usd-live-summary');
+ assert.equal(await liveSummary.locator(':scope > li').count(),3,'summary stays a semantic list on the isolated home route');
+ assert.ok(await liveSummary.evaluate(el=>{
+  const style=getComputedStyle(el),box=el.getBoundingClientRect(),rows=[...el.querySelectorAll(':scope > li')].map(e=>e.getBoundingClientRect());
+  return style.display==='flex'&&style.flexWrap==='wrap'&&parseFloat(style.gap)>=8&&rows.every(r=>r.left>=box.left-1&&r.right<=box.right+1)&&rows.every((r,i)=>rows.slice(i+1).every(q=>r.right<=q.left+1||q.right<=r.left+1||r.bottom<=q.top+1||q.bottom<=r.top+1));
+ }),'summary chips have breathing room, wrap and do not overlap');
  const countStageReads=()=>calls.filter(path=>path==='/results/stage/'+stage.id).length;
  const archiveReads=countStageReads();
  await page.waitForTimeout(6200);
@@ -311,7 +330,7 @@ try {
  await page.waitForFunction(()=>Boolean(document.querySelector('[data-live-state="archive"] .public-live-freshness time')));
  for(let attempt=0;attempt<30&&countStageReads()===archiveReads;attempt++)await page.waitForTimeout(100);
  assert.ok(countStageReads()>archiveReads,'archive refreshes when visitor returns');
- if(screenshots)await homeLive.screenshot({path:screenshots+'/'+engine+'-390-archive.png'});
+ await captureHomeLive('archive');
  // The mounted homepage must see publication and phase authority change on
  // foreground return. Do not mask stale metadata by reloading the document.
  stageLiveMode=true;stageLivePublished=false;
@@ -325,7 +344,7 @@ try {
  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
  await homeLive.getByText('Архивный Спортсмен',{exact:true}).waitFor();
  assert.ok(await homeLive.getByText('ОБНОВЛЯЕТСЯ',{exact:true}).count());
- if(screenshots)await homeLive.screenshot({path:screenshots+'/'+engine+'-390-active.png'});
+ await captureHomeLive('active');
  offline=true;
  await page.locator('.public-live-freshness').getByText('Показаны данные последней успешной загрузки.').waitFor({timeout:15000});
  assert.ok(await page.locator('[data-home-block="live-results"]').getByText('Архивный Спортсмен',{exact:true}).count());
