@@ -1385,9 +1385,10 @@ try{
       await page.getByRole('button',{name:'Сбросить фильтры новостей'}).click();
       assert.equal(await search.inputValue(),'');
       row.newsFilters='draft/published filter, search, reset; no publication changes';
-      const create=page.getByRole('button',{name:'Создать новость',exact:true});
+      await page.goto(base+'/admin/wiki',{waitUntil:'networkidle'});
+      const create=page.getByRole('button',{name:'Создать статью',exact:true});
       await create.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await create.click();
-      await page.getByRole('combobox',{name:'Раздел публикации'}).selectOption('wiki');
+      assert.equal(await page.getByRole('combobox',{name:'Раздел публикации'}).count(),0,'separate Wiki route fixes the content kind');
       await page.getByRole('textbox',{name:'Имя автора для сайта'}).fill('Редакция USD');
       await page.getByRole('button',{name:'Добавить источник'}).click();
       await page.getByRole('textbox',{name:'HTTPS-ссылка 2'}).waitFor();

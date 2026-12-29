@@ -1,6 +1,7 @@
 import {adminVehicleTeamRouteDenial} from '../navigation/accountAccess';
 import './competition-upgrade.css';
 import AdminGlobalSearch from './AdminGlobalSearch';
+import {wikiAdminPath,wikiAdminTab} from './wiki-admin-route';
 import {AdminInboxBell} from './AdminInbox';
 import {VENUE_ADMIN_HOME,venueAdminMenuAllowed} from './venue-admin-mode';
 import {bindAdminDrawerSwipe} from '../navigation/admin-drawer-swipe';
@@ -14,6 +15,7 @@ const workspaces = [
  {id:'events',label:'Соревнования и судейство',icon:Flag},
  {id:'people',label:'Участники и автомобили',icon:Users},
  {id:'content',label:'Контент и студии',icon:BookOpen},
+ {id:'knowledge',label:'База знаний',icon:FileText},
  {id:'market',label:'USD Market',icon:Package},
  {id:'analytics',label:'Аналитика и отчёты',icon:BarChart3},
  {id:'system',label:'Система и настройки',icon:Settings2},
@@ -43,13 +45,15 @@ const nav = [
  {workspace:'people',label:'Комплектующие и запросы',path:'/admin/components',icon:Package,roles:['ADMIN']},
  {workspace:'people',label:'Виброизоляция',path:'/admin/vibration',icon:Layers,roles:['ADMIN']},
  {workspace:'content',label:'Новости',path:'/admin/news',icon:Bell,roles:['ADMIN']},
- {workspace:'content',label:'Форум',path:'/admin/wiki-forum',icon:FileText,roles:['ADMIN']},
  {workspace:'content',label:'Бортжурнал',path:'/admin/garage-journal',icon:FileText,roles:['ADMIN']},
  {workspace:'content',label:'Студии автозвука',path:'/admin/partners?section=usd-pro',icon:Users,roles:['ADMIN']},
  {workspace:'content',label:'Партнёры',path:'/admin/partners',icon:Users,roles:['ADMIN']},
  {workspace:'content',label:'Регламент и правила',path:'/admin/rules',icon:FileClock,roles:['ADMIN']},
  {workspace:'content',label:'Юридические документы',path:'/admin/legal-documents',icon:FileClock,roles:['ADMIN']},
  {workspace:'content',label:'Медиатека',path:'/admin/media',icon:Layers,roles:['ADMIN']},
+ {workspace:'knowledge',label:'Статьи редакции',path:wikiAdminPath(),icon:BookOpen,roles:['ADMIN']},
+ {workspace:'knowledge',label:'Заявки и редакция',path:wikiAdminPath('moderation'),icon:ClipboardCheck,roles:['ADMIN']},
+ {workspace:'knowledge',label:'Форум',path:wikiAdminPath('forum'),icon:FileText,roles:['ADMIN']},
  {workspace:'market',label:'USD Market',path:'/admin/market',icon:Package,roles:['ADMIN']},
  {workspace:'analytics',label:'Статистика',path:'/admin/statistics',icon:BarChart3,roles:['ADMIN']},
  {workspace:'analytics',label:'Отчёты по этапам',path:'/admin/stage-report',icon:FileText,roles:['ADMIN']},
@@ -99,6 +103,7 @@ function navPermissionModule(path:string):string {
 
 
 function currentNavItem(items:readonly NavItem[],path:string):NavItem|undefined{
+ const knowledge=wikiAdminTab(path);if(knowledge)return items.find(item=>item.path===wikiAdminPath(knowledge));
  const [rawPath,search='']=path.split('#',1)[0].split('?');
  const pathname=rawPath.replace(/\/$/,'')||'/';
  const query=new URLSearchParams(search);
@@ -249,7 +254,7 @@ export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageC
  },[venueMode,user.role]);
  const visibleNav=nav.filter(item=>{
   if(!venueAdminMenuAllowed(item.path,venueMode))return false;
-  if(item.path==='/admin/wiki-forum'&&user.role!=='ADMIN')return false;
+  if(item.workspace==='knowledge'&&user.role!=='ADMIN')return false;
   if(item.path==='/admin/market'&&(user.role!=='ADMIN'||(!marketPilot&&routePath!=='/admin/market')))return false;
   if(user.role==='ADMIN')return true;
   if(user.customRoleId){

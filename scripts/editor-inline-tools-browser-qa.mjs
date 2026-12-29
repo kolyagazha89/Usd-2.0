@@ -82,7 +82,6 @@ try{
   await a.goto(base+'/admin/news');
   const adminConsent=a.getByRole('button',{name:'Только необходимые',exact:true});
   if(await adminConsent.isVisible())await adminConsent.click();
-  await a.getByRole('button',{name:'Новости USD',exact:true}).click();
   await a.getByRole('button',{name:'Создать новость',exact:true}).click();
   const title=a.getByRole('textbox',{name:'Заголовок статьи'});
   await title.fill('Технический репортаж о монтаже');await title.press('Enter');

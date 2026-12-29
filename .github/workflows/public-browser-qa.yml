@@ -72,6 +72,14 @@ jobs:
         run: |
           USD_BROWSER_ENGINE=chromium node scripts/admin-workspaces-browser-qa.mjs
           USD_BROWSER_ENGINE=webkit node scripts/admin-workspaces-browser-qa.mjs
+      - name: Verify standalone admin knowledge workspace, private drafts and aliases
+        if: matrix.suite == 'core-desktop'
+        env:
+          USD_QA_WIDTHS: '375,390,430,768,1024,1440,1920'
+          USD_QA_SHOTS: candidate-browser-qa/admin-wiki-workspace
+        run: |
+          USD_BROWSER_ENGINE=chromium node scripts/admin-wiki-workspace-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/admin-wiki-workspace-browser-qa.mjs
       - name: Verify populated result cards, long values and protected actions
         if: matrix.suite == 'core-desktop'
         run: node scripts/admin-result-cards-browser-qa.mjs

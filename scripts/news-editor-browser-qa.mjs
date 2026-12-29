@@ -85,7 +85,7 @@ try{
   if(await adminConsent.isVisible())await adminConsent.click();
   for(const wiki of [false,true]){
    const title=wiki?'Проверка усилителя':'Репортаж с площадки';
-   await a.getByRole('button',{name:wiki?'База знаний':'Новости USD',exact:true}).click();
+   await a.goto(base+(wiki?'/admin/wiki':'/admin/news'));
    await a.getByRole('button',{name:wiki?'Создать статью':'Создать новость',exact:true}).click();
    if(wiki){
     await a.getByRole('textbox',{name:'Имя автора для сайта'}).fill('Тестовый автор');
@@ -135,9 +135,9 @@ try{
     assert.equal(await cap.textContent(),'Схема установки');
     assert.equal(await last.locator('strong').textContent(),'Продолжение');
    }
-   await a.getByLabel('Обложка новости').setInputFiles({name:'cover.png',mimeType:'image/png',buffer:png});
+   await a.getByLabel(wiki?'Обложка статьи':'Обложка новости').setInputFiles({name:'cover.png',mimeType:'image/png',buffer:png});
    await a.getByRole('button',{name:'Предпросмотр',exact:true}).click();
-   const preview=a.getByRole('region',{name:'Предпросмотр новости'});
+   const preview=a.getByRole('region',{name:wiki?'Предпросмотр статьи':'Предпросмотр новости'});
    await preview.getByText('Схема установки',{exact:true}).waitFor();
    await preview.locator('figure img').waitFor();
    await assertFit(a);

@@ -20,7 +20,7 @@ const ADMIN_FEATURES=[
  {key:'garageArticleEditorV2',menu:null,href:'/participant?tab=garage',manage:'/admin/garage-journal',label:'Новый редактор бортжурнала',description:'Единый текстовый редактор с отдельной рабочей копией. Без включённых бортжурналов недоступен.'},
  {key:'publicEquipment',href:'/equipment',manage:'/admin/components',menu:'/equipment',label:'Каталог оборудования',description:'Публичный каталог моделей, связи с результатами и отзывы.'},
  {key:'audioTools',href:'/tools',manage:null,menu:'/tools',label:'Калькуляторы',description:'Публичные расчёты и сохранение расчётов в гараже.'},
- {key:'wiki',href:'/news?feed=wiki',manage:'/admin/news?section=wiki',menu:'/news',label:'База знаний USD',description:'База знаний и прямые ссылки на статьи. При отключении редакция сохраняет доступ к текстам.'},
+ {key:'wiki',href:'/wiki',manage:'/admin/wiki',menu:'/wiki',label:'База знаний USD',description:'База знаний и прямые ссылки на статьи. При отключении редакция сохраняет доступ к текстам.'},
  {key:'automaticSeasonChampions',href:'/hall-of-fame?view=titles',manage:'/admin/stages',menu:'/hall-of-fame',label:'Чемпионы по итогам финала',description:'Показывает титулы по утверждённым местам завершённого финала. Ручные исторические редакции сохраняются.'},
  {key:'marketPilot',href:'/market',manage:'/admin/market?tab=settings',menu:'/market',label:'USD Market',description:'Доступ к каталогу и управлению товарами. Реальные списания не включаются.'},
  {key:'usdPro',href:'/usd-pro?view=studios',manage:'/admin/partners?section=usd-pro',menu:'/partners',label:'Студии автозвука',description:'Витрина студий и приём заявок. При паузе карточки и заявки остаются в админке.'},

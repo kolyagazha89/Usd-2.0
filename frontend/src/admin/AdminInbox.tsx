@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Bell,Check,CheckCheck,ExternalLink,RefreshCw} from 'lucide-react';
 import {apiGet,apiPatch} from '../api';
 import InternalLink from '../navigation/InternalLink';
+import {legacyWikiNotificationPath} from './wiki-admin-route';
 import './admin-inbox.css';
 const changed='usd:admin-inbox-changed';
 const notify=()=>window.dispatchEvent(new Event(changed));
@@ -23,11 +24,11 @@ export function AdminInboxBell({go}:{go:(path:string)=>void}){
  </InternalLink>;
 }
 
-type Notice={id:string;title:string;body:string;path:string;createdAt:string;status:'UNREAD'|'READ'|'DONE';completedAt:string|null};
+type Notice={kind?:string;id:string;title:string;body:string;path:string;createdAt:string;status:'UNREAD'|'READ'|'DONE';completedAt:string|null};
 type Counts={unread:number;read:number;done:number;total:number};
 type Inbox={items:Notice[];counts:Counts;nextCursor:string|null};
 const labels={UNREAD:'Не просмотрено',READ:'Просмотрено',DONE:'Выполнено'};
-const destinations=new Set(['/admin/components','/admin/components?tab=requests','/admin/profile-links','/admin/participants','/admin/car-merges','/admin/news?section=wiki']);
+const destinations=new Set(['/admin/components','/admin/components?tab=requests','/admin/profile-links','/admin/participants','/admin/car-merges','/admin/news?section=wiki','/admin/wiki-forum','/admin/wiki?tab=moderation','/admin/wiki?tab=forum']);
 export default function AdminInboxPage({go,PageFrame}:{go:(path:string)=>void;PageFrame:React.ComponentType<any>}){
  const [filter,setFilter]=useState('all'),[items,setItems]=useState<Notice[]>([]),[counts,setCounts]=useState<Counts|null>(null),[cursor,setCursor]=useState<string|null>(null);
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(''),[error,setError]=useState('');
@@ -44,7 +45,7 @@ export default function AdminInboxPage({go,PageFrame}:{go:(path:string)=>void;Pa
  const action=async(notice:Notice,status:'READ'|'DONE',open=false)=>{
   if(busy)return;setBusy(notice.id);setError('');
   try{await apiPatch('/admin/inbox/'+encodeURIComponent(notice.id),{status});notify();
-   if(open){if(!destinations.has(notice.path))throw new Error('Ссылка уведомления недоступна');go(notice.path)}else await load();
+   if(open){const path=legacyWikiNotificationPath(notice.kind,notice.path)??notice.path;if(!destinations.has(path))throw new Error('Ссылка уведомления недоступна');go(path)}else await load();
   }catch(e){setError(e instanceof Error?e.message:'Не удалось изменить статус')}finally{setBusy('')}
  };
  return <PageFrame title="Уведомления" subtitle="Заявки и события, требующие внимания ADMIN.">

@@ -181,7 +181,7 @@ export default function App(){
  // Otherwise "/" falls through to the admin shell and renders the generic "section is being prepared" page.
  if(!path.startsWith('/admin')){if(path==='/login')return <RouteBootSkeleton path={path}/>;return withInstallHint(path,!!user,<PublicSite path={path} go={go} user={user}/>,privacyNotice);}
  return bootRoute(path,<StaffPortal user={user} path={path} go={go} mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} onLogout={async()=>{
-  if(!allowJudgingExit()){setMobileOpen(false);return}
+  if(!allowJudgingExit()||!allowJournalWriterExit()){setMobileOpen(false);return}
   await logout();setUser(null);commitRoute('/');
  }}/>);
 }

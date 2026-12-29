@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
+import {useJournalWriterExit} from '../garage-journal/journal-writer-exit';
 import {Flag,Layers,MessageCircle} from 'lucide-react';
 import {apiGet,apiPatch,apiPostOnce,apiPut} from '../api';
 import ArticleBody from '../garage-journal/ArticleBody';
@@ -48,6 +49,7 @@ function CategoryForm({value,busy,onBusyChange,onSaved,onCancel,onStale}:{value?
 }
 export function WikiForumAdmin({PageFrame}:{PageFrame:React.ComponentType<any>}){
  const [tab,setTab]=useState<'reports'|'threads'|'categories'>('reports'),[page,setPage]=useState(0),[threadId,setThreadId]=useState<string|null>(null),[threadPage,setThreadPage]=useState(0),[categoryForm,setCategoryForm]=useState<ForumCategory|'new'|null>(null),[decision,setDecision]=useState<Decision|null>(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[actionError,setActionError]=useState(''),[rev,setRev]=useState(0),[detailRev,setDetailRev]=useState(0);
+ useJournalWriterExit(busy||!!decision||!!categoryForm,'Есть незавершённое решение или редактирование форума. При переходе форма сбросится. Выйти?');
  const reload=()=>setRev(v=>v+1),retryDetail=()=>setDetailRev(v=>v+1);
  const list=useAdminRead<{items:Report[]|Thread[]|ForumCategory[];hasMore?:boolean}>(threadId?null:base+'/'+tab+(tab==='categories'?'':'?page='+page),rev);
  const detailRead=useAdminRead<{thread:Thread;posts:Post[];hasMore:boolean}>(threadId?base+'/threads/'+encodeURIComponent(threadId)+'?page='+threadPage:null,detailRev);

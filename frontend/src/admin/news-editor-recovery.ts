@@ -8,7 +8,8 @@ export type SavedEditorialDraft={
  savedAt:number;
 };
 const prefix='usd-editorial-tab-v1:';
-export const editorialDraftKey=(id:string)=>prefix+encodeURIComponent(id);
+export type EditorialDraftScope='news'|'wiki';
+export const editorialDraftKey=(id:string,scope?:EditorialDraftScope)=>prefix+encodeURIComponent(id)+(scope?':'+scope:'');
 
 export function readEditorialDraft(key:string):SavedEditorialDraft|null{
  try{
@@ -35,4 +36,25 @@ export function storeEditorialDraft(key:string,editing:SavedEditorialDraft['edit
 
 export function clearEditorialDraft(key:string){
  try{sessionStorage.removeItem(key);}catch{/* Browser storage is optional. */}
+}
+
+/** Migrate only the matching old tab-local draft; never overwrite another
+ * scoped copy or discard a legacy draft if local storage is unavailable. */
+const matchesScope=(draft:SavedEditorialDraft,scope:EditorialDraftScope)=>Boolean(draft.editing.wiki)===(scope==='wiki');
+export function readEditorialScopeDraft(id:string,scope:EditorialDraftScope):SavedEditorialDraft|null{
+ const target=editorialDraftKey(id,scope),scoped=readEditorialDraft(target);
+ if(scoped)return matchesScope(scoped,scope)?scoped:null;
+ const old=editorialDraftKey(id),legacy=readEditorialDraft(old);
+ if(!legacy||!matchesScope(legacy,scope))return null;
+ try{
+  const raw=sessionStorage.getItem(old);
+  if(raw){sessionStorage.setItem(target,raw);if(sessionStorage.getItem(target)===raw)sessionStorage.removeItem(old)}
+ }catch{/* Leave the original available until an intentional save/discard. */}
+ return legacy;
+}
+export function clearEditorialScopeDraft(id:string,scope:EditorialDraftScope){
+ const target=editorialDraftKey(id,scope),scoped=readEditorialDraft(target);
+ if(!scoped||matchesScope(scoped,scope))clearEditorialDraft(target);
+ const old=editorialDraftKey(id),legacy=readEditorialDraft(old);
+ if(legacy&&matchesScope(legacy,scope))clearEditorialDraft(old);
 }
