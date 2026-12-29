@@ -3,6 +3,7 @@ import {createRequire} from 'node:module';
 import {resolve, extname, sep} from 'node:path';
 import {createServer} from 'node:http';
 import {mkdir,readFile} from 'node:fs/promises';
+import {verifyHomeLiveAuthority} from './home-live-authority-browser-qa.mjs';
 
 // Run against the built frontend. All intercepted responses are synthetic.
 const require = createRequire(resolve(process.env.USD_BROWSER_TOOLING ?? 'node_modules', 'package.json'));
@@ -29,6 +30,12 @@ const server=process.env.USD_QA_BASE?null:createServer(async(req,res)=>{
 if(server)await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const base = process.env.USD_QA_BASE ?? 'http://127.0.0.1:'+server.address().port;
 const stage = {id:'public-stage-fixture',name:'Аудит этапа USD',status:'COMPLETED',date:'2026-09-10',season:{year:2026},resultsPublishedAt:'2026-09-10'};
+// The archived case uses the stable historical fixture. Only the explicit
+// active case is published within its real Moscow 24-hour window.
+const moscowRecent=new Date(Date.now()+2*60*60*1000).toISOString();
+const currentLiveStage={...stage,status:'PUBLISHED',date:moscowRecent.slice(0,10),startTimeMsk:moscowRecent.slice(11,16)};
+let stageLiveMode=false,stageLivePublished=true;
+const liveStageFixture=()=>stageLiveMode?{...currentLiveStage,resultsPublishedAt:stageLivePublished?currentLiveStage.resultsPublishedAt:null}:stage;
 const calendarStages=Array.from({length:25},(_,i)=>({...stage,id:i===0?stage.id:'calendar-'+i,name:i===24?'Уникальный этап поиска':'Аудит этапа '+i}));
 const publicPerson = {id:'public-athlete',lastName:'Синтетический',firstName:'Спортсмен ДлинноеИмя',publicProfileAvailable:true,isPublic:true};
 const carFixture={photoUrl:'synthetic-avatar',id:'synthetic-car',brand:'Lada',model:'Тестовый автомобиль',isActive:true,isPublic:true,configurations:[]};
@@ -116,8 +123,8 @@ try {
     const data=filtered.slice(start,start+12);
     body={data,nextCursor:filtered.length>start+12?data.at(-1).id:null,seasons:[2026]};
     if(calendarFailed)status=503;
-  } else if (apiPath==='/stages/public') {body=protocolHistory?[stage,archive,upcoming]:[stage];if(stageListFailed)status=503;}
-  else if (apiPath==='/stages/public/'+stage.id) body=stage;
+  } else if (apiPath==='/stages/public') {body=protocolHistory?[stage,archive,upcoming]:[liveStageFixture()];if(stageListFailed)status=503;}
+  else if (apiPath==='/stages/public/'+stage.id) body=liveStageFixture();
   else if (protocolHistory && apiPath==='/results/stage/archive') {
    if(holdArchive)await holdArchive;
    body=rows.map((row,i)=>({...row,registration:{...row.registration,stage:archive},registrationClass:{
@@ -293,6 +300,52 @@ try {
  const latestProtocol=page.getByRole('link',{name:'Последний протокол',exact:true});
  await latestProtocol.waitFor();
  assert.equal(await latestProtocol.getAttribute('href'),'/results?stageId='+stage.id,'homepage links directly to the confirmed published protocol');
+ const homeLive=page.locator('[data-home-block="live-results"]');
+ const captureHomeLive=async state=>{
+  if(!screenshots)return;
+  // Capture the real viewport with the fixed header in its normal position,
+  // not a stitched element screenshot obscured by sticky overlays.
+  await page.evaluate(()=>{
+   if(document.activeElement instanceof HTMLElement)document.activeElement.blur();
+   const section=document.querySelector('[data-home-block="live-results"]');
+   const header=document.querySelector('.u-header');
+   window.scrollTo(0,section.getBoundingClientRect().top+window.scrollY-(header?.getBoundingClientRect().height||70)-18);
+  });
+  await page.waitForTimeout(300);
+  await page.screenshot({path:screenshots+'/'+engine+'-390-'+state+'.png'});
+ };
+ assert.equal(await homeLive.getAttribute('data-live-state'),'archive');
+ assert.ok(await homeLive.getByText('АРХИВ ЭТАПА',{exact:true}).count());
+ assert.ok(await homeLive.getByText('Архивный Спортсмен',{exact:true}).count(),'archive retains official public results');
+ const liveSummary=homeLive.locator('.usd-live-summary');
+ assert.equal(await liveSummary.locator(':scope > li').count(),3,'summary stays a semantic list on the isolated home route');
+ assert.ok(await liveSummary.evaluate(el=>{
+  const style=getComputedStyle(el),box=el.getBoundingClientRect(),rows=[...el.querySelectorAll(':scope > li')].map(e=>e.getBoundingClientRect());
+  return style.display==='flex'&&style.flexWrap==='wrap'&&parseFloat(style.gap)>=8&&rows.every(r=>r.left>=box.left-1&&r.right<=box.right+1)&&rows.every((r,i)=>rows.slice(i+1).every(q=>r.right<=q.left+1||q.right<=r.left+1||r.bottom<=q.top+1||q.bottom<=r.top+1));
+ }),'summary chips have breathing room, wrap and do not overlap');
+ const countStageReads=()=>calls.filter(path=>path==='/results/stage/'+stage.id).length;
+ const archiveReads=countStageReads();
+ await page.waitForTimeout(6200);
+ assert.equal(countStageReads(),archiveReads,'completed stage must not poll every five seconds');
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await page.waitForFunction(()=>Boolean(document.querySelector('[data-live-state="archive"] .public-live-freshness time')));
+ for(let attempt=0;attempt<30&&countStageReads()===archiveReads;attempt++)await page.waitForTimeout(100);
+ assert.ok(countStageReads()>archiveReads,'archive refreshes when visitor returns');
+ await captureHomeLive('archive');
+ // The mounted homepage must see publication and phase authority change on
+ // foreground return. Do not mask stale metadata by reloading the document.
+ stageLiveMode=true;stageLivePublished=false;
+ await page.waitForTimeout(300);
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await page.locator('[data-live-state="live"]').waitFor();
+ await homeLive.getByText('ОЖИДАНИЕ ЗАМЕРОВ',{exact:true}).first().waitFor();
+ assert.equal(await homeLive.getByText('Архивный Спортсмен',{exact:true}).count(),0,'unpublished live stage does not display prior result rows');
+ stageLivePublished=true;
+ await page.waitForTimeout(300);
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await homeLive.getByText('Архивный Спортсмен',{exact:true}).waitFor();
+ assert.ok(await homeLive.getByText('ОБНОВЛЯЕТСЯ',{exact:true}).count());
+ await captureHomeLive('active');
  offline=true;
  await page.locator('.public-live-freshness').getByText('Показаны данные последней успешной загрузки.').waitFor({timeout:15000});
  assert.ok(await page.locator('[data-home-block="live-results"]').getByText('Архивный Спортсмен',{exact:true}).count());
@@ -306,6 +359,15 @@ try {
  await page.locator('.public-live-freshness').getByText('Показаны данные последней успешной загрузки.').waitFor();
  await context.setOffline(false);
  await page.locator('.public-live-freshness [role="status"]').waitFor({state:'hidden'});
+ stageLiveMode=false;
+ await page.waitForTimeout(300);
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await page.locator('[data-live-state="archive"]').waitFor();
+ // The transition stops short result polling without a page reload.
+ await page.waitForTimeout(300);
+ const completedReads=countStageReads();
+ await page.waitForTimeout(6200);
+ assert.equal(countStageReads(),completedReads,'mounted completed stage must no longer poll');
  stageListFailed=true;
  await page.goto(base);
  const stagesError=page.getByText('Не удалось загрузить этапы.',{exact:true});
@@ -535,14 +597,24 @@ try {
  const pending=page.waitForRequest(request=>new URL(request.url()).pathname.endsWith('/results/stage/archive'));
  await page.goto(base+'/results?season=2025&stageId='+stage.id);
  await pending;
- assert.equal(await page.locator('.score-stage-hero').count(),0);
+ // A geometry-matching skeleton has the same hero class, but cannot expose a protocol.
+ const waitingProtocol=page.locator('.public-results-workspace[data-results-state="loading"]');
+ await waitingProtocol.locator('.usd-skeleton[data-layout="scoreboard"]').waitFor();
+ assert.equal(await waitingProtocol.getAttribute('aria-busy'),'true');
+ assert.equal(await page.locator('.score-stage-hero:not(.usd-skeleton *)').count(),0);
+ assert.equal(await page.locator('.score-stage-hero h2').count(),0);
+ assert.equal(await page.locator('.public-result-card:not(.usd-skeleton *)').count(),0);
  await years.selectOption('2026');
  await page.locator('.score-stage-hero h2').getByText(stage.name).waitFor();
  const late=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/results/stage/archive'));
  releaseArchive();
- await late;
+ const lateArchive=await late;
+ await lateArchive.finished();
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
  assert.equal(await years.inputValue(),'2026');
  assert.equal(await stages.inputValue(),stage.id);
+ assert.equal(await page.locator('.score-stage-hero h2').innerText(),stage.name);
+ assert.equal(await page.locator('.score-stage-hero h2').getByText(archive.name,{exact:true}).count(),0);
  protocolHistory=false;
  recordsFailed=true;
  await page.goto(base+'/records');
@@ -949,6 +1021,7 @@ try {
   await page.getByRole('heading',{name:'История конфигураций'}).scrollIntoViewIfNeeded();
   await page.screenshot({path:process.env.USD_HERO_QA_SCREENSHOTS+'/'+engine+'-garage-history.png'});
  }
+ if(server)await verifyHomeLiveAuthority(browser,base);
  assert.deepEqual(errors,[]);
  console.log(engine+': delayed settings, LIVE stale/retry/offline recovery, menu, stage ordering, document retry and keyboard scrolling, consent links, filters, pagination, Hall of Fame and Passport.');
 } finally { if(browser)await browser.close(); if(server)await new Promise(resolve=>server.close(resolve)); }

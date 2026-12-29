@@ -21,7 +21,7 @@ export default function LiveActivity({rows}:{rows:any[]}){
  const visible=changes.filter(x=>{const current=snapshot.get(x.id);return current&&current.key===scoreKey(x.row)&&current.value===measurement(x.row)&&current.place===officialPlace(x.row)}).map(x=>({...x,row:snapshot.get(x.id)!.row}));
  const leaders=[...snapshot.values()].filter(x=>x.place===1).length;
  return <section className="usd-live-activity" aria-label="Сводка опубликованных замеров">
-  <div className="passport-tags"><span>Замеров: {snapshot.size}</span><span>Классов с результатами: {new Set([...snapshot.values()].map(x=>x.key)).size}</span><span>Первых мест: {leaders}</span></div>
+  <ul className="usd-live-summary"><li>Замеров: <strong>{snapshot.size}</strong></li><li>Классов с результатами: <strong>{new Set([...snapshot.values()].map(x=>x.key)).size}</strong></li><li>Первых мест: <strong>{leaders}</strong></li></ul>
   {visible.length>0&&<div className="usd-live-changes"><strong>Последние замеченные изменения</strong><ul>{visible.map(x=><li key={x.id}><span>{personName(scorePerson(x.row))} · {scoreClass(x.row).name||'Класс USD'}</span><strong>{publicResultValue(measurement(x.row))} {scoreUnit(x.row)}</strong><small>{x.kind==='new'?'Новый замер':x.placeDelta!==null&&x.placeDelta>0?'↑ '+x.placeDelta+' поз.':x.placeDelta!==null&&x.placeDelta<0?'↓ '+Math.abs(x.placeDelta)+' поз.':'Обновлён результат'}</small></li>)}</ul><small>Изменения относительно предыдущего снимка на этом устройстве. Места могут меняться до завершения этапа.</small></div>}
  </section>;
 }
