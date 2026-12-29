@@ -7,6 +7,7 @@ import {readReleaseInfo} from '../release-info';
 import {operationalMetrics} from './operational-metrics';
 import {readHostReport} from './host-report';
 import {collectResourceMetrics} from './resource-metrics';
+import {BoundedSingleFlight} from './bounded-single-flight';
 type Check={status:'ok'|'unavailable';elapsedMs:number};
 async function probe(run:()=>Promise<unknown>):Promise<Check>{
  const start=performance.now();let timer:ReturnType<typeof setTimeout>|undefined;
@@ -18,10 +19,19 @@ export class SystemHealthController{
  constructor(private readonly db:PrismaService,private readonly media:MediaService){}
  private previous:{at:number;value:Awaited<ReturnType<SystemHealthController['snapshot']>>}|null=null;
  private pending:ReturnType<SystemHealthController['snapshot']>|null=null;
- private pendingPush:Promise<{totals:{status:string;count:number}[];issues:{status:string;code:number|null;count:number}[]}|null>|null=null;
+ private readonly pendingDatabase=new BoundedSingleFlight<boolean>(2500);
+ private readonly pendingPush=new BoundedSingleFlight<{totals:{status:string;count:number}[];issues:{status:string;code:number|null;count:number}[]}>(2500);
+ private async databaseHealth():Promise<Check>{
+  const start=performance.now();
+  const result=await this.pendingDatabase.run(async()=>{await this.db.$queryRaw`SELECT 1`;return true});
+  return {status:result===true?'ok':'unavailable',elapsedMs:Math.round(performance.now()-start)};
+ }
  private async pushDiagnostics(){
-  if(!this.pendingPush){this.pendingPush=this.db.pushDelivery.groupBy({by:['status','lastStatusCode'],_count:true}).then(rows=>{const totals=new Map<string,number>();for(const row of rows)totals.set(row.status,(totals.get(row.status)??0)+row._count);return {totals:[...totals].map(([status,count])=>({status,count})),issues:rows.filter(r=>['FAILED','SKIPPED','RETRY'].includes(r.status)).map(r=>({status:r.status,code:r.lastStatusCode,count:r._count}))}}).catch(()=>null).finally(()=>{this.pendingPush=null})}
-  let timer:ReturnType<typeof setTimeout>|undefined;try{return await Promise.race([this.pendingPush,new Promise<null>(resolve=>{timer=setTimeout(()=>resolve(null),2500)})])}finally{if(timer)clearTimeout(timer)}
+  return this.pendingPush.run(async()=>{
+   const rows=await this.db.pushDelivery.groupBy({by:['status','lastStatusCode'],_count:true});
+   const totals=new Map<string,number>();for(const row of rows)totals.set(row.status,(totals.get(row.status)??0)+row._count);
+   return {totals:[...totals].map(([status,count])=>({status,count})),issues:rows.filter(r=>['FAILED','SKIPPED','RETRY'].includes(r.status)).map(r=>({status:r.status,code:r.lastStatusCode,count:r._count}))};
+  });
  }
  @Get()
  @Header('Cache-Control','no-store')
@@ -41,7 +51,7 @@ export class SystemHealthController{
  private async snapshot(){
   const [resources,database,storage,pushData,hostReport]=await Promise.all([
    collectResourceMetrics(),
-   probe(()=>this.db.$queryRaw`SELECT 1`),
+   this.databaseHealth(),
    probe(()=>this.media.checkStorageHealth()),
    this.pushDiagnostics(),
    readHostReport()

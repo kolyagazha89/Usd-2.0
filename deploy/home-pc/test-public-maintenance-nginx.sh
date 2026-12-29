@@ -68,3 +68,35 @@ rm "$sandbox/marker/active"
 [[ $(request /news) == 200 ]]
 ! grep -qi '^Retry-After: 10' "$sandbox/headers"
 echo 'Actual Nginx planned HTTP 503/no-store/recovery, generic failures and offline/unknown route isolation PASS'
+
+# Verify the candidate's actual hashed CSS and JS, not a local mock. Ordinary
+# HTML/workers must stay outside the compression scope.
+for kind in js css; do
+ # Avoid SIGPIPE under pipefail; find the largest matching candidate first.
+ asset=$(docker exec "$fixture-web" sh -c 'find /usr/share/nginx/html/assets -maxdepth 1 -type f -exec wc -c {} + ' |
+   awk -v kind="$kind" '$2 ~ ("/[A-Za-z0-9._-]+-[A-Za-z0-9_-]{8}[.]" kind "$") && $1 > best {best=$1; path=$2} END {if (best > 1024) print path}')
+ [[ -n $asset ]]
+ route=${asset#/usr/share/nginx/html}
+ fetch_asset() {
+   curl -sS -m 15 -H 'Host: usd-russia.ru' -H 'Via: 1.1 fixture' \
+     -H "Accept-Encoding: $1" -D "$sandbox/headers" -o "$2" -w '%{http_code}' "$url$route"
+ }
+ [[ $(fetch_asset identity "$sandbox/identity") == 200 ]]
+ ! grep -qi '^Content-Encoding:' "$sandbox/headers"
+ grep -qi '^Vary:.*Accept-Encoding' "$sandbox/headers"
+ [[ $(fetch_asset gzip "$sandbox/compressed") == 200 ]]
+ grep -qi '^Content-Encoding: gzip' "$sandbox/headers"
+ grep -qi '^Vary:.*Accept-Encoding' "$sandbox/headers"
+ grep -qi '^Cache-Control: public, max-age=31536000, immutable' "$sandbox/headers"
+ grep -qi '^X-Frame-Options: DENY' "$sandbox/headers"
+ grep -qi '^X-Content-Type-Options: nosniff' "$sandbox/headers"
+ gzip -dc "$sandbox/compressed" > "$sandbox/decoded"
+ cmp "$sandbox/identity" "$sandbox/decoded"
+ [[ $(wc -c < "$sandbox/compressed") -lt $(wc -c < "$sandbox/identity") ]]
+done
+for route in / /usd-push-sw.js; do
+ [[ $(curl -sS -m 8 -H 'Host: usd-russia.ru' -H 'Accept-Encoding: gzip' \
+   -D "$sandbox/headers" -o "$sandbox/body" -w '%{http_code}' "$url$route") == 200 ]]
+ ! grep -qi '^Content-Encoding:' "$sandbox/headers"
+done
+echo 'Actual Nginx immutable hashed asset compression, negotiation and header inheritance PASS'
