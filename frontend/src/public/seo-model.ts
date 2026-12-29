@@ -67,7 +67,7 @@ export function publicSeoMetadata(path:string,stage?:SeoStage|null,settings?:Seo
  const query=new URLSearchParams(canonical.split('?')[1]?.split('#')[0]??'');
  const wikiIndex=Boolean(settings?.features?.wiki===true&&query.get('view')!=='write'&&query.get('new')!=='1'&&isIndexablePublicRoute(route));
  if(route==='/wiki')return query.get('view')==='forum'
-  ?{title:'Форум автозвука — База знаний USD',description:'Вопросы, обсуждения и проверенные решения участников сообщества USD.',indexable:wikiIndex}
+  ?{title:'Форум автозвука — База знаний USD',description:'Вопросы, обсуждения и проверенные решения участников сообщества USD.',indexable:wikiIndex&&!query.has('thread')}
   :{title:'База знаний USD — статьи и инструкции по автозвуку',description:'Статьи, практические инструкции и опыт участников с проверяемыми источниками.',indexable:wikiIndex};
  if(route.startsWith('/wiki/')){const publishedEditorial=Array.isArray(settings?.news)&&settings.news.some(row=>row?.wiki&&row.isPublished===true&&'/wiki/'+encodeURIComponent(String(row.id))===route);return {title:'Статья — База знаний USD',description:'Материалы базы знаний по автозвуку: авторы, источники и редакционная проверка.',indexable:wikiIndex&&publishedEditorial};}
  const project=studioWorkRoute(path);

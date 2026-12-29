@@ -149,6 +149,8 @@ test('standalone knowledge library metadata respects feature visibility and edit
  assert.equal(publicSeoMetadata('/wiki/arbitrary-unpublished',undefined,enabled).indexable,false);
  assert.equal(publicSeoMetadata('/wiki/published',undefined,{...enabled,news:[{id:'published',wiki:{},isPublished:true}]}).indexable,true);
  assert.equal(publicSeoMetadata('/wiki?view=forum',undefined,enabled).title,'Форум автозвука — База знаний USD');
+ assert.equal(publicSeoMetadata('/wiki?view=forum',undefined,enabled).indexable,true);
+ assert.equal(publicSeoMetadata('/wiki?view=forum&thread=missing',undefined,enabled).indexable,false);
  assert.equal(publicSeoMetadata('/news/wiki-f0000001-aaaa-4bbb-8ccc-ddddeeeeeeee',undefined,enabled).title,'Статья — База знаний USD');
  assert.equal(publicSeoMetadata('/news?feed=garage').title,publicSeoMetadata('/news').title);
 });

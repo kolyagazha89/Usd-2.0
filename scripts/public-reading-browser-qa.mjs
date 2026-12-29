@@ -65,6 +65,8 @@ try{
   });
   const page=await c.newPage();page.setDefaultTimeout(7500);
   const errors=[];page.on('pageerror',err=>errors.push(err.message));
+  // Avoid tearing down the synthetic cross-origin response mid-delivery in WebKit.
+  const navigate=async(...args)=>{await page.waitForLoadState('networkidle');return page.goto(...args)};
   const inspect=async(loc,slug)=>{
    const boxes=await loc.evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return [Math.round(r.height),Math.round(r.width),r.left,r.right]}));
    assert.ok(boxes.length>0,slug+' missing controls');
@@ -81,7 +83,7 @@ try{
    if(!baseline){assert.equal(await locator.locator('.u-primary').count(),0);
     assert.equal(await locator.locator('[aria-current=page]').evaluate(el=>getComputedStyle(el).backgroundImage),'none');}
   };
-  await page.goto(base+'/news');
+  await navigate(base+'/news');
   const accept=page.getByRole('button',{name:'Только необходимые',exact:true});if(await accept.isVisible())await accept.click();
   await nav.getByRole('link',{name:'Бортжурналы'}).waitFor();
   await selected(nav,'Новости USD');if(!baseline)await page.getByRole('heading',{name:'Новости USD',exact:true,level:1}).waitFor();await page.locator('.p-news-card').waitFor();
@@ -108,12 +110,12 @@ try{
    await page.getByRole('link',{name:'Форум',exact:true}).click();await page.waitForURL(base+'/wiki?view=forum');await page.locator('.usd-wiki-hub').waitFor();
    assert.equal(await nav.count(),0);await inspect(page.locator('.usd-wiki-main-tabs a'),'forum');
    await page.getByRole('link',{name:'Статьи',exact:true}).click();await page.waitForURL(base+'/wiki');
-   await page.goto(base+'/news?feed=wiki&topic=INSTALLATION',{waitUntil:'domcontentloaded'});await page.waitForURL(base+'/wiki?topic=INSTALLATION');await page.getByText(article.title,{exact:true}).waitFor();
-   await page.goto(base+'/news/fixture-wiki',{waitUntil:'domcontentloaded'});await page.waitForURL(base+'/wiki/fixture-wiki');await page.getByRole('heading',{name:article.title,exact:true}).waitFor();
+   await navigate(base+'/news?feed=wiki&topic=INSTALLATION',{waitUntil:'domcontentloaded'});await page.waitForURL(base+'/wiki?topic=INSTALLATION');await page.getByText(article.title,{exact:true}).waitFor();
+   await navigate(base+'/news/fixture-wiki',{waitUntil:'domcontentloaded'});await page.waitForURL(base+'/wiki/fixture-wiki');await page.getByRole('heading',{name:article.title,exact:true}).waitFor();
    assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'),base+'/wiki/fixture-wiki');
    await page.getByRole('link',{name:'К базе знаний',exact:true}).click();await page.waitForURL(base+'/wiki');
-   await page.goto(base+'/news/fixture-news?feed=wiki');await page.getByRole('heading',{name:news.title,exact:true}).waitFor();
-   await page.goto(base+'/wiki');await page.getByText(article.title,{exact:true}).waitFor();
+   await navigate(base+'/news/fixture-news?feed=wiki');await page.getByRole('heading',{name:news.title,exact:true,level:1}).waitFor();assert.equal(await page.getByRole('heading',{name:'База знаний USD',exact:true}).count(),0);
+   await navigate(base+'/wiki');await page.getByText(article.title,{exact:true}).waitFor();
   }
   if(compactTopics){await topicSelect.selectOption('INSTALLATION');assert.equal(await topicSelect.inputValue(),'INSTALLATION');}else {await topics.getByRole('link',{name:'Установка'}).click();await selected(topics,'Установка');}
   const search=page.getByRole('searchbox',{name:'Поиск по базе знаний'});
@@ -127,7 +129,7 @@ try{
    assert.ok(await topicSelect.evaluate(e=>e===document.activeElement),'mobile topic select must follow search in keyboard order');
    await page.evaluate(()=>document.activeElement.blur());
   }
-  await page.goto(base+'/news?feed=garage&page=1');await page.locator('.garage-news-card').waitFor();
+  await navigate(base+'/news?feed=garage&page=1');await page.locator('.garage-news-card').waitFor();
   const link=page.locator('.garage-news-card h3 a');
   assert.match(await link.getAttribute('href'),/journal=fixture-story&source=garage&feedPage=1/);
   await link.click();await page.getByRole('heading',{name:story.title,exact:true}).waitFor();
@@ -135,9 +137,9 @@ try{
   assert.equal(await back.getAttribute('href'),'/news?feed=garage&page=1');await back.click();await page.locator('.garage-news-card').waitFor();
   assert.equal(new URL(page.url()).searchParams.get('page'),'1');
   if(width===390&&!baseline){
-   await page.goto(base+'/cars/fixture-car?view=journal');await page.locator('.public-garage-journal article').waitFor();
+   await navigate(base+'/cars/fixture-car?view=journal');await page.locator('.public-garage-journal article').waitFor();
    await inspect(page.locator('.public-garage-journal article a'),'car-journal');
-   await page.goto(base+'/news?feed=garage');await page.locator('.garage-news-card').waitFor();
+   await navigate(base+'/news?feed=garage');await page.locator('.garage-news-card').waitFor();
    let permit,seen,served;const delayed=new Promise(resolve=>{permit=resolve});
    const requested=new Promise(resolve=>{seen=resolve}),fulfilled=new Promise(resolve=>{served=resolve});
    await filters.getByRole('link',{name:'Мои подписки'}).click();await signIn.waitFor();
@@ -148,38 +150,38 @@ try{
    assert.equal(await nav.getByRole('link',{name:'Бортжурналы'}).count(),1,'confirmed feed navigation does not jump away while changing editions');
    permit();await fulfilled;await page.unroute(delayedPattern,network);
    // Disabled feature and an empty / failed feed must not render stale published content.
-   feedEmpty=true;await page.goto(base+'/news?feed=garage');await page.getByText('Опубликованных статей пока нет.',{exact:true}).waitFor();
+   feedEmpty=true;await navigate(base+'/news?feed=garage');await page.getByText('Опубликованных статей пока нет.',{exact:true}).waitFor();
    assert.equal(await page.locator('.garage-news-card').count(),0);
    feedFailure=true;await page.reload();// wait for the real error, not timing
    const retry=page.getByRole('button',{name:'Повторить',exact:true});await retry.waitFor();
    feedFailure=false;feedEmpty=false;await retry.click();await page.locator('.garage-news-card').waitFor();
    // Change the feature while the published reader is mounted, with no reload.
-   await page.goto(base+'/wiki/fixture-wiki');await page.getByRole('heading',{name:article.title,exact:true}).waitFor();
+   await navigate(base+'/wiki/fixture-wiki');await page.getByRole('heading',{name:article.title,exact:true}).waitFor();
    wikiEnabled=false;await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
    await page.getByText('База знаний пока недоступна',{exact:true}).waitFor();assert.equal(await page.getByRole('heading',{name:article.title,exact:true}).count(),0);
    wikiEnabled=true;wikiFailure=true;await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
    await page.getByText('Не удалось проверить доступность базы знаний.',{exact:true}).waitFor();assert.equal(await page.getByRole('heading',{name:article.title,exact:true}).count(),0);
    wikiFailure=false;await page.getByRole('button',{name:'Повторить загрузку',exact:true}).click();await page.getByRole('heading',{name:article.title,exact:true}).waitFor();
    wikiEnabled=false;await page.evaluate(()=>{const e=new Event('pageshow');Object.defineProperty(e,'persisted',{value:true});window.dispatchEvent(e)});await page.getByText('База знаний пока недоступна',{exact:true}).waitFor();
-   wikiEnabled=true;menuNewsHidden=true;await page.goto(base+'/');await page.getByRole('button',{name:'Открыть меню',exact:true}).click();
+   wikiEnabled=true;menuNewsHidden=true;await navigate(base+'/');await page.getByRole('button',{name:'Открыть меню',exact:true}).click();
    const menu=page.getByRole('navigation',{name:'Основная навигация'});const standalone=menu.getByRole('link',{name:knowledgeLabel,exact:true});await standalone.waitFor();assert.equal(await menu.getByRole('link',{name:'Новости',exact:true}).count(),0);await standalone.click();await page.waitForURL(base+'/wiki');
    await page.getByText(article.title,{exact:true}).waitFor();menuNewsHidden=false;
-   catalogOnlyOff=true;await page.goto(base+'/wiki?topic=INSTALLATION');await page.getByText('База знаний пока недоступна',{exact:true}).waitFor();assert.equal(await page.getByText(article.title,{exact:true}).count(),0);
+   catalogOnlyOff=true;await navigate(base+'/wiki?topic=INSTALLATION');await page.getByText('База знаний пока недоступна',{exact:true}).waitFor();assert.equal(await page.getByText(article.title,{exact:true}).count(),0);
    catalogOnlyOff=false;
-   feedEnabled=false;wikiEnabled=false;const beforeDisabled=calls.length;await page.goto(base+'/wiki');await page.getByText('База знаний пока недоступна',{exact:true}).waitFor();
+   feedEnabled=false;wikiEnabled=false;const beforeDisabled=calls.length;await navigate(base+'/wiki');await page.getByText('База знаний пока недоступна',{exact:true}).waitFor();
    assert.equal(await page.locator('.usd-wiki-hub').count(),0);assert.ok(!calls.slice(beforeDisabled).some(p=>p.startsWith('/wiki/')));
    assert.equal(await page.locator('meta[name=robots]').getAttribute('content'),'noindex, nofollow');
    await page.getByRole('button',{name:'Открыть меню',exact:true}).click();assert.equal(await page.getByRole('navigation',{name:'Основная навигация'}).getByRole('link',{name:knowledgeLabel,exact:true}).count(),0);
-   await page.goto(base+'/wiki/fixture-wiki');await page.getByText('База знаний пока недоступна',{exact:true}).waitFor();assert.equal(await page.getByRole('heading',{name:article.title,exact:true}).count(),0);
-   await page.goto(base+'/news');await nav.waitFor();await page.locator('.p-news-card').waitFor();
+   await navigate(base+'/wiki/fixture-wiki');await page.getByText('База знаний пока недоступна',{exact:true}).waitFor();assert.equal(await page.getByRole('heading',{name:article.title,exact:true}).count(),0);
+   await navigate(base+'/news');await nav.waitFor();await page.locator('.p-news-card').waitFor();
    await nav.getByRole('link',{name:'Бортжурналы'}).waitFor({state:'hidden'});assert.equal(await nav.getByRole('link',{name:'Бортжурналы'}).count(),0);assert.equal(await nav.getByRole('link',{name:knowledgeLabel}).count(),0);
-   await page.goto(base+'/news?feed=garage');await page.getByText('Бортжурналы пока недоступны.',{exact:true}).waitFor();
+   await navigate(base+'/news?feed=garage');await page.getByText('Бортжурналы пока недоступны.',{exact:true}).waitFor();
    assert.equal(await page.locator('.garage-news-card').count(),0);
-   signedIn=true;wikiEnabled=true;await page.goto(base+'/wiki?view=write');await page.getByText('Личный черновик автора',{exact:true}).waitFor();
+   signedIn=true;wikiEnabled=true;await navigate(base+'/wiki?view=write');await page.getByText('Личный черновик автора',{exact:true}).waitFor();
    wikiEnabled=false;await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await page.getByText('Личный черновик автора',{exact:true}).waitFor();
    await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent?.trim()==='Новая статья'&&b.disabled));await page.getByText('Личный черновик автора',{exact:true}).waitFor();
    assert.equal(await page.locator('.usd-wiki-author').count(),1);
-   feedEnabled=true;wikiEnabled=true;await page.goto(base+'/news?feed=garage&view=following');
+   feedEnabled=true;wikiEnabled=true;await navigate(base+'/news?feed=garage&view=following');
    await page.locator('.garage-news-card').waitFor();await selected(filters,'Мои подписки');assert.equal(await signIn.count(),0);
    await page.getByRole('button',{name:'Машины в подписках'}).click();await page.getByText('Пока нет открытых машин в подписках.').waitFor();
    await page.locator('.garage-news-card h3 a').first().click();await page.getByRole('heading',{name:story.title,exact:true}).waitFor();
@@ -187,7 +189,7 @@ try{
    await page.waitForURL(base+'/news?feed=garage&view=following');
   }
   if(!baseline){for(const [route,title] of [['/privacy','Политика обработки персональных данных'],['/stages','Этапы чемпионата']]){
-   await page.goto(base+route);await page.getByRole('heading',{name:title,level:1,exact:true}).waitFor();assert.equal(await page.locator('.public-page-kicker').count(),0);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+   await navigate(base+route);await page.getByRole('heading',{name:title,level:1,exact:true}).waitFor();assert.equal(await page.locator('.public-page-kicker').count(),0);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
    if(out)await page.screenshot({path:resolve(out,engine+'-'+width+'-'+route.slice(1)+'.png')});
   }}
   assert.deepEqual(errors,[]);
