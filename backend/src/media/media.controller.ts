@@ -1,6 +1,6 @@
 import {isManagedEditorialPhoto} from '../site-settings/news-article';
 import {isMarketPhotoTarget} from '../market/market-photo-policy';
-import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Req, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Head, Headers, Param, Post, Put, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { MediaService } from './media.service';
 import { Public } from '../auth/public.decorator';
@@ -87,6 +87,28 @@ export class MediaController {
     response.send(media.body);
   }
 
+  // Register before GET: Express otherwise handles HEAD with the GET handler.
+  @Public()
+  @Head('public-file/:targetType/:targetId')
+  async publicHead(
+    @Param('targetType') targetType: MediaTargetType,
+    @Param('targetId') targetId: string,
+    @Headers() headers: Record<string,string|string[]|undefined>,
+    @Res() response: Response,
+  ) {
+    // Express's byte-derived ETag and conditional/range response semantics
+    // must continue to match GET. Normal availability probes avoid buffering.
+    // Restrict the optimized route to revocable passport photos: documents,
+    // Market and other public assets retain their original GET-backed HEAD.
+    if((targetType!==MediaTargetType.PARTICIPANT_PHOTO&&targetType!==MediaTargetType.CAR_PHOTO)||
+      ['if-match','if-none-match','if-modified-since','if-unmodified-since','if-range','range'].some(key=>headers[key]!==undefined))
+      return this.publicFile(targetType,targetId,response);
+    this.preventStalePublicResponse(targetType,targetId,response);
+    const media=await this.mediaService.getPublicMediaMetadata(targetType,targetId);
+    this.publicMediaHeaders(targetType,targetId,media.contentType,media.length,response);
+    response.end();
+  }
+
   @Public()
   @Get('public-file/:targetType/:targetId')
   async publicFile(
@@ -94,11 +116,20 @@ export class MediaController {
     @Param('targetId') targetId: string,
     @Res() response: Response,
   ) {
+    this.preventStalePublicResponse(targetType,targetId,response);
+    const media = await this.mediaService.getPublicMediaFile(targetType, targetId);
+    this.publicMediaHeaders(targetType,targetId,media.contentType,media.body.length,response);
+    response.send(media.body);
+  }
+
+  private preventStalePublicResponse(targetType:MediaTargetType,targetId:string,response:Response){
     // Do not cache a draft's 404 either: it may be published immediately after.
     if(targetType !== MediaTargetType.SITE_ASSET || targetId.startsWith('team-post-') || targetId.startsWith('garage-journal-') || isManagedEditorialPhoto(targetId) || isMarketPhotoTarget(targetId)) response.setHeader('Cache-Control','no-store');
-    const media = await this.mediaService.getPublicMediaFile(targetType, targetId);
-    response.setHeader('Content-Type', media.contentType);
-    if (media.contentType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+  }
+
+  private publicMediaHeaders(targetType:MediaTargetType,targetId:string,contentType:string,length:number,response:Response){
+    response.setHeader('Content-Type', contentType);
+    if (contentType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
       const safeName = targetId.startsWith('legal-document-privacyPolicy-') ? 'usd-privacy-policy.docx'
         : targetId.startsWith('legal-document-personalDataConsent-') ? 'usd-personal-data-consent.docx'
         : targetId.startsWith('legal-document-termsOfUse-') ? 'usd-terms-of-use.docx'
@@ -109,7 +140,7 @@ export class MediaController {
         : 'reglament-usd.docx';
       response.setHeader('Content-Disposition', 'attachment; filename="' + safeName + '"');
     }
-    response.setHeader('Content-Length', String(media.body.length));
+    response.setHeader('Content-Length', String(length));
     // Revoking a team publication must not leave an unapproved photo in
     // browser or intermediary caches for another five minutes.
     // Car and participant photos are replaceable at any time. Never serve a
@@ -117,7 +148,6 @@ export class MediaController {
     response.setHeader('Cache-Control', targetType !== MediaTargetType.SITE_ASSET || (targetId.startsWith('team-post-')||targetId.startsWith('garage-journal-')||targetId.startsWith('market-product-')||isManagedEditorialPhoto(targetId))
       ? 'no-store' : 'public, max-age=300, s-maxage=300');
     response.setHeader('X-Content-Type-Options', 'nosniff');
-    response.send(media.body);
   }
 
   @Roles('ADMIN')
