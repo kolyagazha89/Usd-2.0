@@ -3,6 +3,7 @@ import {createRequire} from 'node:module';
 import {resolve, extname, sep} from 'node:path';
 import {createServer} from 'node:http';
 import {mkdir,readFile} from 'node:fs/promises';
+import {verifyHomeLiveAuthority} from './home-live-authority-browser-qa.mjs';
 
 // Run against the built frontend. All intercepted responses are synthetic.
 const require = createRequire(resolve(process.env.USD_BROWSER_TOOLING ?? 'node_modules', 'package.json'));
@@ -1010,6 +1011,7 @@ try {
   await page.getByRole('heading',{name:'История конфигураций'}).scrollIntoViewIfNeeded();
   await page.screenshot({path:process.env.USD_HERO_QA_SCREENSHOTS+'/'+engine+'-garage-history.png'});
  }
+ if(server)await verifyHomeLiveAuthority(browser,base);
  assert.deepEqual(errors,[]);
  console.log(engine+': delayed settings, LIVE stale/retry/offline recovery, menu, stage ordering, document retry and keyboard scrolling, consent links, filters, pagination, Hall of Fame and Passport.');
 } finally { if(browser)await browser.close(); if(server)await new Promise(resolve=>server.close(resolve)); }

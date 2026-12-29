@@ -147,13 +147,13 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  const livePublished=Boolean(liveStage?.resultsPublishedAt)&&liveStage?.isDeleted!==true&&['PUBLISHED','COMPLETED'].includes(liveStage?.status);
  const liveWindow=useHomeLivePhase(liveStage,liveSettings,liveEnabled);
  useHomeLiveMetadataRefresh(page==='home',liveWindow,settingsRead,stagesRead);
- const liveActive=liveWindow&&!settingsRead.failed&&!stagesRead.failed;
+ const liveActive=liveWindow&&!settingsRead.authorityFailed&&!stagesRead.authorityFailed;
  const readLive=useCallback(async()=>{
   if(!livePublished)return EMPTY_ROWS;
   try { return listData<any>(await apiGet('/results/stage/'+encodeURIComponent(liveStageId))); }
   catch(cause){ if((cause as {status?:number})?.status===404)return EMPTY_ROWS; throw cause; }
  },[liveStageId,livePublished]);
- const live=usePublicLive<any[]>(liveEnabled&&liveStageId?liveStageId:'',liveActive&&livePublished?Math.min(60,Math.max(5,Number(liveSettings?.refreshSeconds)||5))*1000:0,readLive,!liveActive);
+ const live=usePublicLive<any[]>(liveEnabled&&livePublished&&liveStageId?liveStageId:'',liveActive&&livePublished?Math.min(60,Math.max(5,Number(liveSettings?.refreshSeconds)||5))*1000:0,readLive,!liveActive);
  const liveDetail=usePublicResource<any>(liveEnabled&&liveStageId?'/stages/public/'+encodeURIComponent(liveStageId):'');
  const liveStageClasses=(liveDetail.data?.data??liveDetail.data?.stage??liveDetail.data)?.stageClasses;
  const protocol=usePublicProtocol(path,stages,page==='results'&&!loading&&!stagesRead.failed,go);
