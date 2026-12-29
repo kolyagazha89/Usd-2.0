@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 import {getBrowserLaunchOptions} from './browser-qa-config.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const {chromium}=createRequire(path.join(process.env.USD_BROWSER_TOOLING,'package.json'))('playwright');
+const {chromium,webkit}=createRequire(path.join(process.env.USD_BROWSER_TOOLING,'package.json'))('playwright');
 const dist=path.join(root,'frontend/dist'),out=path.resolve(process.env.USD_NAV_QA_OUT??'admin-navigation-browser-qa');await mkdir(out,{recursive:true});
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.woff2':'font/woff2','.png':'image/png'};
 const server=createServer(async(req,res)=>{try{const file=path.resolve(dist,'.'+new URL(req.url,'http://localhost').pathname);if(!file.startsWith(dist+path.sep))return res.writeHead(403).end();let body,ext=path.extname(file);try{body=await readFile(file)}catch{body=await readFile(path.join(dist,'index.html'));ext='.html'}res.writeHead(200,{'Content-Type':mime[ext]??'application/octet-stream'}).end(body)}catch{res.writeHead(500).end()}});
@@ -23,8 +23,8 @@ try{
   const registration={id:'reg-1',participantId:participant.id,participant,carId:cars[50].id,car:cars[50],stageId:stage.id,stage,participantNumber:1,status:'ACTIVE',classes:[]};
   const catalogBrands=Array.from({length:70},(_,i)=>({id:'brand-'+i,category:'HEAD_UNIT',name:'Марка '+String(i).padStart(2,'0'),isActive:true}));
   const catalogModels=catalogBrands.flatMap(b=>Array.from({length:45},(_,i)=>({id:b.id+'-model-'+i,category:b.category,brand:b.name,model:'Модель '+i,isActive:true})));
-  let failCars=false,delay=0;
-  await context.route('**/*',async route=>{
+  let failCars=false,wrongStageDetail=false,delay=0;
+  const handleRoute=async route=>{
    const url=new URL(route.request().url());if(url.origin===base)return route.continue();
    if(delay)await new Promise(r=>setTimeout(r,delay));
    if(url.pathname.startsWith('/media/private-file/'))return route.fulfill({contentType:'image/png',body:await readFile(path.join(dist,'usd/pwa-192.png'))});
@@ -33,6 +33,9 @@ try{
    else if(url.pathname==='/admin/participants')data=Array.from({length:80},(_,i)=>({...participant,id:i===50?participant.id:'person-'+(i+10),lastName:'Тестовый '+String(i).padStart(2,'0')}));
    else if(url.pathname==='/cars'){if(failCars)return route.fulfill({status:503,json:{message:'Временная ошибка'}});data=cars;}
    else if(url.pathname==='/stages'||url.pathname==='/stages/public')data=[stage,otherStage];
+   // The real GET /stages/:id returns a stage object, not the list fallback.
+   else if(url.pathname==='/stages/stage-1')data=wrongStageDetail?otherStage:stage;
+   else if(url.pathname==='/stages/stage-2')data=otherStage;
    else if(url.pathname==='/statistics/stages/stage-1')data={stage,stats:{registrations:1,participants:1,cars:1,inspections:{},classResults:[]}};
    else if(url.pathname.includes('/participants/')&&url.pathname.endsWith('/cars'))data=[cars[50]];
    else if(url.pathname==='/history/participant/person-1')data={registrations:[registration]};
@@ -41,7 +44,45 @@ try{
    else if(url.pathname==='/seasons')data=[{id:'season',year:2026}];
    else if(url.pathname.startsWith('/site-settings'))data={settings:{catalogs:{componentBrands:catalogBrands,componentModels:catalogModels},branding:{},homepage:{blocks:[]},news,legal:{privacyText:Array.from({length:80},(_,i)=>'Раздел '+i+'\n'+('Текст политики обработки данных. '.repeat(20))).join('\n\n')}}};
    return route.fulfill({json:data});
-  });
+  };
+  await context.route('**/*',handleRoute);
+  // Current built application, isolated synthetic stage data: reject a mismatched
+  // detail response without exposing actions, then retry and show the right stage.
+  // Run once across the supported viewport/engine matrix; preserve the original
+  // connected-card and scroll tests below without relaxing their assertions.
+  if(width===390){
+   const stageReport=[];
+   const wk=await webkit.launch(getBrowserLaunchOptions());
+   try{
+    for(const [engine,b] of [['chromium',browser],['webkit',wk]]){
+     for(const w of [375,390,430,768,1024,1440,1920]){
+      const proof=await b.newContext({viewport:{width:w,height:900},reducedMotion:'reduce',...(engine==='chromium'&&w===390?{recordVideo:{dir:path.join(out,'stage-authority-video'),size:{width:390,height:900}}}:{})});
+      try{
+       await proof.route('**/*',handleRoute);
+       const p=await proof.newPage();
+       wrongStageDetail=true;
+       await p.goto(base+'/admin/stages/stage-1');
+       const alert=p.getByRole('alert').filter({hasText:'Получены данные другого этапа'});
+       await alert.waitFor();
+       assert.equal(await p.getByRole('button',{name:'Классы',exact:true}).count(),0);
+       assert.equal(await p.getByRole('heading',{name:'Этап №1 · Проверочный этап',exact:true}).count(),0);
+       const cookie=p.getByRole('button',{name:'Только необходимые',exact:true});
+       if(await cookie.isVisible())await cookie.click();
+       await p.screenshot({path:path.join(out,'stage-authority-error-'+engine+'-'+w+'.png'),fullPage:true});
+       wrongStageDetail=false;
+       await alert.getByRole('button',{name:'Повторить',exact:true}).click();
+       await p.getByRole('heading',{name:'Этап №1 · Проверочный этап',exact:true}).waitFor();
+       assert.ok(await p.getByRole('button',{name:'Классы',exact:true}).isVisible());
+       assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+       await p.screenshot({path:path.join(out,'stage-authority-recovered-'+engine+'-'+w+'.png'),fullPage:true});
+       if(engine==='chromium'&&w===390)await p.waitForTimeout(800);
+       stageReport.push({engine,width:w,wrongStageRejected:true,correctStageRecovered:true});
+      }finally{wrongStageDetail=false;await proof.close()}
+     }
+    }
+   }finally{await wk.close()}
+   await writeFile(path.join(out,'stage-authority-report.json'),JSON.stringify(stageReport,null,2));
+  }
   const page=await context.newPage(),errors=[];page.on('pageerror',error=>errors.push(error.message));
   const cookie=async()=>{const button=page.getByRole('button',{name:'Только необходимые',exact:true});if(await button.isVisible())await button.click()};
   const scroll=async top=>{await page.mouse.move(width/2,450);await page.mouse.wheel(0,top);await page.waitForTimeout(150)};
