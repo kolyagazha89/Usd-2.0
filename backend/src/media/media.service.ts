@@ -502,6 +502,35 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     throw new ServiceUnavailableException('Временная ошибка чтения медиафайла');
   }
 
+  /** A probe does not need to allocate an image. Only fall back to the existing
+   * bounded GET if the storage metadata cannot describe the decoded body. */
+  private async readStoredMediaLength(key:string):Promise<number> {
+    for(let attempt=1;attempt<=2;attempt++){
+      try{
+        const response=await fetch(this.presignedUrl('HEAD',key,null,60),{method:'HEAD',signal:AbortSignal.timeout(7000)});
+        await response.body?.cancel();
+        if(!response.ok){
+          if(response.status===404)throw new NotFoundException('Медиафайл не найден в хранилище');
+          if(![429,500,502,503,504].includes(response.status))throw new ServiceUnavailableException('Хранилище вернуло ошибку чтения');
+          throw new Error('Transient storage HEAD failure');
+        }
+        const header=response.headers.get('content-length'),encoding=response.headers.get('content-encoding');
+        if(header===null || encoding && encoding.toLowerCase()!=='identity')return (await this.readStoredMedia(key)).length;
+        const length=Number(header);
+        if(!/^\d+$/.test(header)||!Number.isSafeInteger(length)||length<=0||length>MAX_IMAGE_BYTES)throw new BadRequestException('Некорректный размер медиафайла');
+        return length;
+      }catch(error){
+        if(error instanceof BadRequestException||error instanceof NotFoundException||error instanceof ServiceUnavailableException)throw error;
+        if(attempt===2){
+          this.logger.error('RustFS media HEAD failed after two bounded reads');
+          throw new ServiceUnavailableException('Временная ошибка чтения медиафайла');
+        }
+        this.logger.warn('Transient RustFS media HEAD failure; retrying once');
+      }
+    }
+    throw new ServiceUnavailableException('Временная ошибка чтения медиафайла');
+  }
+
   async getPrivateMediaFile(userId: string, role: string, targetType: MediaTargetType, targetId: string, canManageSiteAssets = false) {
     if (!Object.values(MediaTargetType).includes(targetType)) throw new BadRequestException('Неизвестный тип медиа');
     if (targetType === PROOF_TYPE) {
@@ -535,6 +564,18 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getPublicMediaFile(targetType: MediaTargetType, targetId: string) {
+    return this.readAuthorizedPublicMedia(targetType,targetId,key=>this.readStoredMedia(key));
+  }
+
+  async getPublicMediaMetadata(targetType: MediaTargetType,targetId: string) {
+    if(targetType!==MediaTargetType.PARTICIPANT_PHOTO&&targetType!==MediaTargetType.CAR_PHOTO)throw new ForbiddenException('Публичная проверка этого типа файлов запрещена');
+    const {body:length,contentType}=await this.readAuthorizedPublicMedia(targetType,targetId,key=>this.readStoredMediaLength(key));
+    return {length,contentType};
+  }
+
+  // GET and HEAD use the exact same visibility, selection and fresh authority
+  // check. No transaction is held across either kind of storage request.
+  private async readAuthorizedPublicMedia<T>(targetType: MediaTargetType,targetId:string,read:(key:string)=>Promise<T>) {
     if(targetType===MediaTargetType.SITE_ASSET&&isMarketPhotoTarget(targetId)){
       const id=marketPhotoProduct(targetId);
       if(!id)throw new NotFoundException('Фотография товара недоступна');
@@ -543,7 +584,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
       if(realStockEnabled()){
         const upload=await readCommercialPublicMarketPhoto(this.prisma,targetId);
         if(!upload)throw new NotFoundException('Фотография товара недоступна');
-        return {body:await this.readStoredMedia(upload.objectKey),contentType:upload.contentType};
+        return {body:await read(upload.objectKey),contentType:upload.contentType};
       }
       if(!await marketPilotEnabled(this.prisma)||(await getMarketStorefront(this.prisma)).storefrontPaused)throw new NotFoundException('Фотография товара недоступна');
       const activeSku={isActive:true,currency:'RUB'} as const;
@@ -558,7 +599,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
       const usable=(upload:NonNullable<typeof product>['coverUpload'])=>upload?.targetId===targetId&&upload.targetType===targetType&&upload.completedAt&&marketPhotoContentTypes.includes(upload.contentType);
       const upload=usable(product?.coverUpload??null)?product!.coverUpload:product?.colorMedia?.find(row=>colors.has(row.colorKey)&&usable(row.photoUpload))?.photoUpload;
       if(!upload)throw new NotFoundException('Фотография товара недоступна');
-      return {body:await this.readStoredMedia(upload.objectKey),contentType:upload.contentType};
+      return {body:await read(upload.objectKey),contentType:upload.contentType};
     }
     if (targetType !== MediaTargetType.SITE_ASSET && targetType !== MediaTargetType.PARTICIPANT_PHOTO && targetType !== MediaTargetType.CAR_PHOTO)
       throw new ForbiddenException('Публичная выдача этого типа файлов запрещена');
@@ -576,7 +617,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
         select: { objectKey: true, contentType: true },
       });
       if (!upload) throw new BadRequestException('Файл не найден');
-      const body = await this.readStoredMedia(upload.objectKey);
+      const body = await read(upload.objectKey);
       return { body, contentType: upload.contentType };
   
     }
@@ -585,7 +626,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
       return this.selectRevocablePublicUpload(db,targetType,targetId);
     }, {isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
     if (!selected) throw new BadRequestException('Файл не найден');
-    const body = await this.readStoredMedia(selected.objectKey);
+    const body = await read(selected.objectKey);
     // Retrieval can outlive a publication or change of the selected upload. Recheck
     // both in one fresh snapshot; never hold a transaction across object storage I/O.
     await this.prisma.$transaction(async db => {
