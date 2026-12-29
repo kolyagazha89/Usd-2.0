@@ -4,6 +4,8 @@
 
 Read **[docs/USD_MASTER_PLAN.md](docs/USD_MASTER_PLAN.md)** before making product, design, deployment, or security changes. This is the owner's **full source-of-truth acceptance scope** (2026-10-29); do not silently reduce it to the existing MVP or treat a passing CI build as completion. Use existing [issue #114](https://github.com/kolyagazha89/Usd-2.0/issues/114) as the living release tracker. Link new PRs and concrete tests to checklist entries. Update checked items only with live proof (date, environment, SHA, reproducible evidence). Partial completion is not completion.
 
+For every substantive change, independent review, integration or full-platform audit, read and apply **[the USD audit playbook](docs/qa/USD_AUDIT_PLAYBOOK.md)**. Before claiming readiness, record scope and applicable role/flag/legacy/CMS routes; prove positive, direct API authorization, failure/retry/revocation/concurrency and affected UI states on the exact candidate. Inspect related screens and actual Chromium/WebKit viewport evidence, and save reproducible RED/GREEN plus uncovered gaps. Independent review challenges the whole diff; unverified cases stay NOT RUN/BLOCKED. No gate or owner approval is replaced by this playbook.
+
 ## Critical invariants
 
 - **Public brand USD**, not the internal name 'USD 2.0'. Single organization; do not introduce multitenancy.
