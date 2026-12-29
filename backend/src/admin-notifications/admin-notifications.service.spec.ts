@@ -80,7 +80,10 @@ describe('administrative inbox',()=>{
   const items=(await service.list('admin-one')).items;
   expect(items[0]).toMatchObject({path:'/admin/partners?section=usd-pro',section:'/admin/partners?section=usd-pro'});
   expect(items[1]).toMatchObject({path:null,section:null});
-  expect(items[2]).toMatchObject({path:'/admin/wiki?tab=moderation',section:'/admin/wiki?tab=moderation'});
+  expect(items[2]).toMatchObject({path:'/admin/news?section=wiki',section:'/admin/wiki?tab=moderation'});
+  // Even the new persisted canonical URL keeps the compatibility alias on the old wire contract.
+  db.adminNotification.findMany.mockResolvedValueOnce([{id:'five',kind:'WIKI_REVIEW',path:'/admin/wiki?tab=moderation',reads:[],completedAt:null}]);
+  expect((await service.list('admin-one')).items[0]).toMatchObject({path:'/admin/news?section=wiki',section:'/admin/wiki?tab=moderation'});
   expect(items[3]).toMatchObject({path:'/admin/wiki?tab=forum',section:'/admin/wiki?tab=forum'});
  });
  it('marks only explicit, existing ids per admin, with no shared completion write',async()=>{

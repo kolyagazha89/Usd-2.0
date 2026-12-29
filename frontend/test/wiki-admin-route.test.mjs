@@ -17,6 +17,9 @@ test('administrative Wiki has only explicit local canonical tabs and backward-co
  assert.equal(wikiAdminTab('/admin/wiki?tab=moderation&tab=forum'),'articles');
  assert.equal(legacyWikiNotificationPath('WIKI_REVIEW','/admin/news?section=wiki'),'/admin/wiki?tab=moderation');
  assert.equal(legacyWikiNotificationPath('WIKI_FORUM_REPORT','/admin/wiki-forum'),'/admin/wiki?tab=forum');
+ assert.equal(legacyWikiNotificationPath('WIKI_REVIEW','/admin/wiki?tab=moderation'),'/admin/wiki?tab=moderation');
+ assert.equal(legacyWikiNotificationPath('WIKI_FORUM_REPORT','/admin/wiki?tab=forum'),'/admin/wiki?tab=forum');
+ assert.equal(legacyWikiNotificationPath('WIKI_REVIEW','/admin/wiki?tab=forum'),null);
  assert.equal(legacyWikiNotificationPath('WIKI_REVIEW','https://evil.invalid'),null);
  assert.equal(legacyWikiNotificationPath('UNKNOWN','/admin/news?section=wiki'),null);
 });

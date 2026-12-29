@@ -117,7 +117,10 @@ export class AdminNotificationsService implements OnModuleInit,OnModuleDestroy {
     tx.adminNotification.count({where:this.filter(userId,'done')}),
    ]);
    const items=rows.slice(0,30).map(({reads,completedByUserId:_completedBy,...row})=>({...row,
-    path:adminNotificationDestination(row.kind)?.path??null,section:adminNotificationDestination(row.kind)?.section??null,
+    // Existing pre-workspace clients only admit the historical Wiki review
+    // link. Keep this one wire alias; current clients map by exact kind to
+    // the canonical moderation tab. All grouping keys and new events stay canonical.
+    path:row.kind==='WIKI_REVIEW'?'/admin/news?section=wiki':adminNotificationDestination(row.kind)?.path??null,section:adminNotificationDestination(row.kind)?.section??null,
     status:row.completedAt?'DONE':reads.length?'READ':'UNREAD',readAt:reads[0]?.readAt??null}));
    return {items,counts:{unread,read,done,total:unread+read+done},nextCursor:rows.length>30?items.at(-1)?.id??null:null};
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});

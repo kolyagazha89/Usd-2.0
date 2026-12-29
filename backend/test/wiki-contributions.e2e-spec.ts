@@ -150,7 +150,7 @@ suite('Wiki contribution moderation with PostgreSQL 18',()=>{
   const submitted=(await submit(saved.revision).expect(201)).body;
   await submit(saved.revision).expect(409);
   const noticeKey=`wiki-review:${id}:${submitted.revision}`;
-  expect(await pg.adminNotification.findUnique({where:{eventKey:noticeKey}})).toMatchObject({kind:'WIKI_REVIEW',sourceId:id,path:'/admin/news?section=wiki',completedAt:null});
+  expect(await pg.adminNotification.findUnique({where:{eventKey:noticeKey}})).toMatchObject({kind:'WIKI_REVIEW',sourceId:id,path:'/admin/wiki?tab=moderation',completedAt:null});
   await save(submitted.revision,draft('Подмена проверки')).expect(409);
   await auth(http.get('/wiki/admin'),other).expect(403);
   const queue=(await auth(http.get('/wiki/admin'),admin).expect(200)).body;

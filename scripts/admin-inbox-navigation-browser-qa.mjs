@@ -36,7 +36,7 @@ const rows=[
  make(1,'CATALOG_REQUEST','/admin/components','/admin/components?tab=requests','Запрос оборудования'),
  make(2,'STUDIO_APPLICATION','/admin/partners?section=usd-pro','/admin/partners?section=usd-pro','Новая заявка студии'),
  make(3,'PROFILE_LINK_REQUEST','/admin/profile-links','/admin/profile-links','Привязка профиля'),
- make(4,'WIKI_REVIEW','/admin/wiki?tab=moderation','/admin/wiki?tab=moderation','Статья на проверке'),
+ make(4,'WIKI_REVIEW','/admin/wiki?tab=moderation','/admin/news?section=wiki','Статья на проверке'),
  make(5,'WIKI_FORUM_REPORT','/admin/wiki?tab=forum','/admin/wiki?tab=forum','Жалоба на форуме'),
  make(6,'CATALOG_REQUEST','/admin/components','/admin/components?tab=requests','Запрос нового усилителя'),
  make(7,'STUDIO_APPLICATION','/admin/partners?section=usd-pro','/admin/partners?section=usd-pro','Вторая студия'),
