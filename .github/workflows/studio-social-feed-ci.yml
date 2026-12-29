@@ -20,6 +20,7 @@ on:
       - 'frontend/package*.json'
       - 'scripts/studio-social-browser-qa.mjs'
       - 'scripts/studio-registry-admin-browser-qa.mjs'
+      - 'scripts/studio-admin-owner-browser-qa.mjs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -96,6 +97,10 @@ jobs:
         env:
           USD_CANDIDATE_QA_WIDTHS: "390,1440"
         run: node scripts/studio-registry-admin-browser-qa.mjs
+      - name: Studio administrative owner identity at seven widths
+        env:
+          USD_CANDIDATE_QA_WIDTHS: "375,390,430,768,1024,1440,1920"
+        run: node scripts/studio-admin-owner-browser-qa.mjs
       - name: Preserve synthetic browser evidence
         if: always()
         uses: actions/upload-artifact@v4

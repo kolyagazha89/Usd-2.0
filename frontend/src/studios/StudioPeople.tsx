@@ -33,6 +33,44 @@ export function StudioApplicationSender({submitter}:{submitter?:StudioSubmitter|
  </div>;
 }
 
+type AdminOwner={participantId:string|null;name:string|null;hasPhoto:boolean;accountActive:boolean;publicProfile:boolean};
+function decodeAdminOwner(data:unknown,studioId:string):{owner:AdminOwner|null}|null{
+ if(!data||typeof data!=='object'||(data as {studioId?:unknown}).studioId!==studioId)return null;
+ const owner=(data as {owner?:unknown}).owner;
+ if(owner===null)return {owner:null};
+ if(!owner||typeof owner!=='object')return null;
+ const {participantId,name,hasPhoto,accountActive,publicProfile}=owner as Partial<AdminOwner>;
+ if(!(participantId===null||typeof participantId==='string'&&participantId.trim()&&participantId.length<=200&&!/[\x00-\x1f\x7f]/.test(participantId))||
+    !(name===null||typeof name==='string'&&name.trim())||typeof hasPhoto!=='boolean'||typeof accountActive!=='boolean'||typeof publicProfile!=='boolean'||
+    participantId===null&&(hasPhoto||publicProfile)||publicProfile&&!accountActive)return null;
+ return {owner:{participantId,name,hasPhoto,accountActive,publicProfile}};
+}
+/** Admin-only separate read; identity is never part of editable studio fields. */
+export function StudioAdminOwner({studioId}:{studioId:string}){
+ const [revision,retry]=useState(0);
+ const [snapshot,setSnapshot]=useState<{id:string;revision:number;result:{owner:AdminOwner|null}|null}>();
+ useEffect(()=>{
+  let active=true;
+  void apiReadStudioCatalog<unknown>('/studio-applications/admin/owner/'+encodeURIComponent(studioId)).then(raw=>{
+   if(active)setSnapshot({id:studioId,revision,result:decodeAdminOwner(raw,studioId)});
+  },()=>{if(active)setSnapshot({id:studioId,revision,result:null})});
+  return ()=>{active=false};
+ },[studioId,revision]);
+ const current=snapshot?.id===studioId&&snapshot.revision===revision?snapshot:undefined;
+ const owner=current?.result?.owner;
+ const name=owner?.name||'Аккаунт USD без имени';
+ return <section className="studio-person-row studio-person-admin studio-admin-owner" aria-label="Владелец студии">
+  {!current?<div className="studio-person-copy"><small>Владелец студии</small><span role="status">Загружаем данные…</span></div>:
+   !current.result?<div className="studio-person-copy"><small>Владелец студии</small><span role="alert">Не удалось загрузить владельца.</span><button type="button" className="secondary-button compact" onClick={()=>retry(value=>value+1)}>Повторить</button></div>:
+   !owner?<div className="studio-person-copy"><small>Владелец студии</small><strong>Владелец не привязан</strong><span className="studio-person-note">Нет подтверждённой заявки с привязкой к этой студии.</span></div>:
+   <><SubmitterPhoto key={owner.participantId??'unlinked'} id={owner.participantId} hasPhoto={owner.hasPhoto} name={name}/><div className="studio-person-copy"><small>Владелец студии</small>
+    <strong>{owner.participantId?<AdminEntityLink kind="participant" id={owner.participantId}>{name}</AdminEntityLink>:name}</strong>
+    <span className="studio-person-note">{!owner.accountActive?'Аккаунт отключён':!owner.participantId?'Профиль участника не привязан':owner.publicProfile?'Публичный профиль открыт':'Публичный профиль закрыт'}</span>
+    {!owner.accountActive&&owner.participantId&&<span className="studio-person-note">Профиль не доступен для публичной публикации.</span>}
+   </div></>}
+ </section>;
+}
+
 function decodeOwner(value:unknown):PublicOwner|null{
  if(!value||typeof value!=='object')return null;
  const owner=(value as {owner?:unknown}).owner;

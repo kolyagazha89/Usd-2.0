@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
-import {studioApplicationSubmitter,studioSubmitterSelect} from './studio-identities';
-import {requireStudioPublicProfile,studioActorPublicProfile,studioHasPublicOwner} from './studio-public-owner';
+import {studioApplicationSubmitter,studioSubmitterSelect,studioAdminOwner,studioAdminOwnerSelect} from './studio-identities';
+import {requireStudioPublicProfile,studioActorPublicProfile,studioHasPublicOwner,studioOwnerConsentVersion} from './studio-public-owner';
 import {fromStudioApplication,studioOwnerVisibilityVersion} from './studio-placement';
 import {reorderStudioWorks} from './studio-work-order';
 import {archivedStudioWorkId,writeStudioDocument,moveStudioDocument} from './studio-work-document';
@@ -410,6 +410,19 @@ export class StudioApplicationsService{
   const rows=await this.db.studioApplication.findMany({where:{state:'PENDING'},select:{...select,user:{select:studioSubmitterSelect}},
    orderBy:[{createdAt:'asc'},{id:'asc'}],skip:position*limit,take:limit+1});
   return {items:rows.slice(0,limit).map(({user,...app})=>({...stripPrivateUploads(app),submitter:studioApplicationSubmitter(user)})),hasMore:rows.length>limit};
+ }
+ /** A separate private read works for both legacy and canonical editors. The
+  * current authoritative studio and exact accepted application must agree. */
+ async adminOwner(actor:Actor,id:string){
+  admin(actor);
+  if(!id||id.length>160||/[\x00-\x1f\x7f]/.test(id))throw new NotFoundException('Студия не найдена.');
+  return this.db.$transaction(async tx=>{
+   const rows=await sourceStudioRows(tx,id),row=asStudioObject(rows[0]);
+   if(rows.length!==1||row.id!==id||row.tier!=='STUDIO')throw new NotFoundException('Студия не найдена.');
+   if(!fromStudioApplication(id)||id!==id.toLowerCase())return {studioId:id,owner:null};
+   const application=await tx.studioApplication.findFirst({where:{id:id.slice(7),partnerId:id,state:'ACCEPTED'},select:{user:{select:studioAdminOwnerSelect}}});
+   return {studioId:id,owner:application?studioAdminOwner(application.user,await studioOwnerConsentVersion(tx)):null};
+  },{isolationLevel:'RepeatableRead'});
  }
  /** The independent catalogue never joins the unbounded registry into the
   * old CMS partners screen. Review the compact rows on their own route. */

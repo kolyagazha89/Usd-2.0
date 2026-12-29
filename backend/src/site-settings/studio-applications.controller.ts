@@ -88,6 +88,8 @@ export class StudioApplicationsController{
  }
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin')
  queue(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.service.queue(req.user,page);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/owner/:id')
+ adminOwner(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.service.adminOwner(req.user,id);}
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/registry')
  registry(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.service.registry(req.user,page);}
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/registry/:id')

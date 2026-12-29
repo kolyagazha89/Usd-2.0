@@ -4,6 +4,8 @@ import {mayPublish} from '../participants/publication-consent';
 const profileIdentity={id:true,firstName:true,lastName:true,middleName:true,photoUrl:true,mergeAsSource:{select:{targetId:true}}} satisfies Prisma.ParticipantSelect;
 export const studioSubmitterSelect={name:true,email:true,emailVerifiedAt:true,isActive:true,participant:{select:profileIdentity}} satisfies Prisma.UserSelect;
 export const studioOwnerSelect={isActive:true,participant:{select:{...profileIdentity,isPublic:true,publicationConsent:true,publicationConsentAt:true,publicationConsentVersion:true,publicationRestrictions:true}}} satisfies Prisma.UserSelect;
+export const studioAdminOwnerSelect={...studioOwnerSelect,name:true} satisfies Prisma.UserSelect;
+type AdminOwner=Prisma.UserGetPayload<{select:typeof studioAdminOwnerSelect}>;
 type Submitter=Prisma.UserGetPayload<{select:typeof studioSubmitterSelect}>;
 type Owner=Prisma.UserGetPayload<{select:typeof studioOwnerSelect}>;
 const fullName=(person:{lastName:string;firstName:string;middleName:string|null})=>[person.lastName,person.firstName,person.middleName].map(value=>value?.trim()).filter(Boolean).join(' ');
@@ -28,4 +30,14 @@ export function publicStudioOwner(user:Owner|null|undefined,version:string|null)
  const name=fullName(person);
  if(!name)return null;
  return {participantId:person.id,name,hasPhoto:mayPublish(person,'profilePhoto',version)&&!!person.photoUrl?.trim()};
+}
+
+/** Administrator-only, current accepted owner's identity. Never include contact
+ * details, raw media references or consent contents. A merged source is not
+ * a current profile; no speculative redirect to another participant. */
+export function studioAdminOwner(user:AdminOwner|null|undefined,version:string|null){
+ if(!user)return null;
+ const person=user.participant?.mergeAsSource?null:user.participant;
+ return {participantId:person?.id??null,name:(person&&fullName(person))||user.name?.trim()||null,
+  hasPhoto:!!person?.photoUrl?.trim(),accountActive:user.isActive,publicProfile:!!publicStudioOwner(user,version)};
 }
