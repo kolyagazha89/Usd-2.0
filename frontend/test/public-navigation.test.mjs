@@ -26,6 +26,7 @@ test('public stage links, selector URLs and browser history show the requested r
     const implementations={
       refresh:'async()=>globalThis.__publicRefresh?globalThis.__publicRefresh():({user:globalThis.__accountUser})',
       apiGet:'async path=>globalThis.__getPublic(path)',
+      apiReadPublicIdentity:'async path=>globalThis.__getPublic(path)',
       getPublicSiteAsset:'async()=>({})',
       apiPost:'async(path,body)=>globalThis.__postAction(path,body)',
       clearAuthSession:'()=>{globalThis.__clearedSessions++;globalThis.__accountUser=null}',
