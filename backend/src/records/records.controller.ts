@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Query, Req } from '@nestjs/common';
+import { Body, Controller, Header, Get, Param, Patch, Query, Req } from '@nestjs/common';
 import { RecordsService } from './records.service';
 import { Public } from '../auth/public.decorator';
 import { Roles } from '../auth/roles.decorator';
@@ -9,24 +9,28 @@ export class RecordsController {
   constructor(private readonly recordsService: RecordsService) {}
 
   @Public()
+  @Header('Cache-Control', 'no-store')
   @Get()
   findAll() {
     return this.recordsService.findAll();
   }
 
   @Public()
+  @Header('Cache-Control', 'no-store')
   @Get('current')
   findCurrent(@Query('classId') classId?: string) {
     return this.recordsService.findCurrent(typeof classId === 'string' ? classId : undefined);
   }
 
   @Public()
+  @Header('Cache-Control', 'no-store')
   @Get('class/:classId')
   findByClass(@Param('classId') classId: string) {
     return this.recordsService.findByClass(classId);
   }
 
   @Public()
+  @Header('Cache-Control', 'no-store')
   @Get('season/:seasonId')
   findBySeason(@Param('seasonId') seasonId: string) {
     return this.recordsService.findBySeason(seasonId);
@@ -61,6 +65,7 @@ export class RecordsController {
   }
 
   @Public()
+  @Header('Cache-Control', 'no-store')
   @Get(':id')
   findOne(@Param('id') id: string) {
     return this.recordsService.findOne(id);
