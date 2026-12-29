@@ -61,7 +61,7 @@ function PublicCarPassport({car,accountId,showEquipment,journalFirst}:{car:any;a
  </>;
 }
 
-export default function PublicCommunity({path,go,settings,accountId,loadingSettings=false,settingsFailed=false,studioReaderPending=false,studioCompact=false,studioCatalogue,studioPortfolio,retryStudioCatalogue}:{path:string;go:(path:string)=>void;settings:any;accountId?:string;loadingSettings?:boolean;settingsFailed?:boolean;studioReaderPending?:boolean;studioCompact?:boolean;studioCatalogue?:StudioCatalogPage;studioPortfolio?:{protocol:1;pageSize:24};retryStudioCatalogue?:()=>void}){
+export default function PublicCommunity({path,go,settings,accountId,loadingSettings=false,settingsFailed=false,wikiStatus='idle',wikiRetry,legacyWikiCandidate=false,studioReaderPending=false,studioCompact=false,studioCatalogue,studioPortfolio,retryStudioCatalogue}:{path:string;go:(path:string)=>void;settings:any;accountId?:string;loadingSettings?:boolean;settingsFailed?:boolean;wikiStatus?:'idle'|'pending'|'ready'|'off'|'failed';wikiRetry?:()=>void;legacyWikiCandidate?:boolean;studioReaderPending?:boolean;studioCompact?:boolean;studioCatalogue?:StudioCatalogPage;studioPortfolio?:{protocol:1;pageSize:24};retryStudioCatalogue?:()=>void}){
  const segments=path.split('?')[0].split('/').filter(Boolean),kind=segments[0];let id='';try{id=decodeURIComponent(segments[1]??'')}catch{/* invalid share link */}
  const [entity,E]=useState<any>(null),[loading,L]=useState(()=>['participants','cars'].includes(kind)&&Boolean(id)),[error,F]=useState(''),[retry,R]=useState(0);
  useEffect(()=>{E(null);F('');if(!['participants','cars'].includes(kind)||!id){L(false);return;}let active=true;L(true);const url=kind==='cars'&&id?'/cars/'+encodeURIComponent(id):kind==='participants'&&id?'/participants/'+encodeURIComponent(id):'/participants';apiGet<any>(url).then(r=>{if(!active)return;E(r?.data??r)}).catch(e=>{if(active&&!(id&&['participants','cars'].includes(kind)&&(e as {status?:number})?.status===404))F((kind==='participants'?'Не удалось загрузить профиль.':'Не удалось загрузить автомобиль.')+' Проверьте соединение и попробуйте ещё раз.')}).finally(()=>{if(active)L(false)});return()=>{active=false}},[kind,id,retry]);
@@ -78,7 +78,7 @@ export default function PublicCommunity({path,go,settings,accountId,loadingSetti
   heading?.focus({preventScroll:true});
  },[kind,loadingSettings,settingsFailed,studioScreen]);
  const wikiEnabled=settings?.features?.wiki===true;
- const news=publishedNews(settings.news),showWiki=kind==='wiki'||kind==='news'&&params.get('feed')==='wiki',post=id?news.find(n=>String(n.id)===id&&(showWiki?!!n.wiki&&wikiEnabled:!n.wiki||wikiEnabled)):null;
+ const news=publishedNews(settings.news),showWiki=kind==='wiki'||kind==='news'&&!id&&params.get('feed')==='wiki',post=id?news.find(n=>String(n.id)===id&&(showWiki?!!n.wiki&&wikiEnabled:!n.wiki||wikiEnabled)):null;
  const topic=params.get('topic')??'';
  const wiki=news.filter(row=>row.wiki) as WikiArticle[],official=news.filter(row=>!row.wiki);
  if(settingsFailed&&['news','wiki','partners','usd-pro','contacts','documents'].includes(kind)&&!(kind==='documents'&&id))return null;
@@ -104,8 +104,12 @@ export default function PublicCommunity({path,go,settings,accountId,loadingSetti
   }
   return <PublicCarPassport key={entity.id} showEquipment={settings?.features?.publicEquipment===true} accountId={accountId} car={entity} journalFirst={params.get('view')==='journal'}/>;
  }
+ const writing=showWiki&&!id&&accountId&&params.get('view')==='write';
+ if((showWiki||legacyWikiCandidate)&&!writing){
+  if(wikiStatus==='pending')return <PageSkeleton layout={id?'news-detail':'cards'} label="Проверяем доступность базы знаний"/>;
+  if(wikiStatus==='failed')return <PublicReadError retry={wikiRetry??(()=>{})}>Не удалось проверить доступность базы знаний.</PublicReadError>;
+ }
  if(showWiki){
-  const writing=!id&&accountId&&params.get('view')==='write';
   if(!wikiEnabled&&!writing)return <>{id&&<h1>Материал недоступен</h1>}<EmptyState title="База знаний пока недоступна" action={<Button to="/news" quiet>Новости USD</Button>}/></>;
   if(id&&!post&&contributionRoute(id)&&wikiEnabled)return <WikiContributionReader key={id} id={contributionRoute(id)!} legacyArticles={wiki} path={path}/>;
   if(!id)return <WikiHub articles={wikiEnabled?wiki:[]} topic={Object.hasOwn(wikiTopics,topic)?topic:''} path={path} accountId={accountId} go={go} forum={wikiEnabled?<WikiForum path={path} accountId={accountId} go={go}/>:undefined}/>;

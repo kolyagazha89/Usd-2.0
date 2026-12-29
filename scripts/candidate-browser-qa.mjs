@@ -88,6 +88,7 @@ function dataFor(url,role){
  if(p==='/cars/car1/configurations')return [configuration];
  if(p==='/configurations/config1')return configuration;
  if(p==='/site-settings'||p==='/site-settings/public')return {settings};
+ if(p==='/wiki/public')return {enabled:true,items:[],hasMore:false};
  if(p.startsWith('/media/'))return {url:''};
  if(p==='/records/current')return Array.from({length:7},(_,index)=>({
   id:'record'+(index+1),value:190-index*3.25,unit:'DB',

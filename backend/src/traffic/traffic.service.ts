@@ -7,7 +7,7 @@ import {withApprovedUsdApexOrigin} from '../common/security/public-origin-policy
  */
 export const TRAFFIC_ROUTES=new Set([
  '/', '/stages', '/results', '/records', '/rules', '/participants', '/cars',
- '/news', '/teams', '/partners', '/documents', '/about', '/contacts', '/privacy',
+ '/news','/wiki', '/teams', '/partners', '/documents', '/about', '/contacts', '/privacy',
  '/terms', '/consent',
 ]);
 export type TrafficDevice='mobile'|'tablet'|'desktop';

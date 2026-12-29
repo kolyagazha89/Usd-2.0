@@ -38,6 +38,7 @@ try{
     const user={role:'ADMIN',id:'editor',email:'qa@example.test',participantId:null};
     if(p==='/auth/refresh')return admin?r.fulfill({json:{accessToken:'qa-token',user}}):r.fulfill({status:401,json:{}});
     if(p==='/auth/me')return admin?r.fulfill({json:user}):r.fulfill({status:401,json:{}});
+    if(p==='/wiki/public')return r.fulfill({json:{enabled:wikiEnabled,items:[],hasMore:false}});
     if(p==='/site-settings/public')return r.fulfill({json:{settings:{...settings,features:{wiki:wikiEnabled},news:settings.news.filter(n=>n.isPublished&&(wikiEnabled||!n.wiki))}}});
     if(admin&&p==='/site-settings'){
      if(m==='PATCH'){

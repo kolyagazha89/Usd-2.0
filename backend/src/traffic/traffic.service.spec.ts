@@ -10,8 +10,8 @@ describe('privacy-first USD traffic analytics',()=>{
   if(previousNodeEnv===undefined)delete process.env.NODE_ENV;else process.env.NODE_ENV=previousNodeEnv;
  });
  it('never persists per-person names, numbers, profile paths or querystrings',()=>{
-  for(const value of ['/','/stages/a-b-c?token=123','/participants/secret-profile','/results?stageId=x','/privacy#heading'])
-   expect(normalizeTrafficPath(value)).toBe(value==='/'?'/':value.startsWith('/stages')?'/stages':value.startsWith('/participants')?'/participants':value.startsWith('/results')?'/results':'/privacy');
+  for(const value of ['/','/stages/a-b-c?token=123','/participants/secret-profile','/results?stageId=x','/privacy#heading','/wiki/private-key?topic=secret'])
+   expect(normalizeTrafficPath(value)).toBe(value==='/'?'/':value.startsWith('/stages')?'/stages':value.startsWith('/participants')?'/participants':value.startsWith('/results')?'/results':value.startsWith('/wiki')?'/wiki':'/privacy');
   for(const invalid of ['https://malware.example','/admin','/participant','/usd-id/secret','/auth/login',null,'/stages%2Fadmin'])
    expect(normalizeTrafficPath(invalid)).toBeNull();
  });

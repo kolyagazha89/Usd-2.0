@@ -61,7 +61,7 @@ export function isIndexablePublicRoute(path:string):boolean{
   return value.length>0&&value.length<=150&&!value.includes('/')&&!value.includes('\\')&&!/[?#]/.test(value);
  }catch{return false}
 }
-type SeoStudioSettings={partners?:unknown;features?:{usdPro?:boolean;wiki?:boolean}};
+type SeoStudioSettings={partners?:unknown;news?:unknown;features?:{usdPro?:boolean;wiki?:boolean}};
 export function publicSeoMetadata(path:string,stage?:SeoStage|null,settings?:SeoStudioSettings):SeoMetadata{
  const canonical=canonicalWikiPath(path),route=canonical.split(/[?#]/,1)[0]||'/';
  const query=new URLSearchParams(canonical.split('?')[1]?.split('#')[0]??'');
@@ -69,7 +69,7 @@ export function publicSeoMetadata(path:string,stage?:SeoStage|null,settings?:Seo
  if(route==='/wiki')return query.get('view')==='forum'
   ?{title:'Форум автозвука — База знаний USD',description:'Вопросы, обсуждения и проверенные решения участников сообщества USD.',indexable:wikiIndex}
   :{title:'База знаний USD — статьи и инструкции по автозвуку',description:'Статьи, практические инструкции и опыт участников с проверяемыми источниками.',indexable:wikiIndex};
- if(route.startsWith('/wiki/'))return {title:'Статья — База знаний USD',description:'Материалы базы знаний по автозвуку: авторы, источники и редакционная проверка.',indexable:wikiIndex};
+ if(route.startsWith('/wiki/')){const publishedEditorial=Array.isArray(settings?.news)&&settings.news.some(row=>row?.wiki&&row.isPublished===true&&'/wiki/'+encodeURIComponent(String(row.id))===route);return {title:'Статья — База знаний USD',description:'Материалы базы знаний по автозвуку: авторы, источники и редакционная проверка.',indexable:wikiIndex&&publishedEditorial};}
  const project=studioWorkRoute(path);
  if(route==='/usd-pro'||project){
   const fallback={title:'Студии автозвука',description:'Каталог студий автозвука: услуги, контакты и примеры работ.',indexable:false};

@@ -33,6 +33,12 @@ url="http://$(docker port "$fixture-web" 80/tcp)"
 request() { local route=$1 host=${2:-usd-russia.ru}; curl -sS -m 8 -H "Host: $host" -D "$sandbox/headers" -o "$sandbox/body" -w '%{http_code}' "$url$route"; }
 for i in {1..20}; do if [[ $(request /usd-maintenance-status || true) == 204 ]]; then break; fi; sleep 1; done
 [[ $(request /) == 200 ]]
+for route in '/wiki' '/wiki?view=write' '/wiki?view=forum' '/wiki/wiki-12345678-aaaa-4bbb-8ccc-123456789012' '/wiki/editorial-fixture' '/news?feed=wiki'; do
+ [[ $(request "$route") == 200 ]]
+done
+[[ $(request '/wiki?view=write') == 200 ]]
+grep -qi '^X-Robots-Tag: noindex, nofollow' "$sandbox/headers"
+for route in '/wiki/one/two' '/wiki-old' "/wiki/$(printf '%0601d' 0)"; do [[ $(request "$route") == 404 ]]; done
 [[ $(request /usd-maintenance-status) == 204 ]]
 grep -qi '^X-USD-Maintenance: idle' "$sandbox/headers"
 grep -qi '^Cache-Control: no-store' "$sandbox/headers"
@@ -43,7 +49,7 @@ touch "$sandbox/api/down"
 [[ $(request /) == 200 ]] # generic failure is not planned
 rm "$sandbox/api/down"
 touch "$sandbox/marker/active"
-for route in / /news /usd-pro /market /admin/inspections /participant/profile /login; do
+for route in / /news /wiki /usd-pro /market /admin/inspections /participant/profile /login; do
  [[ $(request "$route") == 503 ]]
  grep -qi '^Retry-After: 10' "$sandbox/headers"
  grep -qi '^Cache-Control: no-store' "$sandbox/headers"
