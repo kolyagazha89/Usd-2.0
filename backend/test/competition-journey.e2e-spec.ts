@@ -535,6 +535,62 @@ integration('live competition journey on isolated PostgreSQL 18', () => {
     expect(await db.registrationNumber.count({ where: { stageId } })).toBe(1);
   }, 30000);
 
+  it('holds legal settings and the linked account until the registration write commits', async () => {
+    const stageId = await createStage();
+    let reachedWrite!: () => void;
+    let releaseWrite!: () => void;
+    const reached = new Promise<void>((resolve) => { reachedWrite = resolve; });
+    const held = new Promise<void>((resolve) => { releaseWrite = resolve; });
+    // Real transaction delegates; pause only at the first registration INSERT
+    // so the test can inspect row-lock protection with a second PG connection.
+    const gated = new Proxy(db, {
+      get(target, key) {
+        if (key === '$transaction') return (run: any, options: any) => target.$transaction(async tx => {
+          const registration = new Proxy(tx.registration, {
+            get(model, field) {
+              if (field === 'create') return async (args: any) => {
+                reachedWrite();
+                await held;
+                return model.create(args);
+              };
+              const value = Reflect.get(model, field);
+              return typeof value === 'function' ? value.bind(model) : value;
+            },
+          });
+          return run(new Proxy(tx, {
+            get(client, field) {
+              if (field === 'registration') return registration;
+              const value = Reflect.get(client, field);
+              return typeof value === 'function' ? value.bind(client) : value;
+            },
+          }));
+        }, options);
+        return Reflect.get(target, key);
+      },
+    });
+    const proposal = new RegistrationsService(gated).create({
+      user: { sub: neighbour.userId, role: 'PARTICIPANT', participantId: neighbour.participantId },
+    } as any, registrationBody(stageId, neighbour, [classIds[0]]));
+    const outcome = proposal.then(() => null, (error: unknown) => error);
+    const lockSettings = () => db.$queryRaw`SELECT id FROM "SiteSettings" WHERE id='default' FOR UPDATE NOWAIT`;
+    const lockAccount = () => db.$queryRaw`SELECT id FROM "User" WHERE id=${neighbour.userId} FOR UPDATE NOWAIT`;
+    try {
+      await Promise.race([reached, outcome.then(() => { throw Error('Registration ended before write barrier'); })]);
+      await expect(lockSettings()).rejects.toThrow();
+      await expect(lockAccount()).rejects.toThrow();
+    } finally {
+      releaseWrite();
+      await outcome;
+    }
+    await expect(outcome).resolves.toBeNull();
+    // Same exact lock queries must succeed after commit, so syntax, privileges
+    // and row existence cannot accidentally produce the pre-commit failures.
+    await expect(lockSettings()).resolves.toEqual([{ id: 'default' }]);
+    await expect(lockAccount()).resolves.toEqual([{ id: neighbour.userId }]);
+    expect(await db.registration.count({ where: { stageId } })).toBe(1);
+    expect(await db.registrationNumber.count({ where: { stageId } })).toBe(1);
+  }, 30000);
+
   it('takes a participant through inspection, judging, publication and immutable personal history', async () => {
     const stageId = await createStage();
     const registration = (

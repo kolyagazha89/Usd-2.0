@@ -806,6 +806,13 @@ export class RegistrationsService {
 
     const registration = await this.prisma.$transaction(
       async (tx) => {
+        // Match the existing CMS/Market/permanent-deletion lock namespace.
+        // Shared acquisition precedes stage allocation and all row locks:
+        // stage deletion may lock the FK target before updating SiteSettings.
+        if (source !== 'IMPORT') await tx.$executeRaw`
+          SELECT pg_advisory_xact_lock_shared(hashtext('usd-site-settings'))
+        `;
+
         // Блокируем выдачу номеров для конкретного этапа.
         //
         // Это защищает от ситуации, когда два
@@ -828,12 +835,17 @@ export class RegistrationsService {
           if (!settingsLocked.length) {
             throw new BadRequestException('Регистрация временно недоступна: юридические документы не утверждены организатором');
           }
+          // Personal routes (including staff acting for themselves) must hold the
+          // same verified account linked to the requested participant. Staff gate
+          // attestations remain separate: a walk-in need not have an account.
           if (request.user.role === 'PARTICIPANT' && !request.user.customRoleId) {
             const accountLocked = await tx.$queryRaw<{ id: string }[]>`
-              SELECT id FROM "User" WHERE id = ${request.user.sub} FOR SHARE
+              SELECT id FROM "User" WHERE id = ${request.user.sub}
+              AND "participantId" = ${participantId} AND "isActive" = true
+              AND "emailVerifiedAt" IS NOT NULL FOR SHARE
             `;
             if (!accountLocked.length) {
-              throw new BadRequestException('Перед регистрацией примите актуальные юридические документы в форме регистрации');
+              throw new ForbiddenException('Привязка профиля или доступ к учётной записи изменились. Войдите заново.');
             }
           }
           currentConsent = await readConsentSnapshot(tx);

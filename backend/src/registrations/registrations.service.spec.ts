@@ -177,6 +177,17 @@ describe('RegistrationsService', () => {
     expect(tx.registrationClass.createMany).not.toHaveBeenCalled();
   });
 
+  it('does not use a previous account linkage after the profile was merged or unlinked', async () => {
+    const tx = baseTx({
+      $queryRaw: jest.fn().mockResolvedValueOnce([{ id: 'default' }]).mockResolvedValueOnce([]),
+    });
+    setupTransaction(tx);
+    await expect(service.create(participantRequest, requestBody))
+      .rejects.toThrow('Привязка профиля');
+    expect(tx.registration.create).not.toHaveBeenCalled();
+    expect(tx.registrationNumber.createMany).not.toHaveBeenCalled();
+  });
+
   it('rejects a rule revision published while a checked registration awaits its stage lock', async () => {
     const current = await prisma.siteSettings.findUnique();
     const tx = baseTx({
@@ -220,6 +231,16 @@ describe('RegistrationsService', () => {
     expect(tx.registration.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ stageId: 'stage-1', source: 'ON_SITE', status: 'ACTIVE' }),
     }));
+  });
+
+  it('takes the CMS shared advisory lock before the stage allocation lock', async () => {
+    const tx = baseTx();
+    setupTransaction(tx);
+    await expect(service.create(participantRequest, requestBody)).resolves.toEqual({ id: 'registration-1' });
+    const [siteLock, stageLock] = tx.$executeRaw.mock.calls;
+    expect(siteLock[0].join('')).toContain("pg_advisory_xact_lock_shared(hashtext('usd-site-settings'))");
+    expect(stageLock[0].join('?')).toContain('pg_advisory_xact_lock(');
+    expect(stageLock[1]).toBe(requestBody.stageId);
   });
 
   it('keeps public pre-registration closed when a stage is closed', async () => {
