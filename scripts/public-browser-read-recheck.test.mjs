@@ -104,3 +104,49 @@ test('empty successful response is not treated as a healthy image',async()=>{
  assert.equal(result.recovered.length,0);
  assert.equal(result.unresolved.length,1);
 });
+
+test('only canonical idle and readiness endpoints recover an intentional 204',async()=>{
+ for(const route of ['/usd-maintenance-status','/usd-maintenance-ready']){
+   const url='https://usd-russia.ru'+route;
+   let calls=0;
+   const result=await recheckFailedPublicReads([request(url)],async(u,opts)=>{
+     assert.equal(u,url);assert.equal(opts.method,'GET');assert.equal(opts.redirect,'manual');
+     calls++;return new Response(null,{status:204});
+   });
+   assert.equal(calls,1);
+   assert.deepEqual(result.unresolved,[]);
+   assert.deepEqual(result.recovered,[{url,attempts:1}]);
+ }
+});
+
+test('204 on other paths, API host, noncanonical maintenance URL remains blocking',async()=>{
+ for(const url of [
+   records, media,'https://usd-russia.ru/robots.txt',
+   'https://api.usd-russia.ru/usd-maintenance-status',
+   'https://usd-russia.ru:444/usd-maintenance-status',
+   'https://usd-russia.ru/usd-maintenance-status?other=1',
+   'https://usd-russia.ru/usd-maintenance-ready/',
+ ]){
+   const result=await recheckFailedPublicReads([request(url)],async()=>new Response(null,{status:204}));
+   assert.deepEqual(result.recovered,[],url);
+   assert.equal(result.unresolved.length,1,url);
+ }
+});
+
+test('maintenance probes never accept active 503, redirects or a 200 impostor',async()=>{
+ for(const route of ['/usd-maintenance-status','/usd-maintenance-ready']){
+   for(const [status,body,headers,callsExpected] of [
+     [503,'{"state":"updating"}',{'content-type':'application/json'},2],
+     [302,null,{location:'https://usd-russia.ru/'},1],
+     [200,'healthy-looking',{'content-type':'text/plain'},1],
+   ]){
+     let calls=0;
+     const result=await recheckFailedPublicReads([request('https://usd-russia.ru'+route)],async()=>{
+       calls++;return new Response(body,{status,headers});
+     });
+     assert.equal(calls,callsExpected);
+     assert.deepEqual(result.recovered,[]);
+     assert.equal(result.unresolved.length,1);
+   }
+ }
+});
