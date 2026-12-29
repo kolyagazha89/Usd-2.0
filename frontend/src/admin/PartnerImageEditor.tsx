@@ -9,13 +9,14 @@ const TIER_PREVIEWS=[
  {id:'REGULAR',title:'Обычный',badge:'ПАРТНЁР USD'},
  {id:'STUDIO',title:'Студия',badge:'СТУДИЯ-ПАРТНЁР'},
 ] as const;
-export default function PartnerImageEditor({value,photoUrl,name,description,tier,file,disabled,onChange,onValidityChange}:{
- value?:unknown;photoUrl?:string|null;name:string;description?:string;tier?:string;file?:File|null;disabled:boolean;
+export default function PartnerImageEditor({value,photoUrl,name,description,tier,allowStudioPreview=tier==='STUDIO',file,disabled,onChange,onValidityChange}:{
+ value?:unknown;photoUrl?:string|null;name:string;description?:string;tier?:string;allowStudioPreview?:boolean;file?:File|null;disabled:boolean;
  onChange:(value:PartnerImageLayout|undefined)=>void;onValidityChange:(valid:boolean)=>void;
 }){
  const layout=normalizePartnerImageLayout(value);
- const selectedTier=TIER_PREVIEWS.find(preview=>preview.id===tier)?.id??'REGULAR';
- const previews=[...TIER_PREVIEWS].sort((a,b)=>Number(b.id===selectedTier)-Number(a.id===selectedTier));
+ const available=TIER_PREVIEWS.filter(preview=>allowStudioPreview||preview.id!=='STUDIO');
+ const selectedTier=available.find(preview=>preview.id===tier)?.id??'REGULAR';
+ const previews=[...available].sort((a,b)=>Number(b.id===selectedTier)-Number(a.id===selectedTier));
  const [preset,setPreset]=useState(()=>{
   if(!layout.aspectWidth)return 'auto';
   const key=`${layout.aspectWidth}:${layout.aspectHeight}`;
@@ -73,7 +74,7 @@ export default function PartnerImageEditor({value,photoUrl,name,description,tier
     <button type="button" className="secondary-button compact" onClick={()=>{setPreset('auto');setWidth('16');setHeight('9');onChange(undefined)}}>Сбросить оформление</button>
    </div>
    <div className="partner-image-preview">
-    <span>Как логотип выглядит во всех категориях</span>
+    <span>Как логотип выглядит в доступных категориях</span>
     <p className="form-hint">Выбранная категория показана первой. У каждой — собственный размер карточки. Пропорции и положение изображения общие для этого партнёра.</p>
     <div className="partner-image-preview-gallery usd-live">
      {previews.map(preview=><div key={preview.id} className="partner-image-preview-item" data-preview-tier={preview.id} data-selected={preview.id===selectedTier}>
