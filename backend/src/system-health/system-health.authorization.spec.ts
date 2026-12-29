@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import {ForbiddenException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import type {PrismaService} from '../prisma/prisma.service';
@@ -25,8 +26,8 @@ describe('technical center boundaries',()=>{
 });
 
 describe('technical center hung probes',()=>{
- beforeEach(()=>jest.useFakeTimers());
- afterEach(()=>jest.useRealTimers());
+ beforeEach(() => { jest.useFakeTimers(); });
+ afterEach(() => { jest.useRealTimers(); });
  it('does not queue new DB or push operations after their observers time out; recovers after rejection',async()=>{
   let rejectDb!:(error:Error)=>void;
   let rejectPush!:(error:Error)=>void;

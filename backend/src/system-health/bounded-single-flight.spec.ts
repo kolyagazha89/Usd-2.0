@@ -1,8 +1,9 @@
+import { jest } from '@jest/globals';
 import { BoundedSingleFlight } from './bounded-single-flight';
 
 describe('BoundedSingleFlight', () => {
-  beforeEach(() => jest.useFakeTimers());
-  afterEach(() => jest.useRealTimers());
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
 
   it('detaches every timed-out observer from a permanently hung operation and starts no second request', async () => {
     const single = new BoundedSingleFlight<number>(2500);
