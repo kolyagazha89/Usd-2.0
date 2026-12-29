@@ -239,9 +239,9 @@ try{
    assert.equal(await page.locator('.u-home-partners .usd-partner-carousel').count(),2);
    assert.equal(await page.locator('.u-home-partners .usd-partner-tier--regular .usd-partner-carousel').count(),1);
    assert.equal(await page.locator('.u-home-partners .usd-partner-tier--studio .usd-partner-carousel').count(),1);
-   assert.equal(await page.locator('.u-home-partners .usd-partner-tier--studio .usd-partner-carousel .usd-partner-card').count(),5);
+   assert.equal(await page.locator('.u-home-partners .usd-partner-tier--studio .usd-partner-carousel .usd-partner-card').count(),4);
    assert.equal(await page.locator('.u-home-partners .usd-partner-tier--premium .usd-partner-carousel').count(),0);
-   assert.equal(await page.locator('.u-home-partners .usd-partner-tier--regular .usd-partner-carousel .usd-partner-card').count(),4);
+   assert.equal(await page.locator('.u-home-partners .usd-partner-tier--regular .usd-partner-carousel .usd-partner-card').count(),5);
    for(const tier of ['regular','studio']){
     const rail=page.locator('.u-home-partners .usd-partner-tier--'+tier+' .usd-partner-carousel');
     const railMetrics=await rail.evaluate(node=>({
