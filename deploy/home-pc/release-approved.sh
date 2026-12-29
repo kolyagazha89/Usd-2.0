@@ -3,6 +3,7 @@
 set -Eeuo pipefail
 umask 077
 if [[ "${1:-}" == --protocol-version && $# == 1 ]]; then echo 3; exit 0; fi
+if [[ "${1:-}" == --dump-capacity-protocol-version && $# == 1 ]]; then echo 1; exit 0; fi
 # The automatic builder passes its already-locked FD 9. Reuse that exact
 # descriptor so no second deployer can slip in during the handoff. Direct
 # supervised invocations still acquire the lock independently.
@@ -22,9 +23,16 @@ LEGACY_BASELINE=e8b5b0f22780a61e79765b8fd92167e241df82a2
 STATE_DIR=/var/lib/usd-deployer
 PROJECT=usd-home
 NEW_TAG="${1:-}"
-[[ "$NEW_TAG" =~ ^[a-f0-9]{40}$ ]] || { echo "Usage: release-approved.sh <full Git SHA>" >&2; exit 2; }
+capacity_only=0
 preflight_only=0
 local_hdd_snapshot=''
+if [[ "$NEW_TAG" == --check-dump-capacity && $# == 1 ]]; then
+  [[ "${USD_DEPLOY_LOCK_HELD:-0}" == 1 && "$(id -u)" == 0 ]] ||
+    { echo "Dump capacity precheck requires trusted inherited deployment lock" >&2; exit 2; }
+  capacity_only=1
+else
+  [[ "$NEW_TAG" =~ ^[a-f0-9]{40}$ ]] || { echo "Usage: release-approved.sh <full Git SHA>" >&2; exit 2; }
+fi
 shift
 while (( $# )); do
   case "$1" in
@@ -61,6 +69,53 @@ fi
 # mutation. Check before approvals, backups or the already-current shortcut.
 [[ ! -e "$STATE_DIR/schema-mutation-intent.json" && ! -L "$STATE_DIR/schema-mutation-intent.json" ]] ||
   { echo "Unresolved durable schema mutation intent; supervised recovery required" >&2; exit 1; }
+
+# Shared, read-only capacity admission. The early automatic path must not
+# consume a backup attempt or create a snapshot if the dump filesystem cannot
+# fit a conservative budget. A missing backup directory inherits STATE_DIR's
+# filesystem; the normal release rechecks the exact directory before writing.
+BACKUP_DIR="$STATE_DIR/backups"
+require_dump_capacity() {
+  local db_id="$1" db_bytes backup_free fs_output dump_fs df_pattern
+  [[ -n "$db_id" && "$db_id" != *$'\n'* &&
+     "$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=db")" == "$db_id" &&
+     "$(docker inspect -f '{{.State.Health.Status}}' "$db_id" 2>/dev/null)" == healthy ]] ||
+    { echo "PostgreSQL backup capacity cannot be assessed: database changed or unhealthy" >&2; return 1; }
+  dump_fs="$STATE_DIR"
+  if [[ -e "$BACKUP_DIR" || -L "$BACKUP_DIR" ]]; then
+    [[ -d "$BACKUP_DIR" && ! -L "$BACKUP_DIR" && "$(stat -c %u "$BACKUP_DIR")" == 0 ]] &&
+      (( (8#$(stat -c %a "$BACKUP_DIR") & 077) == 0 )) ||
+      { echo "PostgreSQL backup capacity cannot be assessed: untrusted dump directory" >&2; return 1; }
+    dump_fs="$BACKUP_DIR"
+  fi
+  db_bytes="$(timeout 20s docker exec "$db_id" sh -ec \
+    'export PGPASSWORD="$POSTGRES_PASSWORD"; exec psql -X -h 127.0.0.1 -p 5432 -v ON_ERROR_STOP=1 -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT pg_database_size(current_database())"' 2>/dev/null)" ||
+    { echo "PostgreSQL backup capacity cannot be assessed: size query failed" >&2; return 1; }
+  # The sentinel preserves trailing newlines, so even an extra blank line is
+  # rejected. GNU df emits exactly one C-locale header and one available value.
+  fs_output="$(LC_ALL=C df -B1 --output=avail -- "$dump_fs" && printf '.')" ||
+    { echo "PostgreSQL backup capacity cannot be assessed: filesystem probe failed" >&2; return 1; }
+  fs_output="${fs_output%.}"
+  df_pattern=$'^[[:blank:]]*Avail[[:blank:]]*\n[[:blank:]]*(0|[1-9][0-9]{0,15})[[:blank:]]*\n$'
+  [[ "$fs_output" =~ $df_pattern ]] ||
+    { echo "PostgreSQL backup capacity cannot be assessed: invalid filesystem output" >&2; return 1; }
+  backup_free="${BASH_REMATCH[1]}"
+  # Bound decimal strings before shell arithmetic. Reserve 3x live DB bytes
+  # plus 2 GiB; this is conservative admission, not a byte-exact archive size.
+  [[ "$db_bytes" =~ ^[1-9][0-9]{0,15}$ ]] ||
+    { echo "PostgreSQL backup capacity cannot be assessed: invalid size" >&2; return 1; }
+  (( backup_free > 3 * db_bytes + 2147483648 )) ||
+    { echo "PostgreSQL backup capacity insufficient on local dump filesystem" >&2; return 1; }
+  # Reconfirm identity after the potentially slow size query.
+  [[ "$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=db")" == "$db_id" &&
+     "$(docker inspect -f '{{.State.Health.Status}}' "$db_id" 2>/dev/null)" == healthy ]] ||
+    { echo "PostgreSQL backup capacity cannot be assessed: database changed or unhealthy" >&2; return 1; }
+}
+if [[ "$capacity_only" == 1 ]]; then
+  db_before="$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=db")"
+  require_dump_capacity "$db_before"
+  exit 0
+fi
 
 # Approval files must be root-owned and contain the exact SHA, not just exist.
 approved_sha() {
@@ -541,36 +596,11 @@ trap 'rollback 130' INT
 # for a newly started candidate and for rollback recovery.
 wait_ready 3 || { echo "Existing API/frontend failed pre-release readiness; refusing automatic replacement" >&2; false; }
 
-# Admit the actual local dump filesystem, not merely Docker's earlier free
-# space. A compressed archive is not an exact predictor of database size;
-# reserve three times the current live database bytes plus 2 GiB headroom,
-# consistent with the reviewed complex release's conservative local budget.
-BACKUP_DIR="$STATE_DIR/backups"
+# Admit the actual local dump filesystem before any manual media copy. The
+# directory is still root-owned/private, and rechecked immediately before dump.
 [[ ! -L "$BACKUP_DIR" ]] || { echo "Refusing symlinked backup directory" >&2; false; }
 install -d -o root -g root -m 0700 "$BACKUP_DIR"
-[[ -d "$BACKUP_DIR" && ! -L "$BACKUP_DIR" && "$(stat -c %u "$BACKUP_DIR")" == 0 ]] ||
-  { echo "Release backup directory must be root-owned" >&2; false; }
-(( (8#$(stat -c %a "$BACKUP_DIR") & 077) == 0 )) ||
-  { echo "Release backup directory must be private" >&2; false; }
-require_dump_capacity() {
-  local db_bytes backup_free fs_output header extra
-  [[ "$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=db")" == "$db_before" ]] ||
-    { echo "PostgreSQL backup capacity cannot be assessed: database changed" >&2; return 1; }
-  db_bytes="$(timeout 20s docker exec "$db_before" sh -ec \
-    'export PGPASSWORD="$POSTGRES_PASSWORD"; exec psql -X -h 127.0.0.1 -p 5432 -v ON_ERROR_STOP=1 -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT pg_database_size(current_database())"' 2>/dev/null)" ||
-    { echo "PostgreSQL backup capacity cannot be assessed: size query failed" >&2; return 1; }
-  fs_output="$(df -B1 --output=avail -- "$BACKUP_DIR")" ||
-    { echo "PostgreSQL backup capacity cannot be assessed: filesystem probe failed" >&2; return 1; }
-  { IFS= read -r header && read -r backup_free extra && [[ -z "$extra" ]]; } <<< "$fs_output" ||
-    { echo "PostgreSQL backup capacity cannot be assessed: invalid filesystem output" >&2; return 1; }
-  # Bound decimal strings before shell arithmetic; reject zero database size,
-  # leading zeros, malformed output, or values too large for safe calculation.
-  [[ "$db_bytes" =~ ^[1-9][0-9]{0,15}$ && "$backup_free" =~ ^(0|[1-9][0-9]{0,15})$ ]] ||
-    { echo "PostgreSQL backup capacity cannot be assessed: invalid size" >&2; return 1; }
-  (( backup_free > 3 * db_bytes + 2147483648 )) ||
-    { echo "PostgreSQL backup capacity insufficient on local dump filesystem" >&2; return 1; }
-}
-require_dump_capacity
+require_dump_capacity "$db_before"
 
 # A direct supervised invocation does not pass through auto-deploy.sh.
 # It must perform the same full independent media backup/restore preflight;
@@ -628,7 +658,7 @@ fi
 # This does not migrate, restore, restart or recreate PostgreSQL.
 # Media verification can take a long time. Recheck capacity on the exact
 # private destination immediately before opening the dump.
-require_dump_capacity
+require_dump_capacity "$db_before"
 db_snapshot_tmp="$(mktemp "$BACKUP_DIR/release-$NEW_TAG.XXXXXXXX.partial")"
 docker compose --project-name "$PROJECT" --project-directory "$DEPLOY_DIR" --env-file .env "${compose_args[@]}" exec -T db sh -c \
   'pg_dump -Fc --no-owner --no-acl -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > "$db_snapshot_tmp"

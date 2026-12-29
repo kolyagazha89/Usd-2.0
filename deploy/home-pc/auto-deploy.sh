@@ -318,7 +318,7 @@ release=/usr/local/sbin/usd-release-approved
 check_release_helper() {
   [[ -f "$release" && -x "$release" && ! -L "$release" && "$(stat -c %u "$release")" == 0 ]] &&
     (( (8#$(stat -c %a "$release") & 022) == 0 )) &&
-    [[ "$("$release" --protocol-version)" == 3 ]] ||
+    [[ "$("$release" --protocol-version)" == 3 && "$("$release" --dump-capacity-protocol-version)" == 1 ]] ||
     { finish HELPER_UPGRADE_REQUIRED; exit 1; }
 }
 check_release_helper
@@ -345,6 +345,10 @@ fi
 
 # Reject an unsafe bundle before writing any retained media, even on retries.
 check_schema_before_release
+# Shared root-owned release helper probes the actual SSD dump filesystem
+# before any attempt marker, media snapshot, or release approval is written.
+USD_DEPLOY_LOCK_HELD=1 "$release" --check-dump-capacity ||
+  { finish BACKUP_STORAGE_UNAVAILABLE; exit 1; }
 # Bound repeated copies after later failures. Never reuse or remove a backup.
 snapshots=/srv/usd-s3/backups/rustfs
 if [[ -e "$snapshots" || -L "$snapshots" ]]; then

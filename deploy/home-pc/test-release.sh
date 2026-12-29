@@ -337,7 +337,12 @@ cat > "$WORK/bin/df" <<'EOF'
 if [[ "$*" == *'/var/lib/usd-deployer/backups'* ]]; then
   available="${USD_TEST_BACKUP_FREE_BYTES:-10000000000}"
   if [[ -e "$USD_TEST_SPACE_LATCH" ]]; then available=1024; fi
-  printf 'Avail\n%s\n' "$available"
+  case "${USD_TEST_DF_SHAPE:-}" in
+    header) printf 'Unexpected\n%s\n' "$available";;
+    extra) printf 'Avail\n%s\n123\n' "$available";;
+    blank) printf 'Avail\n%s\n\n' "$available";;
+    *) printf 'Avail\n%s\n' "$available";;
+  esac
   exit 0
 fi
 exec /usr/bin/df "$@"
@@ -556,12 +561,15 @@ prior_hash="$(sha256sum "$space_probe")"
 dump_count="$(wc -l < "$USD_TEST_DUMP_LOG" 2>/dev/null || echo 0)"
 media_count="$(wc -l < "$USD_TEST_WORK_MEDIA_LOG" 2>/dev/null || echo 0)"
 before_files="$(find "$TEST_BACKUP_DIR" -maxdepth 1 -type f | sort)"
-for failure in low-space bad-size query-error bad-free; do
+for failure in low-space bad-size query-error bad-free bad-header extra-row blank-row; do
   case "$failure" in
     low-space) export USD_TEST_BACKUP_FREE_BYTES=1024;;
     bad-size) export USD_TEST_DB_BYTES=not-a-size;;
     query-error) export USD_TEST_DB_SIZE_ERROR=1;;
     bad-free) export USD_TEST_BACKUP_FREE_BYTES=invalid;;
+    bad-header) export USD_TEST_DF_SHAPE=header;;
+    extra-row) export USD_TEST_DF_SHAPE=extra;;
+    blank-row) export USD_TEST_DF_SHAPE=blank;;
   esac
   if bash deploy/home-pc/release-approved.sh "$NEW" > "$WORK/space-$failure.log" 2>&1; then
     echo "Expected dump capacity refusal: $failure" >&2; exit 1
@@ -572,7 +580,7 @@ for failure in low-space bad-size query-error bad-free; do
   [[ "$(find "$TEST_BACKUP_DIR" -maxdepth 1 -type f | sort)" == "$before_files" ]]
   [[ "$(sha256sum "$space_probe")" == "$prior_hash" ]]
   grep -q "^USD_IMAGE_TAG=$OLD$" "$ROOT/.env"
-  unset USD_TEST_BACKUP_FREE_BYTES USD_TEST_DB_BYTES USD_TEST_DB_SIZE_ERROR
+  unset USD_TEST_BACKUP_FREE_BYTES USD_TEST_DB_BYTES USD_TEST_DB_SIZE_ERROR USD_TEST_DF_SHAPE
 done
 if USD_TEST_SPACE_DROP_AFTER_MEDIA=1 bash deploy/home-pc/release-approved.sh "$NEW" > "$WORK/space-after-media.log" 2>&1; then
   echo "Expected dump capacity refusal after long media check" >&2; exit 1
