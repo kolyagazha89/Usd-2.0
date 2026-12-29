@@ -84,7 +84,9 @@ function SiteSettingsPage({PageFrame,PanelTitle,LoadingPage,ErrorPanel,cacheBran
      const draft=settings.featureControls?.[key]===true;
      const live=published.featureControls?.[key]===true;
      const paused=key==='marketPilot'&&published.market?.storefrontPaused===true;
-     const inMenu=menu===null||visiblePublicNavigationItems(published.navigation,{features:published.featureControls,market:published.market}).some(([path])=>path===menu);
+     // The standalone knowledge link is injected when the feature is on,
+     // independent of the legacy ordinary-news menu item.
+     const inMenu=key==='wiki'?live:menu===null||visiblePublicNavigationItems(published.navigation,{features:published.featureControls,market:published.market}).some(([path])=>path===menu);
      const state=featureCardState(live,draft,paused,inMenu);
      return <article className="usd-feature-publishing-card" key={key}>
       <label className="settings-check"><span className="field-label">{label}</span>

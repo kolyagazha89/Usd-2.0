@@ -13,7 +13,7 @@ import {WikiModeration} from '../wiki/WikiModeration';
 import './content-draft.css';
 import CollapsibleFilters from '../CollapsibleFilters';
 import {useEditorScroll} from './view-state';
-import {useEffect,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {AlertTriangle,Bell,Plus,Pencil,Trash2} from 'lucide-react';
 import {getSiteSettings,updateSiteSettings,uploadSiteAsset} from '../api';
 import {validateImageUpload} from './upload-validation';
@@ -48,8 +48,12 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
  const [recovery,setRecovery]=useState(readRecovery);
  const [recoveryNote,setRecoveryNote]=useState('');
  const [tabSaved,setTabSaved]=useState(false);
- const [photoBusy,setPhotoBusy]=useState(false);
- useJournalWriterExit(dirty&&(!tabSaved||photoBusy||!!pendingPhotos||richPending||editing.file instanceof File),'В редакторе есть правки или незагруженные файлы, которые нельзя полностью восстановить. Выйти из редактора?');
+ const [photoBusy,setPhotoBusy]=useState(false),[saving,setSaving]=useState(false);
+ // A request belongs to this editor instance, not to the storage key that a
+ // later instance can reuse after navigation. Layout cleanup fences late writes.
+ const live=useRef(false);
+ useLayoutEffect(()=>{live.current=true;return()=>{live.current=false}},[]);
+ useJournalWriterExit(saving||dirty&&(!tabSaved||photoBusy||!!pendingPhotos||richPending||editing.file instanceof File),saving?'Сохранение ещё выполняется. Если выйти сейчас, результат может быть неизвестен; локальный черновик останется. Всё равно выйти?':'В редакторе есть правки или незагруженные файлы, которые нельзя полностью восстановить. Выйти из редактора?');
  useEffect(()=>{
   if(!editing||(!dirty&&!pendingPhotos&&!photoBusy))return;
   setTabSaved(storeEditorialDraft(recoveryKey,editing,editorBaseline,Boolean(editing.file||pendingPhotos||photoBusy||richPending)));
@@ -60,7 +64,7 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
  const [moderationOpen,setModerationOpen]=useState(false);
  useEffect(()=>{setScope(initialScope);setModerationOpen(false)},[initialScope]);
  const [query,setQuery]=useState(''),[publicationFilter,setPublicationFilter]=useState<NewsPublicationFilter>('all');
- const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState('');
+ const [loading,setLoading]=useState(true),[error,setError]=useState('');
  useEditorScroll(fixedScope==='wiki'?'wiki-news':'news',editing!==null,!loading);
  const load=async()=>{
   setLoading(true);setError('');
@@ -85,6 +89,7 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
   // An unchanged revision is required even for toggles and deletion. On
   // conflict the editor remains open: no lost ADMIN draft or bulk overwrite.
   const response=await updateSiteSettings({_newsRevision:snapshot._newsRevision,...(unified?{_newsWriterVersion:2}:{}),news:next});
+  if(!live.current)return;
   setSettings(response.settings);
   setItems(Array.isArray(response.settings?.news)?response.settings.news:next);
  };
@@ -104,14 +109,17 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
     const uploadError=validateImageUpload(editing.file);
     if(uploadError)throw new Error(uploadError);
     const uploaded=await uploadSiteAsset(await newEditorialAssetId(id),editing.file);
+    if(!live.current)return;
     item={...item,photoUrl:uploaded.publicPath};
     setEditing((current:any)=>current?.editorialId===id?{...current,photoUrl:uploaded.publicPath,file:null}:current);
    }
    const replace=(rows:any[])=>editing.id?rows.map((x:any)=>x.id===id?item:x):[item,...rows];
    try{await persist(replace(items));}
    catch(conflict){
+    if(!live.current)return;
     if((conflict as {status?:number}|null)?.status!==409)throw conflict;
     const fresh=(await getSiteSettings())?.settings;
+    if(!live.current)return;
     // A race on another material can be merged without reopening this one.
     // If this exact article changed or disappeared, preserve the editor and never overwrite.
     if(!Array.isArray(fresh?.news)||typeof fresh._newsRevision!=='string'||fresh._newsRevision===settings._newsRevision)throw conflict;
@@ -120,8 +128,9 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
      throw new Error('Эту статью изменили в другом окне. Ваш текст остался в редакторе; сначала сравните обе версии.');
     await persist(replace(fresh.news),fresh);
    }
+   if(!live.current)return;
    setRichPending(false);clearRecovery();setRecovery(null);setRecoveryNote('');setEditing(null);setPreview(false);
-  }catch(e){showError(e)}finally{setSaving(false)}
+  }catch(e){if(live.current)showError(e)}finally{if(live.current)setSaving(false)}
  };
  const toggle=async(item:any)=>{
   if(!settings||saving||photoBusy||dirty||fixedScope&&Boolean(item.wiki)!==(fixedScope==='wiki'))return;
@@ -220,7 +229,7 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
   {editing&&!unavailableRich&&<div className="panel news-editor"><fieldset className="content-draft-fields" disabled={saving||photoBusy}>
    <PanelTitle title={editing.wiki?(editing.id?'Редактировать статью базы знаний':'Новая статья · черновик'):(editing.id?'Редактировать новость':'Новая новость · черновик')} icon={Bell}/>
    {recoveryNote&&<p role="status">{recoveryNote}</p>}
-   {dirty&&tabSaved&&<p className="settings-help">Несохранённые правки остаются в этой вкладке. Чтобы открыть черновик с другого устройства, нажмите «Сохранить черновик».</p>}
+   {dirty&&tabSaved&&!saving&&<p className="settings-help">Несохранённые правки остаются в этой вкладке. Чтобы открыть черновик с другого устройства, нажмите «Сохранить черновик».</p>}
    <p className="settings-help">{editing.wiki?'Новая статья появится в базе знаний только после явной публикации.':'Новая новость не появляется на сайте до явной публикации. Сначала проверьте текст и изображение.'}</p>
    <div className="settings-form-grid">
     {unified?<UnifiedEditorialComposer key={editing.editorialId} id={editing.editorialId}

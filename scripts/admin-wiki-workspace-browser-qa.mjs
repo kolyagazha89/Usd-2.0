@@ -24,7 +24,7 @@ const report={id:'88111111-2222-4333-8444-555555555556',threadId:'88111111-2222-
 const settings={_newsArticleFormat:2,_newsRevision:'test-revision',featureControls:{wiki:false},features:{wiki:false},news:[ordinary,editorial,draft],branding:{},homepage:{blocks:[]},contacts:{},catalogs:{},legal:{},navigation:{items:[]},registration:{},partners:[],footer:{},seo:{}};
 const admin={id:'fixture-editor',email:'editor@example.invalid',role:'ADMIN'};
 const staff={id:'fixture-staff',email:'staff@example.invalid',role:'PARTICIPANT',customRoleId:'editor-role',customRole:{id:'editor-role',name:'Оператор сайта',permissions:{siteSettings:['view']}}};
-async function setup(width,user=admin,venue=false,record=false){
+async function setup(width,user=admin,venue=false,record=false,delayedSave,siteSettings=settings){
  const api=[],writes=[],errors=[];
  const context=await browser.newContext({viewport:{width,height:900},serviceWorkers:'block',reducedMotion:'reduce',...(record?{recordVideo:{dir:out,size:{width,height:900}}}:{})});
  await context.addInitScript(()=>{localStorage.setItem('usd_cookie_notice_dismissed','2026-11-analytics-v2');localStorage.setItem('usd_traffic_analytics_consent_v1','no')});
@@ -40,7 +40,8 @@ async function setup(width,user=admin,venue=false,record=false){
   const reply=(value,status=200)=>r.fulfill({status,headers,json:value});
   if(p==='/auth/refresh')return reply({user,accessToken:'synthetic'});
   if(p==='/auth/me')return reply({...user,sub:user.id});
-  if(p==='/site-settings'||p==='/site-settings/public')return reply({settings});
+  if(p==='/site-settings'&&method==='PATCH'&&delayedSave){delayedSave.started();await delayedSave.gate;await reply({settings:{...settings,...request.postDataJSON()}});delayedSave.completed();return;}
+  if(p==='/site-settings'||p==='/site-settings/public')return reply({settings:siteSettings});
   if(p==='/admin/inbox/summary')return reply({unread:1});
   if(p==='/admin/inbox')return reply({items:[{id:'88111111-2222-4333-8444-555555555558',kind:'WIKI_REVIEW',title:'Новая статья на проверке',body:'Проверьте источники',path:'/admin/news?section=wiki',createdAt:'2026-12-28T08:00:00Z',status:'UNREAD',completedAt:null}],counts:{unread:1,read:0,done:0,total:1},nextCursor:null});
   if(p==='/admin/inbox/88111111-2222-4333-8444-555555555558'&&method==='PATCH'){assert.deepEqual(request.postDataJSON(),{status:'READ'});return reply({success:true})}
@@ -135,6 +136,40 @@ try{
    console.log(engine,width,'distinct news/wiki, real moderation/flag, forum, draft recovery, legacy and notification routes: PASS');
   }finally{await context.close()}
  }
+ // The old request must not destroy a newer local editor copy after A→B→A.
+ let started,release,completed;
+ const saveStarted=new Promise(r=>started=r),gate=new Promise(r=>release=r),saveCompleted=new Promise(r=>completed=r);
+ const race=await setup(390,admin,false,false,{started,gate,completed});try{
+  const {page}=race;
+  await page.goto(base+'/admin/wiki');await page.getByRole('button',{name:'Создать статью',exact:true}).click();
+  await goText(page).fill('Первый локальный черновик');
+  await page.getByRole('textbox',{name:'Имя автора для сайта'}).fill('Редакция USD');
+  await page.getByText(/Несохранённые правки остаются в этой вкладке/).waitFor();
+  await page.getByRole('button',{name:'Сохранить черновик',exact:true}).click();await saveStarted;
+  let saveExitWarning='';
+  page.once('dialog',dialog=>{saveExitWarning=dialog.message();return dialog.dismiss()});
+  await tab(page,'Форум').click();
+  assert.match(saveExitWarning,/Сохранение ещё выполняется/);assert.equal(page.url(),base+'/admin/wiki');
+  page.on('dialog',dialog=>dialog.accept());
+  await tab(page,'Форум').click();await page.waitForURL(base+'/admin/wiki?tab=forum');
+  await tab(page,'Статьи редакции').click();await page.waitForURL(base+'/admin/wiki');
+  await page.getByRole('button',{name:'Продолжить статью',exact:true}).click();
+  await goText(page).fill('Новейший локальный черновик');
+  await page.getByText(/Несохранённые правки остаются в этой вкладке/).waitFor();
+  release();await saveCompleted;await page.waitForTimeout(500);
+  assert.equal(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('usd-editorial-tab-v1:fixture-editor:wiki'))?.editing.title),'Новейший локальный черновик','late completion of previous editor must retain reopened draft');
+  await tab(page,'Форум').click();await page.waitForURL(base+'/admin/wiki?tab=forum');
+  await tab(page,'Статьи редакции').click();await page.getByRole('button',{name:'Продолжить статью',exact:true}).click();
+  assert.equal(await goText(page).inputValue(),'Новейший локальный черновик');
+  console.log(engine,'delayed editorial save A→B→A retains newest session draft: PASS');
+ }finally{release();await race.context.close()}
+ const enabled=await setup(390,admin,false,false,undefined,{...settings,featureControls:{wiki:true},features:{wiki:true},navigation:{items:[{id:'home',path:'/',label:'Главная',enabled:true,sortOrder:0},{id:'news',path:'/news',label:'Новости',enabled:false,sortOrder:1}]}});try{
+  const {page}=enabled;await page.goto(base+'/admin/site-settings?section=featureControls');
+  const status=page.locator('#state-wiki');await status.waitFor();
+  assert.equal(await status.getAttribute('data-state'),'public','standalone Wiki is in public menu regardless of ordinary news preference');
+  assert.equal(await page.getByRole('link',{name:'Открыть на сайте: База знаний USD',exact:true}).getAttribute('href'),'/wiki');
+  console.log(engine,'Wiki feature card independent of ordinary news menu: PASS');
+ }finally{await enabled.context.close()}
  const restricted=await setup(390,staff);try{
   await restricted.page.goto(base+'/admin/wiki?tab=moderation');await restricted.page.getByText('Доступно только ADMIN',{exact:true}).waitFor();
   assert.ok(!restricted.api.some(p=>p.startsWith('/wiki/admin')||p.startsWith('/wiki/forum/admin')),'denied before private API read');
