@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 import warnings
 from unittest.mock import patch
@@ -120,6 +121,10 @@ with open({str(lock)!r},'w') as handle:
         self.fail_phase = None
         self.drift = None
         self.db_inspects = 0
+        self.db_size = b'67108864\n'
+        filesystem = patch.object(shutil, 'disk_usage', return_value=SimpleNamespace(free=10_000_000_000))
+        filesystem.start()
+        self.addCleanup(filesystem.stop)
         self.original_command = self.worker.command
         self.command_patch = patch.object(self.worker, 'command', self.fake_command)
         self.command_patch.start()
@@ -179,6 +184,8 @@ with open({str(lock)!r},'w') as handle:
                 identity = FRONT if 'frontend:' in args[-1] else DB_IMAGE if args[-1] == 'postgres:18-alpine' else IMAGE
                 if self.drift == 'replaced-tag' and 'api:' in args[-1]: identity = FRONT
                 return json.dumps([{'Id': identity, 'Config': {'Labels': {'org.opencontainers.image.revision': SHA}}}]).encode()
+            if args[1] == 'exec' and 'pg_database_size' in args[-1]:
+                return self.db_size
             if args[1] == 'exec' and 'pg_dump' in args[-1]:
                 if self.fail_phase == 'dump': raise self.worker.BackupError('dump failed')
                 stdout.write(ARCHIVE)
@@ -222,6 +229,28 @@ with open({str(lock)!r},'w') as handle:
         self.assertFalse(self.worker.ENABLED.exists())
         self.assertFalse((self.worker.STATE / 'backups').exists())
         self.assertFalse(any(args[0] == 'rclone' or 'pg_dump' in args[-1] for args in self.calls))
+
+    def test_low_disk_capacity_refuses_without_dump_or_touching_existing_archives(self):
+        self.enable()
+        archives = self.worker.STATE / 'backups'
+        archives.mkdir(mode=0o700)
+        prior = archives / 'retained.dump'
+        prior.write_bytes(ARCHIVE)
+        with patch.object(shutil, 'disk_usage', return_value=SimpleNamespace(free=1)):
+            with self.assertRaisesRegex(self.worker.BackupError, 'PostgreSQL backup capacity'):
+                self.worker.main()
+        self.assertEqual(list(archives.iterdir()), [prior])
+        self.assertEqual(prior.read_bytes(), ARCHIVE)
+        self.assertFalse(any('pg_dump' in args[-1] for args in self.calls))
+        self.assertFalse(self.receipt().exists())
+
+    def test_malformed_database_size_refuses_before_creating_dump(self):
+        self.enable()
+        self.db_size = b'invalid\n'
+        with self.assertRaisesRegex(self.worker.BackupError, 'PostgreSQL backup capacity'):
+            self.worker.main()
+        self.assertFalse(any('pg_dump' in args[-1] for args in self.calls))
+        self.assertFalse(self.receipt().exists())
 
     def test_verified_backup_has_private_receipt_matching_both_unique_destinations(self):
         self.enable()
