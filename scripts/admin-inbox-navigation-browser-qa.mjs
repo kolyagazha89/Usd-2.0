@@ -165,19 +165,22 @@ try{
    // Both accepted legacy kinds must lead to their canonical staff workspace,
    // but an unrecognized event cannot smuggle a valid Wiki destination.
    legacyWiki=true;failFirst=false;read.clear();
-   await page.goto(base+'/admin/participants');
+   // Revalidate the legacy summary in the same authenticated document. A
+   // full page load here could abort an unrelated in-flight summary in WebKit.
+   await page.evaluate(()=>window.dispatchEvent(new Event('usd:admin-inbox-changed')));
    await page.getByRole('link',{name:'Уведомления: 11 непросмотренных',exact:true}).waitFor();
    if(width<=800)await page.getByRole('button',{name:'Меню',exact:true}).click();
-   await nav.getByRole('button',{name:/Сменить направление: Участники/}).click();
+   await nav.getByRole('button',{name:/Сменить направление: Контент/}).click();
    assert.equal(await unreadBadge(nav.getByRole('button',{name:'База знаний',exact:true})).innerText(),'2');
-   await page.goto(base+'/admin/inbox');
+   if(width<=800)await page.getByRole('button',{name:'Закрыть меню',exact:true}).click();
+   await page.locator('.admin-inbox-bell').click();await page.waitForURL(base+'/admin/inbox');
    for(const [index,destination] of [[3,'/admin/wiki?tab=moderation'],[4,'/admin/wiki?tab=forum']]){
     const notice=page.locator('a.admin-inbox-card').filter({has:page.getByRole('heading',{name:rows[index].title,exact:true})});
     await notice.waitFor();assert.equal(await notice.getAttribute('href'),destination);
     assert.equal(await page.getByRole('heading',{name:'Историческое событие'}).locator('..').getAttribute('href'),null,'unknown Wiki kind cannot navigate');
     await notice.click();await page.waitForURL(base+destination);
     await page.getByRole('navigation',{name:'Разделы базы знаний',exact:true}).waitFor();
-    if(index===3)await page.goto(base+'/admin/inbox');
+    if(index===3){await page.locator('.admin-inbox-bell').click();await page.waitForURL(base+'/admin/inbox');}
    }
    assert.deepEqual(errors,[]);
    console.log(engine,width,'aggregate/menu/individual badges, failure/retry, only visible receipts, safe keyboard route: PASS');
