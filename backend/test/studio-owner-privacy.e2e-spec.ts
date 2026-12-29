@@ -287,7 +287,13 @@ suite('studio owner visibility on disposable PostgreSQL 18',()=>{
   const profile={city:'Тюмень',services:['Настройка DSP'],verifiedOn:'2025-01-01',contactUrl:'https://example.test/partner'};
   const official={id:'official-qa-studio',name:'Официальная студия-партнёр QA',tier:'STUDIO',studioPlacement:'PARTNERS',isPublished:true,isActive:true,sortOrder:1,studioProfile:profile};
   const settings=await adminSettings();
-  await adminPatch({_partnersRevision:settings._partnersRevision,partners:[...settings.partners,official]}).expect(200);
+  await adminPatch({_partnersRevision:settings._partnersRevision,partners:[...settings.partners,official]}).expect(400);
+  expect((await adminSettings())._partnersRevision).toBe(settings._partnersRevision);
+  expect((await adminSettings()).partners).toEqual(settings.partners);
+  // Preserve a historical partner-only studio logo, seeded solely into this
+  // disposable PostgreSQL fixture. The CMS must no longer create it.
+  const raw=await pg.siteSettings.findUniqueOrThrow({where:{id:'default'}});
+  await pg.siteSettings.update({where:{id:'default'},data:{partners:[...(raw.partners as any[]),official]}});
   expect((await getPublic()).find((p:{id:string})=>p.id===official.id)).toMatchObject({studioPlacement:'PARTNERS'});
   const data={name:'Студия нового участника QA',city:'Тюмень',services:['Настройка DSP'],contactUrl:'https://example.test/contact',
    portfolioUrl:'https://example.test/qa-work',description:'Синтетическое описание',acknowledged:true};
@@ -386,7 +392,13 @@ suite('studio owner visibility on disposable PostgreSQL 18',()=>{
   await http.get(discussion+'/discussion').expect(404);
   await editCard(row=>({...row,photoUrl:'/fixture-editorial-logo.png'}));
   const official={id:'independent-official-logo-fixture',name:studio.name,tier:'STUDIO',studioPlacement:'PARTNERS',isPublished:true,isActive:true,photoUrl:'/fixture-official-image.png'};
-  const s=await adminSettings();await adminPatch({_partnersRevision:s._partnersRevision,partners:[...s.partners,official]}).expect(200);
+  const s=await adminSettings();await adminPatch({_partnersRevision:s._partnersRevision,partners:[...s.partners,official]}).expect(400);
+  expect((await adminSettings())._partnersRevision).toBe(s._partnersRevision);
+  expect((await adminSettings()).partners).toEqual(s.partners);
+  // A separate logo already stored before the admission rule remains
+  // independent of owner-managed studio logo uploads and visibility.
+  const raw=await pg.siteSettings.findUniqueOrThrow({where:{id:'default'}});
+  await pg.siteSettings.update({where:{id:'default'},data:{partners:[...(raw.partners as any[]),official]}});
   const partner=async()=> (await http.get(publicPath).expect(200)).body.settings.partners.find((r:{id:string})=>r.id===official.id);
   const originalPartner=await partner();expect(originalPartner).toMatchObject(official);
   const before=await own(),privateBefore=(await pg.studioApplication.findUniqueOrThrow({where:{id:appId}})).profile as Record<string,unknown>;

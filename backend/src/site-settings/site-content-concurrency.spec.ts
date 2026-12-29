@@ -5,8 +5,8 @@ import { SiteSettingsService } from './site-settings.service';
 import { withSettingsTransaction } from './test-transaction';
 import { siteContentRevision } from './site-content-concurrency';
 
-function fixture(){
- let saved:any=null;
+function fixture(initialPartners?:any[]){
+ let saved:any=initialPartners?{id:'default',partners:initialPartners}:null;
  const prisma={
   siteSettings:{
    findUnique:jest.fn().mockImplementation(async()=>saved),
@@ -57,16 +57,19 @@ describe('CMS news and partner optimistic revisions',()=>{
   expect(prisma.auditLog.create).toHaveBeenCalledTimes(3);
  });
  it('rejects stale partner edit while leaving other partners intact and can retry',async()=>{
-  const {service,record}=fixture();
-  const revision=(await service.getAdmin()).settings._partnersRevision;
   const initial={id:'studio-one',name:'USD Studio',tier:'STUDIO',isPublished:false,isActive:true};
-  await service.update({_partnersRevision:revision,partners:[initial]} as any,'admin-one');
+  // This is a pre-admission-rule partner logo, not a new CMS-created studio.
+  const {service,record}=fixture([initial]);
+  const revision=(await service.getAdmin()).settings._partnersRevision;
+  const ordinary={id:'ordinary',name:'Обычный партнёр',tier:'REGULAR',isPublished:true,isActive:true};
+  await service.update({_partnersRevision:revision,partners:[initial,ordinary]} as any,'admin-one');
   const fresh=(await service.getAdmin()).settings._partnersRevision;
   await expect(service.update({_partnersRevision:revision,partners:[]} as any,'admin-two'))
    .rejects.toThrow(ConflictException);
-  expect(record().partners).toEqual([initial]);
-  await service.update({_partnersRevision:fresh,partners:[{...initial,isPublished:true}]} as any,'admin-two');
-  expect((await service.getPublic()).settings.partners).toEqual([{...initial,isPublished:true,studioPlacement:'PARTNERS'}]);
+  expect(record().partners).toEqual([initial,ordinary]);
+  await service.update({_partnersRevision:fresh,partners:[{...initial,isPublished:true},ordinary]} as any,'admin-two');
+  expect((await service.getPublic()).settings.partners).toEqual([{...initial,isPublished:true,studioPlacement:'PARTNERS'},ordinary]);
+  expect(record().partners).toEqual([{...initial,isPublished:true},ordinary]);
  });
  it('requires token matching the correct section and refuses cross-section reuse',async()=>{
   const {service}=fixture();
