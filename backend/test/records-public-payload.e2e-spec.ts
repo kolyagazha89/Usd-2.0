@@ -3,6 +3,7 @@ import { ResultsRankingService } from '../src/results/results-ranking.service';
 import { HistoricalResultsService } from '../src/historical-results/historical-results.service';
 import { ResultsService } from '../src/results/results.service';
 import { RecordsService } from '../src/records/records.service';
+import { Prisma } from '../src/generated/prisma/client';
 import { PrismaService } from '../src/prisma/prisma.service';
 const suite = process.env.USD_RECORDS_PAYLOAD_TEST === '1' ? describe : describe.skip;
 suite('bounded public records on isolated PostgreSQL 18', () => {
@@ -79,7 +80,7 @@ suite('bounded public records on isolated PostgreSQL 18', () => {
    await db.siteSettings.update({where:{id:'default'},data:{legal}});
    await db.participant.update({where:{id:ids.participant},data:{city:'Private City',team:'Public Team',photoUrl:'/private',publicationConsentAt:new Date(),publicationConsentVersion:'publication-v1@'+doc,publicationConsent:{identity:true,city:false,team:true,profilePhoto:false,car:true,carPhoto:false}}});
    await db.result.update({where:{id:ids.result},data:{isHistorical:true,verificationStatus:'VERIFIED'}});
-   const readAll=async()=>[
+   const readAll=async():Promise<any[]>=>[
     ...(await resultService.findByStage(ids.stage)),...(await resultService.findByRegistration(ids.registration)),...(await resultService.findByRegistrationClass(ids.registrationClass)),await resultService.findOne(ids.result),
     ...(await historical.findPublic()),...(await historical.findPublic(ids.stage)),await historical.findPublicOne(ids.result),
     ...[...(await service.findCurrent()),...(await service.findAll()),...(await service.findByClass(ids.class)),...(await service.findBySeason(ids.season)),await service.findOne(ids.record)].map(x=>x.result!),
@@ -101,7 +102,7 @@ suite('bounded public records on isolated PostgreSQL 18', () => {
   } finally {
    await db.result.update({where:{id:ids.result},data:{isHistorical:false,verificationStatus:'NOT_REQUIRED'}});
    await db.car.update({where:{id:ids.car},data:{participantId:ids.participant}});
-   await db.participant.update({where:{id:ids.participant},data:{city:priorPerson.city,team:priorPerson.team,photoUrl:priorPerson.photoUrl,publicationConsent:priorPerson.publicationConsent as never,publicationConsentAt:priorPerson.publicationConsentAt,publicationConsentVersion:priorPerson.publicationConsentVersion}});
+   await db.participant.update({where:{id:ids.participant},data:{city:priorPerson.city,team:priorPerson.team,photoUrl:priorPerson.photoUrl,publicationConsent:priorPerson.publicationConsent === null ? Prisma.DbNull : priorPerson.publicationConsent as never,publicationConsentAt:priorPerson.publicationConsentAt,publicationConsentVersion:priorPerson.publicationConsentVersion}});
    await db.participant.delete({where:{id:other.id}});
    await db.siteSettings.update({where:{id:'default'},data:{legal:priorLegal as never}});
   }
