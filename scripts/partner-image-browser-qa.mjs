@@ -204,14 +204,19 @@ try{
    assert.doesNotMatch(await page.locator('.usd-partner-tier--regular').textContent(),/Студия Тест/);
    await page.goto(base+'/admin/partners',{waitUntil:'networkidle'});
    await page.getByRole('button',{name:'Добавить партнёра'}).click();
-   await page.getByLabel('Название',{exact:true}).fill('Новая студия');
-   await page.locator('.resource-editor-page select').first().selectOption('STUDIO');
+   await page.getByLabel('Название',{exact:true}).fill('Новый обычный партнёр');
+   assert.equal(await page.locator('.resource-editor-page select').first().locator('option[value="STUDIO"]').count(),0);
+   assert.equal(await page.getByRole('link',{name:'Перейти к заявкам студий'}).getAttribute('href'),'/admin/partners?section=usd-pro');
+   if([390,1440].includes(width))await page.screenshot({path:path.join(output,`studio-admission-admin-${width}.png`),fullPage:true});
    await page.getByLabel('Опубликован на сайте').check();
    await page.getByRole('button',{name:'Сохранить партнёра',exact:true}).click();
-   await page.locator('.data-table tr').filter({hasText:'Новая студия'}).waitFor();
-   assert.equal(settings.partners.find(item=>item.name==='Новая студия')?.tier,'STUDIO');
+   await page.locator('.data-table tr').filter({hasText:'Новый обычный партнёр'}).waitFor();
+   assert.equal(settings.partners.find(item=>item.name==='Новый обычный партнёр')?.tier,'REGULAR');
+   await page.getByRole('button',{name:'Редактировать партнёра Новый обычный партнёр',exact:true}).click();
+   assert.equal(await page.locator('.resource-editor-page select').first().locator('option[value="STUDIO"]').count(),0);
+   await page.getByRole('button',{name:'К списку',exact:true}).click();
    await page.goto(base+'/partners',{waitUntil:'networkidle'});
-   assert.equal(await page.locator('.usd-partner-tier--studio .usd-partner-card').count(),5);
+   assert.equal(await page.locator('.usd-partner-tier--studio .usd-partner-card').count(),4);
    await assertViewport();
    if([390,1440].includes(width))await page.screenshot({path:path.join(output,`studio-partners-${width}.png`),fullPage:true});
 

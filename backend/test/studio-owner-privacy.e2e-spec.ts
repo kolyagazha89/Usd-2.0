@@ -199,6 +199,9 @@ suite('studio owner visibility on disposable PostgreSQL 18',()=>{
    await actor('post',base+'/me',other).send(submit).expect(403);
    const otherPerson=await openFixtureProfile(pg,other),pending=(await actor('post',base+'/me',other).send(submit).expect(201)).body;
    await pg.participant.update({where:{id:otherPerson},data:{isPublic:false}});
+   await actor('post',base+'/me',other).send({...submit,name:'Вторая заявка закрытого владельца'}).expect(403);
+   expect(await pg.studioApplication.count({where:{userId:other,name:'Вторая заявка закрытого владельца'}})).toBe(0);
+   expect((await pg.participant.findUniqueOrThrow({where:{id:otherPerson}})).isPublic).toBe(false);
    await actor('patch',base+'/admin/'+pending.id,admin).send({action:'ACCEPT',reason:'Проверка закрытого владельца'}).expect(403);
    expect((await pg.studioApplication.findUniqueOrThrow({where:{id:pending.id}})).state).toBe('PENDING');
    await pg.studioApplication.delete({where:{id:pending.id}});await pg.user.update({where:{id:other},data:{participantId:null}});
