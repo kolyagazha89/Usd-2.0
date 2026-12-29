@@ -597,14 +597,24 @@ try {
  const pending=page.waitForRequest(request=>new URL(request.url()).pathname.endsWith('/results/stage/archive'));
  await page.goto(base+'/results?season=2025&stageId='+stage.id);
  await pending;
- assert.equal(await page.locator('.score-stage-hero').count(),0);
+ // A geometry-matching skeleton has the same hero class, but cannot expose a protocol.
+ const waitingProtocol=page.locator('.public-results-workspace[data-results-state="loading"]');
+ await waitingProtocol.locator('.usd-skeleton[data-layout="scoreboard"]').waitFor();
+ assert.equal(await waitingProtocol.getAttribute('aria-busy'),'true');
+ assert.equal(await page.locator('.score-stage-hero:not(.usd-skeleton *)').count(),0);
+ assert.equal(await page.locator('.score-stage-hero h2').count(),0);
+ assert.equal(await page.locator('.public-result-card:not(.usd-skeleton *)').count(),0);
  await years.selectOption('2026');
  await page.locator('.score-stage-hero h2').getByText(stage.name).waitFor();
  const late=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/results/stage/archive'));
  releaseArchive();
- await late;
+ const lateArchive=await late;
+ await lateArchive.finished();
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
  assert.equal(await years.inputValue(),'2026');
  assert.equal(await stages.inputValue(),stage.id);
+ assert.equal(await page.locator('.score-stage-hero h2').innerText(),stage.name);
+ assert.equal(await page.locator('.score-stage-hero h2').getByText(archive.name,{exact:true}).count(),0);
  protocolHistory=false;
  recordsFailed=true;
  await page.goto(base+'/records');
