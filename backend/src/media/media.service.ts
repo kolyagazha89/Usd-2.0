@@ -560,6 +560,8 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
       if(!upload)throw new NotFoundException('Фотография товара недоступна');
       return {body:await this.readStoredMedia(upload.objectKey),contentType:upload.contentType};
     }
+    if (targetType !== MediaTargetType.SITE_ASSET && targetType !== MediaTargetType.PARTICIPANT_PHOTO && targetType !== MediaTargetType.CAR_PHOTO)
+      throw new ForbiddenException('Публичная выдача этого типа файлов запрещена');
     const revocable = targetType === MediaTargetType.PARTICIPANT_PHOTO || targetType === MediaTargetType.CAR_PHOTO ||
       (targetType === MediaTargetType.SITE_ASSET && (targetId.startsWith('team-post-') || isGaragePhotoTarget(targetId) || isManagedEditorialPhoto(targetId)));
     if (!revocable) {
@@ -595,7 +597,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     return {body, contentType:selected.contentType};
   }
 
-  private selectRevocablePublicUpload(db:Prisma.TransactionClient,targetType:MediaTargetType,targetId:string) {
+  private selectRevocablePublicUpload(db:Prisma.TransactionClient,targetType:typeof MediaTargetType.SITE_ASSET | typeof MediaTargetType.PARTICIPANT_PHOTO | typeof MediaTargetType.CAR_PHOTO,targetId:string) {
     const select={id:true,objectKey:true,contentType:true} as const;
     return targetType===MediaTargetType.SITE_ASSET && isGaragePhotoTarget(targetId)
       ? db.garageJournalPhotoUpload.findFirst({where:{targetId,completedAt:{not:null},entryId:{not:null}},select})

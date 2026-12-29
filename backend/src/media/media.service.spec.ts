@@ -82,6 +82,14 @@ describe('MediaService media library', () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
+  it('rejects unsupported public proof targets before any authority, upload or storage query', async () => {
+    await expect(service.getPublicMediaFile('EXTERNAL_ACHIEVEMENT_PROOF','proof-id')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.siteSettings.findUnique).not.toHaveBeenCalled();
+    expect(prisma.mediaUpload.findFirst).not.toHaveBeenCalled();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
   it('blocks direct access to a legal DOCX until it is attached and approved', async () => {
     const targetId = 'legal-document-privacyPolicy-random-id';
     prisma.siteSettings.findUnique.mockResolvedValue({
