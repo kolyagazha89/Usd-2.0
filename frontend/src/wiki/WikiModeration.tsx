@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import {useJournalWriterExit} from '../garage-journal/journal-writer-exit';
 import {apiPatch,apiPost} from '../api';
 import {AdminEntityLink} from '../admin/AdminEntityLink';
 import {safeHref} from '../public/premium-model';
@@ -35,6 +36,7 @@ function ReviewDocument({id,draft,scope}:{id:string;draft:WikiDraft;scope:'admin
 export function WikiModeration(){
  const [tab,T]=useState<'queue'|'published'>('queue'),[page,P]=useState(0),[chosen,S]=useState<{id:string;revision:number}|null>(null),[reason,R]=useState(''),[checked,C]=useState(false),[busy,B]=useState(false),[error,E]=useState(''),[notice,N]=useState(''),[confirmed,W]=useState<Action|null>(null),[showApproved,A]=useState(false);
  const running=useRef(false);
+ useJournalWriterExit(busy||Boolean(confirmed)||checked||Boolean(reason.trim()),'Есть незавершённое решение по статье. При переходе комментарий и отметка проверки сбросятся. Выйти?');
  const read=useWikiRead<WikiPage<ReviewRow>>('/wiki/admin'+(tab==='published'?'/published':'')+'?page='+page,'admin');
  const items=Array.isArray(read.data?.items)?read.data.items:[],selected=chosen?items.find(r=>r.id===chosen.id&&r.revision===chosen.revision):undefined;
  const current=selected&&'draft' in selected?selected:null;

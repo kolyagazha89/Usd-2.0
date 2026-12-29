@@ -11,6 +11,8 @@ import {PrismaService} from '../src/prisma/prisma.service';
 import {MediaService} from '../src/media/media.service';
 import {WikiContributionController} from '../src/wiki-contributions/wiki-contributions.controller';
 import {WikiContributionService} from '../src/wiki-contributions/wiki-contributions.service';
+import {SiteSettingsController} from '../src/site-settings/site-settings.controller';
+import {SiteSettingsService} from '../src/site-settings/site-settings.service';
 
 const suite=process.env.USD_WIKI_CONTRIBUTIONS_TEST==='1'?describe:describe.skip;
 suite('Wiki contribution moderation with PostgreSQL 18',()=>{
@@ -27,7 +29,7 @@ suite('Wiki contribution moderation with PostgreSQL 18',()=>{
  beforeAll(async()=>{
   const url=new URL(process.env.DATABASE_URL??'');
   if(!['127.0.0.1','localhost'].includes(url.hostname)||url.pathname!=='/usd_wiki_contributions_test'||url.search||url.hash)throw Error('Empty loopback Wiki test required');
-  const compiled=await Test.createTestingModule({imports:[PrismaModule],controllers:[WikiContributionController],providers:[WikiContributionService,
+  const compiled=await Test.createTestingModule({imports:[PrismaModule],controllers:[WikiContributionController,SiteSettingsController],providers:[WikiContributionService,SiteSettingsService,
    {provide:MediaService,useValue:{writeStudioPhoto:async(key:string,data:Buffer)=>{objects.set(key,data)},readStudioPhoto:async(key:string)=>{if(beforeRead)await beforeRead();return objects.get(key)}}}]}).compile();
   pg=compiled.get(PrismaService);service=compiled.get(WikiContributionService);await pg.$connect();
   const [v]=await pg.$queryRaw<{number:string}[]>`SELECT current_setting('server_version_num') AS number`;
@@ -47,6 +49,71 @@ suite('Wiki contribution moderation with PostgreSQL 18',()=>{
   await pg.siteSettings.upsert({where:{id:'default'},update:{navigation:{featureControls:{wiki:true}},legal,news:legacy},create:{id:'default',branding:{},homepage:{},stream:{},liveResults:{},navigation:{featureControls:{wiki:true}},contacts:{},social:{},seo:{},legal,footer:{},registration:{},partners:[],news:legacy}});
  },40000);
  afterAll(async()=>{if(app)await app.close();else if(pg)await pg.$disconnect()});
+
+ it('scopes CMS news and revisions to permanent ADMIN authority, preserving hidden rows across delegated replacement',async()=>{
+  const http=request(app.getHttpServer()),auth=(r:request.Test,id:string)=>r.set('Authorization',tokens[id]);
+  const view=(id:string)=>auth(http.get('/site-settings'),id);
+  const patch=(id:string,body:any)=>auth(http.patch('/site-settings'),id).send(body);
+  const viewUpdate=await pg.role.create({data:{key:'fixture-news-editor',name:'Fixture news editor',permissions:{siteSettings:['view','update']}}});
+  const wildcard=await pg.role.create({data:{key:'fixture-news-wildcard',name:'Fixture wildcard',permissions:{siteSettings:['*']}}});
+  const ordinary={id:'ordinary-news',title:'Обычная новость',body:'Текст',isPublished:false,wiki:null};
+  const privateWiki={id:'private-wiki',title:'PRIVATE DRAFT',body:'Скрытый текст',isPublished:false,wiki:{author:'Секрет'},photoUrl:'/media/public-file/SITE_ASSET/news-private-wiki'};
+  const malformedWiki={id:'malformed-wiki',title:'PRIVATE LEGACY',body:'Скрытый текст',isPublished:false,wiki:false};
+  const legacyAlias={id:'legacy-alias',title:'PRIVATE ALIAS',body:'Скрытый текст',isPublished:false,type:'WIKI'};
+  const hidden=[...legacy,privateWiki,malformedWiki,legacyAlias];
+  const baseline=[legacy[0],ordinary,privateWiki,malformedWiki,legacyAlias];
+  await pg.siteSettings.update({where:{id:'default'},data:{news:baseline}});
+  await pg.user.update({where:{id:other},data:{customRoleId:viewUpdate.id}});
+  await pg.user.update({where:{id:closed},data:{customRoleId:wildcard.id}});
+  try{
+   const adminBefore=(await view(admin).expect(200).expect('Cache-Control','private, no-store')).body.settings;
+   expect(adminBefore.news).toEqual(baseline);
+   const scopedResponse=await view(other).expect(200),scoped=scopedResponse.body.settings;
+   expect(scoped.news).toEqual([ordinary]);expect(scopedResponse.headers['cache-control']).toBe('private, no-store');expect(scoped._newsRevision).not.toBe(adminBefore._newsRevision);
+   expect((await view(closed).expect(200)).body.settings.news).toEqual([ordinary]);
+   await view(actor).expect(403);
+   await pg.role.update({where:{id:viewUpdate.id},data:{permissions:{siteSettings:['view']}}});
+   expect((await view(other).expect(200)).body.settings.news).toEqual([ordinary]);
+   await patch(other,{news:[],_newsRevision:scoped._newsRevision}).expect(403);
+   await pg.role.update({where:{id:viewUpdate.id},data:{permissions:{siteSettings:['update']}}});
+   await view(other).expect(403);
+   await patch(other,{news:[{...ordinary,id:'private-wiki'}],_newsRevision:scoped._newsRevision}).expect(403);
+   await pg.role.update({where:{id:viewUpdate.id},data:{permissions:{siteSettings:['view','update']}}});
+   for(const id of [other,closed]){
+    for(const attack of [
+     {...ordinary,id:'private-wiki',title:'Подмена'},
+     {...ordinary,id:'PRIVATE-WIKI',wiki:null},
+     {...ordinary,id:'new-wiki',wiki:{author:'Fake'}},
+     {...ordinary,id:'new-false',wiki:false},
+     {...ordinary,id:'alias',type:'WiKi'},
+     {...ordinary,id:'cover-alias',photoUrl:'https://example.test/media/public-file/SITE_ASSET/news-private-wiki'},
+    ])await patch(id,{news:[ordinary,attack],_newsRevision:scoped._newsRevision,_newsWriterVersion:2}).expect(403);
+    await patch(id,{featureControls:{wiki:false}}).expect(403);
+   }
+   expect((await view(admin).expect(200)).body.settings.news).toEqual(baseline);
+   // A concurrent ADMIN-only draft change does not cause a stale ordinary
+   // writer to delete it, and does not expose a digest of hidden content.
+   const changedPrivate={...privateWiki,title:'PRIVATE CHANGED'};
+   const adminRows=adminBefore.news.map((row:any)=>row.id===privateWiki.id?{...row,title:changedPrivate.title}:row);
+   await patch(admin,{news:adminRows,_newsRevision:adminBefore._newsRevision,_newsWriterVersion:2}).expect(200);
+   expect((await view(other).expect(200)).body.settings._newsRevision).toBe(scoped._newsRevision);
+   const newOrdinary={id:'ordinary-new',title:'Новая новость',body:'Текст',isPublished:false,wiki:null};
+   const saved=(await patch(other,{news:[{...ordinary,title:'Обновление'},newOrdinary],_newsRevision:scoped._newsRevision,_newsWriterVersion:2,
+    featureControls:{wiki:true,sportShowcase:false}}).expect(200).expect('Cache-Control','private, no-store')).body.settings;
+   expect(saved.news).toEqual([{...ordinary,title:'Обновление'},newOrdinary]);
+   expect(saved.featureControls.wiki).toBe(true);
+   expect(saved.featureControls.sportShowcase).toBe(false);
+   const all=(await view(admin).expect(200)).body.settings.news;
+   expect(all).toEqual([legacy[0],{...ordinary,title:'Обновление'},changedPrivate,malformedWiki,legacyAlias,newOrdinary]);
+   await patch(closed,{news:[],_newsRevision:scoped._newsRevision,_newsWriterVersion:2}).expect(409);
+   const removed=(await patch(closed,{news:[],_newsRevision:saved._newsRevision,_newsWriterVersion:2}).expect(200)).body.settings;
+   expect(removed.news).toEqual([]);
+   expect((await view(admin).expect(200)).body.settings.news).toEqual([legacy[0],changedPrivate,malformedWiki,legacyAlias]);
+  }finally{
+   await pg.siteSettings.update({where:{id:'default'},data:{news:legacy,navigation:{featureControls:{wiki:true}}}});
+   await pg.user.updateMany({where:{id:{in:[other,closed]}},data:{customRoleId:null}});
+  }
+ },30000);
 
  it('moderates real author, private assets and concurrent revision without touching published or legacy data',async()=>{
   const http=request(app.getHttpServer()),auth=(r:request.Test,id=actor)=>r.set('Authorization',tokens[id]);
@@ -83,7 +150,7 @@ suite('Wiki contribution moderation with PostgreSQL 18',()=>{
   const submitted=(await submit(saved.revision).expect(201)).body;
   await submit(saved.revision).expect(409);
   const noticeKey=`wiki-review:${id}:${submitted.revision}`;
-  expect(await pg.adminNotification.findUnique({where:{eventKey:noticeKey}})).toMatchObject({kind:'WIKI_REVIEW',sourceId:id,path:'/admin/news?section=wiki',completedAt:null});
+  expect(await pg.adminNotification.findUnique({where:{eventKey:noticeKey}})).toMatchObject({kind:'WIKI_REVIEW',sourceId:id,path:'/admin/wiki?tab=moderation',completedAt:null});
   await save(submitted.revision,draft('Подмена проверки')).expect(409);
   await auth(http.get('/wiki/admin'),other).expect(403);
   const queue=(await auth(http.get('/wiki/admin'),admin).expect(200)).body;

@@ -56,13 +56,13 @@ try{
    else if(p==='/auth/legal-consent')value={legalReady:false};
    else if(p==='/site-settings'||p==='/site-settings/public')value={settings:{branding:{},catalogs:{},legal:{},homepage:{}}};
    else if(p.startsWith('/media/'))value={url:''};
-   else if(p==='/admin/inbox/summary')value={unread:!receipt&&!done?1:0};
+   else if(p==='/admin/inbox/summary')value={unread:!receipt&&!done?1:0,bySection:!receipt&&!done?{'/admin/components':1}:{}};
    else if(p==='/admin/inbox'){
     const status=done?'DONE':receipt?'READ':'UNREAD',filter=url.searchParams.get('status');
     const items=!filter||filter==='all'||filter===status.toLowerCase()?[{...notification,status,readAt:receipt?'2026-11-09T08:01:00Z':null,completedAt:done?'2026-11-09T08:02:00Z':null}]:[];
     value={items,counts:{total:1,unread:!receipt&&!done?1:0,read:receipt&&!done?1:0,done:done?1:0},nextCursor:null};
-   }else if(p.startsWith('/admin/inbox/')&&request.method()==='PATCH'){
-    const payload=request.postDataJSON();writes.push(payload.status);receipt=true;if(payload.status==='DONE')done=true;value={success:true};
+   }else if(p==='/admin/inbox/read'&&request.method()==='PATCH'){
+    const payload=request.postDataJSON();assert.deepEqual(payload,{ids:[notification.id]});writes.push('READ');receipt=true;value={readIds:payload.ids,counts:{total:1,unread:0,read:1,done:0}};
    }
    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(value)});
   });
@@ -70,17 +70,14 @@ try{
    await page.goto(base+'/admin/inbox');
    const cookie=page.getByRole('button',{name:'Только необходимые',exact:true});if(await cookie.isVisible())await cookie.click();
    await page.getByRole('heading',{name:notification.title,exact:true}).waitFor();
-   await page.getByRole('link',{name:'Уведомления: 1 непросмотренных',exact:true}).waitFor();
-   assert.equal(writes.length,0,'opening the inbox must not mark all events read');
-   await page.getByRole('button',{name:'Отметить просмотренным',exact:true}).click();
    await page.waitForFunction(()=>document.querySelector('.admin-inbox-card.is-read'));
    await page.getByRole('link',{name:'Уведомления: 0 непросмотренных',exact:true}).waitFor();
-   await page.getByRole('button',{name:'Отметить выполненным',exact:true}).click();
+   assert.deepEqual(writes,['READ'],'opening visible notice records only a personal receipt');
+   assert.equal(await page.getByRole('button',{name:/Отметить|Открыть раздел/}).count(),0);
+   done=true; // existing domain completion is still represented, not a UI action
+   await page.getByRole('button',{name:'Обновить',exact:true}).click();
    await page.waitForFunction(()=>document.querySelector('.admin-inbox-card.is-done'));
-   await page.getByRole('button',{name:/^Не просмотрено/}).click();await page.getByRole('heading',{name:'Уведомлений нет',exact:true}).waitFor();
-   await page.getByRole('button',{name:/^Выполнено/}).click();await page.getByRole('heading',{name:notification.title,exact:true}).waitFor();
-   assert.deepEqual(writes,['READ','DONE']);
-   await page.getByRole('button',{name:/^Открыть раздел/}).click();
+   await page.locator('a.admin-inbox-card').filter({has:page.getByRole('heading',{name:notification.title,exact:true})}).click();
    await page.waitForFunction(()=>document.querySelector('.component-request-queue'));
    assert.ok(page.url().endsWith('/admin/components?tab=requests'),'notification must open the request queue directly');
    await page.goto(base+'/admin/inbox');await page.getByRole('heading',{name:notification.title,exact:true}).waitFor();

@@ -38,8 +38,9 @@ const pages={
  'Бортжурнал':'garage-journal','USD Market':'market','Новости':'news','Партнёры':'partners','Регламент и правила':'rules','Юридические документы':'legal-documents','Сезоны':'seasons','Классы':'classes','Справочник автомобилей':'vehicle-catalog','Виброизоляция':'vibration','Комплектующие и запросы':'components',
  'Импорт':'import','История результатов':'historical-results','Контроль данных':'data-quality','Состояние системы':'system-health','Пользователи и доступы':'users','Медиатека':'media','Роли и права':'roles','Аудит действий':'audit','Шаблоны писем':'email-templates','Тестирование писем':'email-testing','Push-уведомления':'notifications','Настройки сайта':'site-settings',
  'Студии автозвука':'partners?section=usd-pro','Объединение автомобилей':'car-merges',
+ 'Статьи редакции':'wiki','Заявки и редакция':'wiki?tab=moderation','Форум':'wiki?tab=forum',
 };
-const departments=['Рабочий стол','Соревнования и судейство','Участники и автомобили','Контент и студии','USD Market','Аналитика и отчёты','Система и настройки'];
+const departments=['Рабочий стол','Соревнования и судейство','Участники и автомобили','Контент и студии','База знаний','USD Market','Аналитика и отчёты','Система и настройки'];
 const lanNames=['День соревнований','Регистрации','Инспекции','Результаты','Участники','Автомобили'];
 const urls=Object.fromEntries(Object.entries(pages).map(([label,tail])=>[label,'/admin'+(tail?'/'+tail:'')]));
 const admin={id:'synthetic-admin',email:'qa@example.invalid',role:'ADMIN'};
@@ -165,7 +166,7 @@ try{
     await open(p,true);await switcher(p).click();
    }else await switcher(p).click();
    await button(nav(p),'Соревнования и судейство').waitFor();await fit(p);
-   const count=await nav(p).getByRole('button').count();assert.equal(count,departments.length,'picker shows just the seven directions, not all destinations');
+   const count=await nav(p).getByRole('button').count();assert.equal(count,departments.length,'picker shows just the eight directions, not all destinations');
    const metrics=await nav(p).evaluate(el=>({h:el.clientHeight,scroll:el.scrollHeight}));
    if(width!==320)assert.ok(metrics.scroll<=metrics.h+1,'direction picker should fit without scrolling: '+JSON.stringify(metrics));
    await p.screenshot({path:join(out,'directions-'+width+'.png')});

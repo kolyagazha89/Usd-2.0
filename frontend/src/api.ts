@@ -208,6 +208,8 @@ export async function apiPostOnce<T=unknown>(path:string,body:unknown){return re
 /** Test-only provider intent: unlike general POST, a lost response must never be resubmitted by this client. */
 export async function apiPostTestPostIssue<T>(path:string,body:unknown){return request<T>(path,{method:'POST',body:JSON.stringify(body)},false);}
 export async function apiPatch<T=any>(path:string,body:any){return request<T>(path,{method:'PATCH',body:JSON.stringify(body)});}
+// Explicit notification navigation needs an immediately admitted receipt; never replay it after route/session changes.
+export async function markAdminInboxReadOnce(id:string){return request<{success:boolean}>('/admin/inbox/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({status:'READ'})},false);}
 export async function apiPut<T=any>(path:string,body:any){return request<T>(path,{method:'PUT',body:JSON.stringify(body)});}
 export async function apiDelete<T=any>(path:string){return request<T>(path,{method:'DELETE'});}
 

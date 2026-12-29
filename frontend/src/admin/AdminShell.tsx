@@ -1,7 +1,8 @@
 import {adminVehicleTeamRouteDenial} from '../navigation/accountAccess';
 import './competition-upgrade.css';
 import AdminGlobalSearch from './AdminGlobalSearch';
-import {AdminInboxBell} from './AdminInbox';
+import {wikiAdminPath,wikiAdminTab} from './wiki-admin-route';
+import {AdminInboxBell,AdminInboxCount,inboxSectionCount,useAdminInboxSummary,type AdminInboxSummary} from './AdminInbox';
 import {VENUE_ADMIN_HOME,venueAdminMenuAllowed} from './venue-admin-mode';
 import {bindAdminDrawerSwipe} from '../navigation/admin-drawer-swipe';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
@@ -14,6 +15,7 @@ const workspaces = [
  {id:'events',label:'Соревнования и судейство',icon:Flag},
  {id:'people',label:'Участники и автомобили',icon:Users},
  {id:'content',label:'Контент и студии',icon:BookOpen},
+ {id:'knowledge',label:'База знаний',icon:FileText},
  {id:'market',label:'USD Market',icon:Package},
  {id:'analytics',label:'Аналитика и отчёты',icon:BarChart3},
  {id:'system',label:'Система и настройки',icon:Settings2},
@@ -43,13 +45,15 @@ const nav = [
  {workspace:'people',label:'Комплектующие и запросы',path:'/admin/components',icon:Package,roles:['ADMIN']},
  {workspace:'people',label:'Виброизоляция',path:'/admin/vibration',icon:Layers,roles:['ADMIN']},
  {workspace:'content',label:'Новости',path:'/admin/news',icon:Bell,roles:['ADMIN']},
- {workspace:'content',label:'Форум',path:'/admin/wiki-forum',icon:FileText,roles:['ADMIN']},
  {workspace:'content',label:'Бортжурнал',path:'/admin/garage-journal',icon:FileText,roles:['ADMIN']},
  {workspace:'content',label:'Студии автозвука',path:'/admin/partners?section=usd-pro',icon:Users,roles:['ADMIN']},
  {workspace:'content',label:'Партнёры',path:'/admin/partners',icon:Users,roles:['ADMIN']},
  {workspace:'content',label:'Регламент и правила',path:'/admin/rules',icon:FileClock,roles:['ADMIN']},
  {workspace:'content',label:'Юридические документы',path:'/admin/legal-documents',icon:FileClock,roles:['ADMIN']},
  {workspace:'content',label:'Медиатека',path:'/admin/media',icon:Layers,roles:['ADMIN']},
+ {workspace:'knowledge',label:'Статьи редакции',path:wikiAdminPath(),icon:BookOpen,roles:['ADMIN']},
+ {workspace:'knowledge',label:'Заявки и редакция',path:wikiAdminPath('moderation'),icon:ClipboardCheck,roles:['ADMIN']},
+ {workspace:'knowledge',label:'Форум',path:wikiAdminPath('forum'),icon:FileText,roles:['ADMIN']},
  {workspace:'market',label:'USD Market',path:'/admin/market',icon:Package,roles:['ADMIN']},
  {workspace:'analytics',label:'Статистика',path:'/admin/statistics',icon:BarChart3,roles:['ADMIN']},
  {workspace:'analytics',label:'Отчёты по этапам',path:'/admin/stage-report',icon:FileText,roles:['ADMIN']},
@@ -99,6 +103,7 @@ function navPermissionModule(path:string):string {
 
 
 function currentNavItem(items:readonly NavItem[],path:string):NavItem|undefined{
+ const knowledge=wikiAdminTab(path);if(knowledge)return items.find(item=>item.path===wikiAdminPath(knowledge));
  const [rawPath,search='']=path.split('#',1)[0].split('?');
  const pathname=rawPath.replace(/\/$/,'')||'/';
  const query=new URLSearchParams(search);
@@ -112,9 +117,9 @@ function currentNavItem(items:readonly NavItem[],path:string):NavItem|undefined{
 
 type NavView=Workspace['id']|'index'|'route';
 
-function WorkspaceNav({items,spaces,current,activeItem,path,drawerOpen,onNavigate}:{
+function WorkspaceNav({items,spaces,current,activeItem,path,drawerOpen,onNavigate,summary}:{
  items:readonly NavItem[];spaces:readonly Workspace[];current:Workspace|undefined;
- activeItem:NavItem|undefined;path:string;drawerOpen:boolean;onNavigate:(path:string)=>void;
+ activeItem:NavItem|undefined;path:string;drawerOpen:boolean;onNavigate:(path:string)=>void;summary?:AdminInboxSummary;
 }){
  // Discard a transient menu choice on Back, a deep link or a newly opened drawer.
  // Do not key by URL: replacing all buttons loses keyboard focus on navigation.
@@ -161,25 +166,28 @@ function WorkspaceNav({items,spaces,current,activeItem,path,drawerOpen,onNavigat
   select(space.id);
  };
  const selectedItems=selectedWorkspace.id==='venue'?items:items.filter(i=>i.workspace===selectedWorkspace.id);
+ const workspaceCount=(id:Workspace['id'])=>id==='desk'?summary?.unread??0:items.filter(item=>item.workspace===id).reduce((sum,item)=>sum+inboxSectionCount(summary,item.path),0);
+ const unreadDescription=(count:number)=>count?count+' непросмотренных уведомлений':undefined;
+ const selectedCount=workspaceCount(selectedWorkspace.id);
  return <nav ref={navRef} aria-label="Основное меню" onKeyDown={event=>{
   if(!drawerOpen&&index&&event.key==='Escape'){event.preventDefault();event.stopPropagation();select(current?.id??selectedWorkspace.id);}
  }}>
   {index?<div className="sidebar-section workspace-index">
    <h2 className="workspace-caption">Направления USD</h2>
    {spaces.map(space=>{
-    const Icon=space.icon;
-    return <button type="button" className="workspace-option" key={space.id} aria-label={space.label} aria-description={space.id===current?.id?'Текущее направление':undefined} data-current-workspace={space.id===current?.id} onClick={()=>openWorkspace(space)}>
-     <Icon size={17} aria-hidden="true"/><span>{space.label}</span>{space.id===current?.id?<Check size={15} aria-hidden="true"/>:<ChevronRight size={14} aria-hidden="true"/>}
+    const Icon=space.icon,count=workspaceCount(space.id);
+    return <button type="button" className="workspace-option" key={space.id} aria-label={space.label} aria-description={[space.id===current?.id?'Текущее направление':null,unreadDescription(count)].filter(Boolean).join('. ')||undefined} data-current-workspace={space.id===current?.id} onClick={()=>openWorkspace(space)}>
+     <Icon size={17} aria-hidden="true"/><span className="workspace-option-label"><span>{space.label}</span><AdminInboxCount value={count}/></span>{space.id===current?.id?<Check size={15} aria-hidden="true"/>:<ChevronRight size={14} aria-hidden="true"/>}
     </button>;
    })}
   </div>:<div className="sidebar-section workspace-detail">
-   {spaces.length>1?<button type="button" className="workspace-switch" aria-label={'Сменить направление: '+selectedWorkspace.label} onClick={browse}>
-    <span><small>Направление</small><strong>{selectedWorkspace.label}</strong></span><ChevronsUpDown size={16} aria-hidden="true"/>
+   {spaces.length>1?<button type="button" className="workspace-switch" aria-label={'Сменить направление: '+selectedWorkspace.label} aria-description={unreadDescription(selectedCount)} onClick={browse}>
+    <span><small>Направление</small><strong className="workspace-option-label"><span>{selectedWorkspace.label}</span><AdminInboxCount value={selectedCount}/></strong></span><ChevronsUpDown size={16} aria-hidden="true"/>
    </button>:<h2 className="workspace-title">{selectedWorkspace.label}</h2>}
    <div className="workspace-links">{selectedItems.map(item=>{
-    const Icon=item.icon,active=item===activeItem;
-    return <button type="button" key={item.path} className={`nav-item ${active?'active':''}`} aria-current={active?'page':undefined} onClick={()=>onNavigate(active&&item.path==='/admin/market'?path:item.path)}>
-     <Icon size={17} aria-hidden="true"/><span>{item.label}</span>
+    const Icon=item.icon,active=item===activeItem,count=inboxSectionCount(summary,item.path);
+    return <button type="button" key={item.path} className={`nav-item ${active?'active':''}`} aria-current={active?'page':undefined} aria-description={unreadDescription(count)} onClick={()=>onNavigate(active&&item.path==='/admin/market'?path:item.path)}>
+     <Icon size={17} aria-hidden="true"/><span>{item.label}</span><AdminInboxCount value={count}/>
     </button>;
    })}</div>
   </div>}
@@ -189,6 +197,7 @@ function WorkspaceNav({items,spaces,current,activeItem,path,drawerOpen,onNavigat
 export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageContent,roleName,bootHidden}:{user:User;bootHidden?:boolean;path:string;go:(p:string)=>void;mobileOpen:boolean;setMobileOpen:(v:boolean)=>void;onLogout:()=>Promise<void>;PageContent:React.ComponentType<any>;roleName:Record<Role,string>}){
  const routePath=path.split('?')[0];
  const venueMode=(window as Window&{__USD_VENUE_MODE__?:unknown}).__USD_VENUE_MODE__===true;
+ const inbox=useAdminInboxSummary(!venueMode&&user.role==='ADMIN'&&!bootHidden?user.id:null);
  const shellRef=useRef<HTMLDivElement>(null),drawerState=useRef({mobileOpen,setMobileOpen});
  drawerState.current={mobileOpen,setMobileOpen};
  useEffect(()=>{
@@ -249,7 +258,7 @@ export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageC
  },[venueMode,user.role]);
  const visibleNav=nav.filter(item=>{
   if(!venueAdminMenuAllowed(item.path,venueMode))return false;
-  if(item.path==='/admin/wiki-forum'&&user.role!=='ADMIN')return false;
+  if(item.workspace==='knowledge'&&user.role!=='ADMIN')return false;
   if(item.path==='/admin/market'&&(user.role!=='ADMIN'||(!marketPilot&&routePath!=='/admin/market')))return false;
   if(user.role==='ADMIN')return true;
   if(user.customRoleId){
@@ -279,7 +288,7 @@ export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageC
     <button ref={closeButton} className="icon-button mobile-close" onClick={()=>setMobileOpen(false)} aria-label="Закрыть меню"><X size={18}/></button>
    </div>
    <WorkspaceNav key={JSON.stringify([user.id,user.customRoleId,venueMode])} items={visibleNav} spaces={spaces} current={current}
-    path={path} activeItem={activeItem} drawerOpen={expanded} onNavigate={navigate}/>
+    path={path} activeItem={activeItem} drawerOpen={expanded} onNavigate={navigate} summary={inbox.summary}/>
    <div className="sidebar-bottom">
     <div className="user-mini"><span className="avatar">{(user.email||'U').slice(0,1).toUpperCase()}</span><div><strong>{user.customRole?.name??roleName[user.role]}</strong><small>{user.email}</small></div></div>
     <button className="logout-button" onClick={()=>void onLogout()}><LogOut size={15}/>Выйти</button>
@@ -292,7 +301,7 @@ export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageC
     <div className="breadcrumb workspace-crumb" aria-label="Текущий раздел">
      {current&&current.label!==crumb&&<><span>{current.label}</span><ChevronRight size={12} aria-hidden="true"/></>}<strong>{crumb}</strong>
     </div>
-    <div className="topbar-actions">{!venueMode&&user.role==='ADMIN'&&<AdminGlobalSearch key={'search-'+user.id} go={go} path={path}/>} {!venueMode&&user.role==='ADMIN'&&<AdminInboxBell key={user.id} go={go}/>} {!venueMode&&<><button type="button" className="admin-site-switch" onClick={()=>go('/')} title="Вернуться на сайт" aria-label="Вернуться на сайт"><ArrowUpRight size={16}/><span>Вернуться на сайт</span></button><button type="button" className="admin-member-switch" onClick={()=>go('/participant')} title="Личный кабинет участника" aria-label="Мой кабинет"><UserRound size={16}/><span>Мой кабинет</span></button></>}<span className="role-pill" title={user.customRole?.name??roleName[user.role]}>{user.customRole?.name??roleName[user.role]}</span><button className="icon-button" onClick={()=>void onLogout()} title="Выйти"><LogOut size={17}/></button></div>
+    <div className="topbar-actions">{!venueMode&&user.role==='ADMIN'&&<AdminGlobalSearch key={'search-'+user.id} go={go} path={path}/>} {!venueMode&&user.role==='ADMIN'&&<AdminInboxBell go={go} summary={inbox.summary} failed={inbox.failed}/>} {!venueMode&&<><button type="button" className="admin-site-switch" onClick={()=>go('/')} title="Вернуться на сайт" aria-label="Вернуться на сайт"><ArrowUpRight size={16}/><span>Вернуться на сайт</span></button><button type="button" className="admin-member-switch" onClick={()=>go('/participant')} title="Личный кабинет участника" aria-label="Мой кабинет"><UserRound size={16}/><span>Мой кабинет</span></button></>}<span className="role-pill" title={user.customRole?.name??roleName[user.role]}>{user.customRole?.name??roleName[user.role]}</span><button className="icon-button" onClick={()=>void onLogout()} title="Выйти"><LogOut size={17}/></button></div>
    </header>
    {venueMode&&<div className="venue-admin-banner" role="status"><WifiOff size={18} aria-hidden="true"/><span><strong>USD · ЛОКАЛЬНЫЙ ЭТАП</strong> — регистрация, инспекция и результаты работают через сервер в Wi-Fi. Возврат на Ubuntu — кнопкой «USD — Онлайн» на ноутбуке.</span></div>}
    <main className="content"><PageContent path={path} go={go} user={user}/></main>

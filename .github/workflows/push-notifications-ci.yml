@@ -71,6 +71,13 @@ jobs:
         run: node scripts/push-browser-qa.mjs
       - name: Verify inbox actions and stable member dock during pending profile requests
         run: node scripts/member-loading-admin-inbox-browser-qa.mjs
+      - name: Verify grouped notification badges and personal visible read receipts across both browsers
+        env:
+          USD_QA_WIDTHS: '375,390,430,768,1024,1440,1920'
+          USD_QA_SHOTS: admin-inbox-navigation-qa
+        run: |
+          USD_BROWSER_ENGINE=chromium node scripts/admin-inbox-navigation-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/admin-inbox-navigation-browser-qa.mjs
       - name: Verify the exact studio notification landing screens
         run: node scripts/studio-push-routes-browser-qa.mjs
       - name: Save eight isolated browser scenarios and screenshots
@@ -81,4 +88,5 @@ jobs:
           path: |
             push-browser-qa/
             member-inbox-browser-qa/
+            admin-inbox-navigation-qa/
           retention-days: 7

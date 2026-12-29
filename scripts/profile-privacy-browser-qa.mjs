@@ -38,14 +38,23 @@ const saveLabel='Сохранить разрешения';
 const warningLabel='Скрыть профиль и публичную активность?';
 const consentChoices=identity=>({identity,city:false,team:false,results:false,car:false,profilePhoto:false,carPhoto:false,eventPhoto:false,promotionPhoto:false});
 const privacy='.usd-profile-privacy-notice';
-async function session({width,publicProfile=false,storedIdentity=publicProfile,guest=false,mismatch=false,reducedMotion='no-preference',cookie=true,mobile=false,record=false,protocolReady=false}){
+async function session({width,publicProfile=false,storedIdentity=publicProfile,guest=false,mismatch=false,reducedMotion='no-preference',cookie=true,mobile=false,record=false,protocolReady=false,focusNoticeOnMount=false}){
  const context=await browser.newContext({viewport:{width,height:900},reducedMotion,...(record?{recordVideo:{dir:output,size:{width,height:900}}}:{}),...(mobile?{hasTouch:true,userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'}:{})});
  const state={profile:{...participant,isPublic:publicProfile},consent:{participantId:mismatch?'other-profile':participant.id,publicProfileEnabled:publicProfile,choices:consentChoices(storedIdentity),currentVersion:'fixture-v1',confirmed:true,recordedAt:'2026-12-27T00:00:00.000Z',restrictions:'',publicationPendingReview:false},patches:[],consentPatches:[],protocolPatches:[],consentWrites:0,beforeConsentPatch:null,errors:[],profileReads:0,consentReads:0};
- await context.addInitScript(({cookie})=>{
+ await context.addInitScript(({cookie,focusNoticeOnMount})=>{
   if(cookie){localStorage.setItem('usd_cookie_notice_dismissed','2026-11-analytics-v2');localStorage.setItem('usd_traffic_analytics_consent_v1','no')}
   window.__publicationChanges=0;
   addEventListener('usd:participant-publication-changed',()=>window.__publicationChanges++);
- },{cookie});
+  if(focusNoticeOnMount){
+   // Focus the actual settings link as soon as the toast mounts. A busy
+   // test driver may not return from navigation before its 5s lifetime ends.
+   const observer=new MutationObserver(()=>{
+    const link=document.querySelector('.usd-profile-privacy-notice a[href="/participant?tab=profile&section=consents"]');
+    if(link){link.focus();if(document.activeElement===link)observer.disconnect()}
+   });
+   observer.observe(document,{subtree:true,childList:true});
+  }
+ },{cookie,focusNoticeOnMount});
  await context.route('**/*',async route=>{
   const request=route.request(),url=new URL(request.url());
   if(url.origin===base)return route.continue();
@@ -169,17 +178,18 @@ try{
  }else{
  await checkProtocolCheckbox();
  for(const width of widths){
-  const {context,page,state}=await session({width});
+  const {context,page,state}=await session({width,focusNoticeOnMount:true});
   try{
    await page.goto(base+'/');
    const notice=page.locator(privacy);
    await notice.getByText('Ваш профиль скрыт',{exact:true}).waitFor();
    const settingsLink=notice.getByRole('link',{name:'Открыть настройки'});
-   // Screenshot capture on shared CI may exceed the intentional 5s lifetime.
-   // Exercise the real keyboard focus pause before taking geometry and evidence;
-   // the independent un-focused expiry cases below still assert the 5s duration.
-   await settingsLink.focus();
-   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.usd-profile-privacy-track>span')).animationPlayState==='paused');
+   // The real focus event must pause the track before screenshot work.
+   // Hold one focused case longer than the ordinary lifetime; the independent
+   // unfocused cases below still assert the original 5s automatic expiry.
+   await page.waitForFunction(()=>document.activeElement?.matches('.usd-profile-privacy-notice a')&&getComputedStyle(document.querySelector('.usd-profile-privacy-track>span')).animationPlayState==='paused');
+   if(width===1440)await page.waitForTimeout(5500);
+   assert.equal(await settingsLink.evaluate(link=>document.activeElement===link),true);
    await checkGeometry(page);
    assert.equal(await notice.locator('.usd-profile-privacy-track>span').evaluate(e=>getComputedStyle(e).animationDuration),'5s');
    await page.screenshot({path:path.join(output,`${engine}-${width}-public-notice.png`)});

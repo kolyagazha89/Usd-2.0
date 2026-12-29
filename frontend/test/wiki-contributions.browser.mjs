@@ -16,8 +16,8 @@ const code=await build({stdin:{resolveDir:resolve('src/wiki'),loader:'tsx',conte
  import {WikiHub} from './PublicWiki';import {WikiForum} from '../wiki-forum/WikiForum';import {WikiModeration} from './WikiModeration';import {WikiContributionReader} from './WikiContributionReader';
  import {PremiumNavigation} from '../public/PremiumUI';import {AdminNavigationContext} from '../admin/AdminEntityLink';
  function App(){const [path,P]=useState(location.pathname+location.search);const go=p=>{history.pushState({},'',p);P(p)};useEffect(()=>{const back=()=>P(location.pathname+location.search);window.addEventListener('popstate',back);return()=>window.removeEventListener('popstate',back)},[]);
- return <PremiumNavigation.Provider value={go}><AdminNavigationContext.Provider value={{go,path}}><main className={path.startsWith('/admin')?'main':'main usd-live'}><nav className="fixture-nav"><button onClick={()=>go('/news?feed=wiki')}>База знаний</button><button onClick={()=>go('/admin/news?section=wiki')}>Рабочее место редакции</button></nav>
- {path.startsWith('/admin')?<WikiModeration/>:path.startsWith('/news/wiki-')?<WikiContributionReader id={path.split('?')[0].slice('/news/wiki-'.length)} legacyArticles={[]} path={path}/>:<WikiHub articles={[]} path={path} topic={new URLSearchParams(path.split('?')[1]||'').get('topic')||''} accountId="fixture-account" go={go} forum={<WikiForum path={path} accountId="fixture-account" go={go}/>}/>}</main></AdminNavigationContext.Provider></PremiumNavigation.Provider>}
+ return <PremiumNavigation.Provider value={go}><AdminNavigationContext.Provider value={{go,path}}><main className={path.startsWith('/admin')?'main':'main usd-live'}><nav className="fixture-nav"><button onClick={()=>go('/wiki')}>База знаний</button><button onClick={()=>go('/admin/news?section=wiki')}>Рабочее место редакции</button></nav>
+ {path.startsWith('/admin')?<WikiModeration/>:path.startsWith('/wiki/wiki-')?<WikiContributionReader id={path.split('?')[0].slice('/wiki/wiki-'.length)} legacyArticles={[]} path={path}/>:<WikiHub articles={[]} path={path} topic={new URLSearchParams(path.split('?')[1]||'').get('topic')||''} accountId="fixture-account" go={go} forum={<WikiForum path={path} accountId="fixture-account" go={go}/>}/>}</main></AdminNavigationContext.Provider></PremiumNavigation.Provider>}
  createRoot(document.getElementById('root')).render(<App/>);
  `},bundle:true,format:'esm',jsx:'automatic',write:false,outdir:'fixture',plugins:[{name:'synthetic-wiki-api',setup(b){
  b.onResolve({filter:/^\.\.\/api$/},()=>({path:'wiki-api',namespace:'wiki-fixture'}));
@@ -79,7 +79,7 @@ try{for(const engine of (process.env.USD_QA_BROWSER??'chromium,webkit').split(',
   row=null;published=null;publicAuthor=true;writes=[];ownReadFailure=false;
   const page=await browser.newPage({viewport:{width,height:980},reducedMotion:'reduce'});page.setDefaultTimeout(15000);
   try{
-   await page.goto(origin+'/news?feed=wiki');
+   await page.goto(origin+'/wiki');
    const wikiTabs=page.getByRole('navigation',{name:'Разделы базы знаний'});
    await wikiTabs.getByRole('link',{name:'Форум'}).click();await page.getByRole('link',{name:'Как настроить систему?'}).waitFor();
    assert.equal(await wikiTabs.getByRole('link',{name:'Форум'}).getAttribute('aria-current'),'page');

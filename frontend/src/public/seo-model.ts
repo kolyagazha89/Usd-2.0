@@ -1,3 +1,4 @@
+import {canonicalWikiPath} from '../wiki/wiki-route-model.ts';
 import {isPublicEquipmentEntry} from './equipment-entry.ts';
 import {visiblePartners} from './partner-model.ts';
 import {studioContact,studioWorkKey,studioWorkRoute} from '../studios/studio-model.ts';
@@ -44,9 +45,10 @@ const legalDocumentTitles:Record<string,string>={
  photoProfileConsent:'Согласие на публикацию профиля',
  officialProtocolConsent:'Согласие на публикацию ФИО и спортивных результатов',
 };
-const detailSections=new Set(['/participants','/teams','/cars','/news']);
+const detailSections=new Set(['/participants','/teams','/cars','/news','/wiki']);
 export function isIndexablePublicRoute(path:string):boolean{
- const route=path.split(/[?#]/,1)[0]||'/';
+ const route=canonicalWikiPath(path).split(/[?#]/,1)[0]||'/';
+ if(route==='/wiki')return true;
  if(Object.hasOwn(sections,route))return true;
  if(Object.hasOwn(legalDocumentTitles,route.startsWith('/documents/')&&route.split('/').length===3?route.slice('/documents/'.length):''))return true;
  if(/^\/stages\/[a-z0-9-]+$/i.test(route))return true;
@@ -59,14 +61,15 @@ export function isIndexablePublicRoute(path:string):boolean{
   return value.length>0&&value.length<=150&&!value.includes('/')&&!value.includes('\\')&&!/[?#]/.test(value);
  }catch{return false}
 }
-type SeoStudioSettings={partners?:unknown;features?:{usdPro?:boolean}};
+type SeoStudioSettings={partners?:unknown;news?:unknown;features?:{usdPro?:boolean;wiki?:boolean}};
 export function publicSeoMetadata(path:string,stage?:SeoStage|null,settings?:SeoStudioSettings):SeoMetadata{
- const route=path.split(/[?#]/,1)[0]||'/';
- const query=new URLSearchParams(path.split('?')[1]?.split('#')[0]??'');
- if(route==='/news'&&query.get('feed')==='wiki')return query.get('view')==='forum'
-  ?{title:'Форум автозвука — База знаний USD',description:'Вопросы, обсуждения и проверенные решения участников сообщества USD.',indexable:isIndexablePublicRoute(route)}
-  :{title:'База знаний USD — статьи и инструкции по автозвуку',description:'Статьи, практические инструкции и опыт участников с проверяемыми источниками.',indexable:isIndexablePublicRoute(route)};
- if(/^\/news\/wiki-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(route))return {title:'Статья — База знаний USD',description:'Материалы базы знаний по автозвуку: авторы, источники и редакционная проверка.',indexable:isIndexablePublicRoute(route)};
+ const canonical=canonicalWikiPath(path),route=canonical.split(/[?#]/,1)[0]||'/';
+ const query=new URLSearchParams(canonical.split('?')[1]?.split('#')[0]??'');
+ const wikiIndex=Boolean(settings?.features?.wiki===true&&query.get('view')!=='write'&&query.get('new')!=='1'&&isIndexablePublicRoute(route));
+ if(route==='/wiki')return query.get('view')==='forum'
+  ?{title:'Форум автозвука — База знаний USD',description:'Вопросы, обсуждения и проверенные решения участников сообщества USD.',indexable:wikiIndex&&!query.has('thread')}
+  :{title:'База знаний USD — статьи и инструкции по автозвуку',description:'Статьи, практические инструкции и опыт участников с проверяемыми источниками.',indexable:wikiIndex};
+ if(route.startsWith('/wiki/')){const publishedEditorial=Array.isArray(settings?.news)&&settings.news.some(row=>row?.wiki&&row.isPublished===true&&'/wiki/'+encodeURIComponent(String(row.id))===route);return {title:'Статья — База знаний USD',description:'Материалы базы знаний по автозвуку: авторы, источники и редакционная проверка.',indexable:wikiIndex&&publishedEditorial};}
  const project=studioWorkRoute(path);
  if(route==='/usd-pro'||project){
   const fallback={title:'Студии автозвука',description:'Каталог студий автозвука: услуги, контакты и примеры работ.',indexable:false};

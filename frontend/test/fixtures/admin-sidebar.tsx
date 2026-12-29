@@ -32,7 +32,7 @@ export async function runSidebarWorkflow() {
   assert.match(menu().querySelector('[aria-current="page"]')!.textContent!,/Пользователи и доступы/);
   assert.ok(!labels().includes('Инспекции'),'unrelated destinations do not consume sidebar height');
   await click(switcher());
-  assert.equal(menu().querySelectorAll('.workspace-option').length,6,'pilot-off Market is omitted');
+  assert.equal(menu().querySelectorAll('.workspace-option').length,7,'knowledge workspace is separate and pilot-off Market is omitted');
   assert.equal(labels().length,0,'workspace list replaces (does not expand above) all links');
   await selectSpace('Соревнования и судейство');
   assert.equal(navigated,'','browsing another workspace must not navigate away from a form');
@@ -47,6 +47,14 @@ export async function runSidebarWorkflow() {
   assert.equal(menu().querySelectorAll('[aria-current="page"]').length,1);
   await renderAt('/admin/partners?queue=1');
   assert.equal(menu().querySelector('[aria-current="page"]')!.textContent,'Партнёры');
+  await renderAt('/admin/wiki');
+  assert.match(switcher().getAttribute('aria-label')!,/База знаний/);
+  assert.deepEqual(labels(),['Статьи редакции','Заявки и редакция','Форум']);
+  assert.equal(menu().querySelector('[aria-current="page"]')!.textContent,'Статьи редакции');
+  await renderAt('/admin/wiki?tab=moderation');assert.equal(menu().querySelector('[aria-current="page"]')!.textContent,'Заявки и редакция');
+  await renderAt('/admin/news?section=wiki');assert.equal(menu().querySelector('[aria-current="page"]')!.textContent,'Статьи редакции');
+  await renderAt('/admin/wiki-forum');assert.equal(menu().querySelector('[aria-current="page"]')!.textContent,'Форум');
+  await renderAt('/admin/news');assert.equal(menu().querySelector('[aria-current="page"]')!.textContent,'Новости');assert.ok(!labels().includes('Форум'));
   await renderAt('/admin/cars/configurations?carId=example');
   assert.match(switcher().textContent!,/Участники и автомобили/);
   assert.equal(menu().querySelector('[aria-current="page"]')!.textContent,'Автомобили');

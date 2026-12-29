@@ -34,3 +34,28 @@ body .app-shell .main .content .news-workbench-results {min-width:0}
 @media(max-width:380px) {
   body .app-shell .main .content .news-workbench-toolbar {grid-template-columns:minmax(0,1fr)}
 }
+/* The collapsed filter occupies a whole row on mobile. Let search use that
+   same width, and keep editorial title/description together in each card. */
+body .app-shell .main .content .news-workbench-results .data-table tbody td.row-actions{
+ justify-content:flex-start!important;flex-wrap:wrap!important;overflow:visible!important;
+}
+@media(max-width:750px){
+ body .app-shell .main .content .news-workbench-toolbar{grid-template-columns:minmax(0,1fr)}
+ body .app-shell .main .content .news-workbench-results .data-table tbody td[data-label="Заголовок"]{
+  display:block!important;text-align:left!important;padding-bottom:10px!important;border-bottom:1px solid #e6e9ef!important;
+ }
+ body .app-shell .main .content .news-workbench-results .data-table tbody td[data-label="Заголовок"]::before{display:none!important}
+ body .app-shell .main .content .news-workbench-results .data-table tbody td[data-label="Заголовок"] strong{
+  display:block!important;font-size:15px!important;line-height:1.35!important;overflow-wrap:anywhere!important;
+ }
+ body .app-shell .main .content .news-workbench-results .data-table tbody td[data-label="Заголовок"] .table-sub{
+  font-size:12px!important;line-height:1.45!important;overflow-wrap:anywhere!important;margin-top:5px!important;
+ }
+}
+/* Reserve a consistent desktop action column instead of a different line
+   break for "Скрыть" and the longer "Опубликовать". */
+@media(min-width:1440px){
+ body .app-shell .main .content .news-workbench-results .data-table tbody td.row-actions{
+  min-width:320px;max-width:none!important;
+ }
+}

@@ -7,7 +7,8 @@ import {commercialStorefrontNavigationOpen} from '../market/market-commercial-la
 import {readStudioProfile} from './studio-profile';
 import {retainStudioArticlesInPartnerPatch} from './studio-admin-article-floor';
 import {fromStudioApplication,isStudioPlacement,publicPartnerCard,retainStudioOwnerVisibilityInPartnerPatch,studioPlacement} from './studio-placement';
-import {readWikiEditorial,visibleWikiArticle} from './wiki-editorial';
+import {isWikiCmsRow,readWikiEditorial,visibleWikiArticle} from './wiki-editorial';
+import {ordinaryCmsNews,mergeDelegatedCmsNews,delegatedFeaturePatch} from './wiki-cms-authority';
 import {marketSandboxEnabled} from '../market/market-sandbox-policy';
 import {planBrandMerge, assertMergedCatalogAliasesPreserved, type MergeInput} from './component-brand-merge';
 import {catalogRevision, lockSiteSettings} from './catalog-concurrency';
@@ -440,7 +441,7 @@ export class SiteSettingsService{
       return {...row,partners:partners.map(partner=>active.has(asStudioObject(partner).id as string)?studioMetadataOnly(partner):partner)};
     },{isolationLevel:'RepeatableRead'});
   }
-  async getAdmin(){const row=await this.effectiveSettingsSource();const settings=this.shape(row);settings.catalogs={...settings.catalogs,_revision:catalogRevision(row?.catalogs)};return {success:true,settings:{...settings,_newsArticleFormat:2,_newsRevision:siteContentRevision(settings.news),_partnersRevision:siteContentRevision(settings.partners),_marketRevision:siteContentRevision([settings.market])}};}
+  async getAdmin(role:'ADMIN'|'PARTICIPANT'='ADMIN'){const row=await this.effectiveSettingsSource();const settings=this.shape(row);if(role!=='ADMIN')settings.news=ordinaryCmsNews(settings.news);settings.catalogs={...settings.catalogs,_revision:catalogRevision(row?.catalogs)};return {success:true,settings:{...settings,_newsArticleFormat:2,_newsRevision:siteContentRevision(settings.news),_partnersRevision:siteContentRevision(settings.partners),_marketRevision:siteContentRevision([settings.market])}};}
   // Account pages need only the configured logo, not the public news, studio
   // portfolios, legal documents or catalogs. An empty installation is valid.
   async getPublicBranding() {
@@ -520,7 +521,7 @@ export class SiteSettingsService{
           return projected?[projected]:[];
         }),
         news: s.news.filter((item: any) => item&&typeof item==='object'&&!Array.isArray(item)&&item.isPublished!==false&&
-          (item.wiki===undefined||item.wiki===null||(s.featureControls?.wiki===true&&visibleWikiArticle(item)))).map((item: any) => ({
+          (!isWikiCmsRow(item)||(s.featureControls?.wiki===true&&visibleWikiArticle(item)))).map((item: any) => ({
             ...Object.fromEntries(Object.entries(item).filter(([key])=>
               ['id','title','excerpt','body','photoUrl','url','isPublished','publishedAt','createdAt'].includes(key))),
             ...(Array.isArray(item.blocks)?{blocks:readNewsBlocks(item),...(item.articleFormat===2?{articleFormat:2}:{})}:{}),
@@ -617,7 +618,7 @@ export class SiteSettingsService{
       return {success:true,models:plan.models,collisions:plan.collisions};
     });
   }
-  async update(input:Partial<SiteSettingsShape>,userId:string){
+  async update(input:Partial<SiteSettingsShape>,userId:string,role:'ADMIN'|'PARTICIPANT'='ADMIN'){
     const sections = Object.keys(input ?? {}).filter(key=>key!=='_marketRevision');
     let phase: 'read' | 'merge' | 'upsert' | 'audit' = 'read';
     try {
@@ -643,7 +644,8 @@ export class SiteSettingsService{
       // A stale ADMIN page must not silently replace another ADMIN's news,
       // partner logo layout, publishing status or historical CMS content.
       const contentInput=input as Partial<SiteSettingsShape>&{_newsRevision?:string;_newsWriterVersion?:number;_partnersRevision?:string;_marketRevision?:string};
-      if(input.news!==undefined&&contentInput._newsRevision!==siteContentRevision(current.news))
+      const editableNews=role==='ADMIN'?current.news:ordinaryCmsNews(current.news);
+      if(input.news!==undefined&&contentInput._newsRevision!==siteContentRevision(editableNews))
         throw new ConflictException('Новости изменились другим администратором. Обновите страницу и повторите действие.');
       if(input.partners!==undefined&&contentInput._partnersRevision!==siteContentRevision(current.partners))
         throw new ConflictException('Партнёры изменились другим администратором. Обновите страницу и повторите действие.');
@@ -654,6 +656,8 @@ export class SiteSettingsService{
       if(incomingCatalogs) delete incomingCatalogs._revision;
       if(incomingCatalogs) assertMergedCatalogAliasesPreserved(current.catalogs,incomingCatalogs);
       input={...input,catalogs:incomingCatalogs};
+      if(role!=='ADMIN'&&input.featureControls!==undefined)
+        input={...input,featureControls:delegatedFeaturePatch(input.featureControls,current.featureControls?.wiki) as FeatureControls};
       phase = 'merge';
       this.validateHomepage(input.homepage);
       this.validateNavigation(input.navigation);
@@ -663,7 +667,12 @@ export class SiteSettingsService{
       input={...input,partners:retainStudioOwnerVisibilityInPartnerPatch(
         retainStudioArticlesInPartnerPatch(input.partners,current.partners),current.partners)};
       this.validatePartners(input.partners,current.partners);
-      const newsAssetIds=this.validateNews(input.news,current.news,contentInput._newsWriterVersion);
+      // Check admission before validating ordinary data and only validate the
+      // delegated replacement slice. Historical private rows stay unmodified
+      // even if they contain old malformed content/IDs.
+      const mergedNews=role!=='ADMIN'&&input.news!==undefined
+        ?mergeDelegatedCmsNews(current.news,input.news):input.news;
+      const newsAssetIds=this.validateNews(input.news,editableNews,contentInput._newsWriterVersion);
       if(newsAssetIds.size){
         const existing=await tx.mediaUpload.findMany({where:{targetType:'SITE_ASSET',targetId:{in:[...newsAssetIds]},
           completedAt:{not:null},contentType:{in:['image/jpeg','image/png','image/webp']}},select:{targetId:true}});
@@ -729,7 +738,7 @@ export class SiteSettingsService{
         contacts:input.contacts??current.contacts,
         social:input.social??current.social,seo:input.seo??current.seo,legal,
         footer:input.footer??current.footer,registration,
-        catalogs:this.merge(current.catalogs,input.catalogs),partners:input.partners??current.partners,news:input.news??current.news,
+        catalogs:this.merge(current.catalogs,input.catalogs),partners:input.partners??current.partners,news:mergedNews??current.news,
       };
       phase = 'upsert';
       // Site settings are persisted as JSON columns. Normalize the merged settings
@@ -754,7 +763,7 @@ export class SiteSettingsService{
       });
       phase = 'audit';
       await tx.auditLog.create({data:{userId,action:'SITE_SETTINGS_UPDATED',entity:'SiteSettings',entityId:'default',metadata:{sections}}});
-      const settings=this.shape({...row,partners:await effectiveStudioRows(tx,row.partners)});settings.catalogs={...settings.catalogs,_revision:catalogRevision(row.catalogs)};
+      const settings=this.shape({...row,partners:await effectiveStudioRows(tx,row.partners)});if(role!=='ADMIN')settings.news=ordinaryCmsNews(settings.news);settings.catalogs={...settings.catalogs,_revision:catalogRevision(row.catalogs)};
       return {success:true,settings:{...settings,_newsArticleFormat:2,_newsRevision:siteContentRevision(settings.news),_partnersRevision:siteContentRevision(settings.partners),_marketRevision:siteContentRevision([settings.market])}};
       });
     } catch (error) {

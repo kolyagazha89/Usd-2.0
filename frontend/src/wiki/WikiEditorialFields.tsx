@@ -1,13 +1,13 @@
 import {newWikiEditorial,wikiTopics,type WikiEditorial,type WikiSource} from './wiki-model';
 
-export function WikiEditorialFields({value,onChange}:{value:WikiEditorial|null;onChange:(value:WikiEditorial|null)=>void}){
+export function WikiEditorialFields({value,onChange,locked=false}:{value:WikiEditorial|null;onChange:(value:WikiEditorial|null)=>void;locked?:boolean}){
  function sourceAt(index:number,part:Partial<WikiSource>){
   if(value)onChange({...value,sources:value.sources.map((row,i)=>i===index?{...row,...part}:row)});
  }
  return <>
-  <label>Раздел публикации<select value={value?'wiki':'news'} onChange={event=>onChange(event.target.value==='wiki'?newWikiEditorial():null)}>
+  {!locked&&<label>Раздел публикации<select value={value?'wiki':'news'} onChange={event=>onChange(event.target.value==='wiki'?newWikiEditorial():null)}>
    <option value="news">Новости USD</option><option value="wiki">База знаний</option>
-  </select></label>
+  </select></label>}
   {value&&<div className="settings-field-wide panel" aria-label="Данные статьи базы знаний">
    <h3>Редакционные данные</h3><p className="settings-help">Для публикации нужны текст, автор, дата последней проверки и хотя бы один источник. Черновик можно сохранить пустым.</p>
    <div className="settings-form-grid">
