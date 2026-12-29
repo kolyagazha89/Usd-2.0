@@ -433,7 +433,7 @@ export class WikiForumService{
   const category=await tx.wikiForumCategory.findUnique({where:{id:thread.categoryId},select:{slug:true}});
   const topic=category?.slug==='basics'?'BASICS':category?.slug==='installation'?'INSTALLATION':category?.slug==='tuning'||category?.slug==='competition'?'MEASUREMENTS':'COMPONENTS';
   return {sourceThreadId:thread.id,authorUserId:best.post.authorUserId,authorParticipantId:best.post.authorParticipantId,threadVersion:thread.version,postId:best.post.id,postVersion:best.post.version,draft:{title:thread.title.replace(/\s+/gu,' ').trim(),
-   excerpt:best.post.plainText.replace(/\s+/gu,' ').trim().slice(0,240),topic,blocks:best.post.document,sources:[{label:'Обсуждение и принятое решение',href:'https://usd-russia.ru/news?feed=wiki&view=forum&thread='+thread.id}]}};
+   excerpt:best.post.plainText.replace(/\s+/gu,' ').trim().slice(0,240),topic,blocks:best.post.document,sources:[{label:'Обсуждение и принятое решение',href:'https://usd-russia.ru/wiki?view=forum&thread='+thread.id}]}};
  }
  promotionPreview(actor:Actor,id:string){return this.db.$transaction(async tx=>{
   await this.settings(tx,true);await this.lockActor(tx,actor,true);

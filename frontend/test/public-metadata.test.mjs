@@ -94,8 +94,8 @@ test('hydrated staging metadata stays noindex for otherwise indexable routes', a
 });
 
 
-test('knowledge library rebrand preserves every existing canonical route',()=>{
+test('knowledge library aliases resolve to its standalone canonical route',()=>{
  const origin='https://usd-russia.ru';
- for(const path of ['/news?feed=wiki','/news?feed=wiki&view=forum','/news?feed=wiki&view=write'])assert.equal(canonicalForRoute(path,undefined,origin),origin+'/news');
- const article='/news/wiki-f0000001-aaaa-4bbb-8ccc-ddddeeeeeeee';assert.equal(canonicalForRoute(article,undefined,origin),origin+article);
+ for(const path of ['/news?feed=wiki','/news?feed=wiki&view=forum','/news?feed=wiki&view=write'])assert.equal(canonicalForRoute(path,undefined,origin),origin+'/wiki');
+ const article='/news/wiki-f0000001-aaaa-4bbb-8ccc-ddddeeeeeeee';assert.equal(canonicalForRoute(article,undefined,origin),origin+article.replace('/news','/wiki'));
 });

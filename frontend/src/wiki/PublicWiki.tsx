@@ -25,7 +25,7 @@ export function WikiSources({editorial}:{editorial:WikiEditorial}){
 }
 export function RelatedWikiArticles({article,articles}:{article:WikiArticle;articles:WikiArticle[]}){
  const remote=useWikiRead<WikiPage<WikiPublicArticle>>('/wiki/public?'+new URLSearchParams({topic:article.wiki.topic,q:'',page:'0'}));
- const legacy=wikiRelatedArticles(articles,article).map(row=>({id:'legacy:'+row.id,title:row.title,path:'/news/'+encodeURIComponent(row.id)}));
+ const legacy=wikiRelatedArticles(articles,article).map(row=>({id:'legacy:'+row.id,title:row.title,path:'/wiki/'+encodeURIComponent(row.id)}));
  const community=(Array.isArray(remote.data?.items)?remote.data.items:[]).filter(row=>row.id!==article.id&&row.wiki?.topic===article.wiki.topic).map(row=>({id:'public:'+row.id,title:row.title,path:wikiArticlePath(row.id)}));
  const related=[...community,...legacy].slice(0,3);
  return <section className="usd-wiki-related" aria-label="По этой теме">
@@ -46,10 +46,10 @@ export function PublicWikiIndex({articles,topic,path=wikiPath,go}:{articles:Wiki
  const remote=useWikiRead<WikiPage<WikiPublicArticle>>('/wiki/public?'+new URLSearchParams({topic,q:settled,page:String(effectivePage)}));
  const pending=settled!==query||remote.loading;
  const legacy=effectivePage===0?wikiFilter(articles,topic,query):[],community=Array.isArray(remote.data?.items)&&settled===query?remote.data.items:[];
- const entries=[...legacy.map(article=>({article,path:'/news/'+encodeURIComponent(article.id),participantId:undefined})),...community.map(article=>({article,path:wikiArticlePath(article.id),participantId:article.authorParticipantId}))];
+ const entries=[...legacy.map(article=>({article,path:'/wiki/'+encodeURIComponent(article.id),participantId:undefined})),...community.map(article=>({article,path:wikiArticlePath(article.id),participantId:article.authorParticipantId}))];
  const href=(nextTopic:string,nextPage=0)=>wikiCatalogPath(nextTopic,query,nextPage);
  // A debounced search is shareable without adding one history entry per key.
- useEffect(()=>{if(query!==settled||query===urlQuery||typeof window==='undefined')return;const current=new URL(window.location.href);if(current.pathname!=='/news'||current.searchParams.get('feed')!=='wiki'||current.searchParams.has('view'))return;window.history.replaceState(window.history.state,'',wikiCatalogPath(topic,query,effectivePage))},[query,settled,urlQuery,topic,effectivePage]);
+ useEffect(()=>{if(query!==settled||query===urlQuery||typeof window==='undefined')return;const current=new URL(window.location.href);if(current.pathname!=='/wiki'||current.searchParams.has('view'))return;window.history.replaceState(window.history.state,'',wikiCatalogPath(topic,query,effectivePage))},[query,settled,urlQuery,topic,effectivePage]);
  const hasNext=!pending&&!remote.failed&&remote.data?.hasMore;
  return <section className="p-section usd-wiki usd-wiki-catalog" aria-label="База знаний USD">
   <div className="usd-wiki-search-deck">

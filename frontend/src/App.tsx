@@ -1,3 +1,4 @@
+import {canonicalWikiPath} from './wiki/wiki-route-model';
 import {publicQueryNavigationEvent} from './public/use-public-query';
 import {allowJudgingExit,allowJudgingHistoryChange,routeState} from './navigation/judgingExit';
 import {environmentTitle} from './public/metadata-model';
@@ -41,6 +42,8 @@ function initialInstalledPath():string {
   if(entry!==current)history.replaceState({},'',entry);
   return entry;
  }
+ const alias=canonicalWikiPath(current);
+ if(alias!==current){history.replaceState(history.state,'',alias);return alias;}
  const standalone=window.matchMedia?.('(display-mode: standalone)').matches ||
    (window.navigator as Navigator & {standalone?:boolean}).standalone===true;
  if(!standalone)return current;
@@ -98,7 +101,7 @@ export default function App(){
  useEffect(()=>{if(isVenueLan()&&location.pathname==='/venue/live'){setBooting(false)}else{refresh().then(r=>setUser(r?.user??null)).finally(()=>setBooting(false))}const f=()=>{
   journalExiting.current=false;
   if(!allowJudgingHistoryChange()||!allowJournalWriterHistoryChange()){setMobileOpen(false);return}
-  onHistoryNavigation();const original=location.pathname+location.search;const next=onMarketHost()?shopHostPath(original):venueEntryPath(original,isVenueLan());if(next!==original)history.replaceState({},'',next);setPath(next)};addEventListener('popstate',f);return()=>removeEventListener('popstate',f)},[]);
+  onHistoryNavigation();const original=location.pathname+location.search;const next=onMarketHost()?shopHostPath(original):isVenueLan()?venueEntryPath(original,true):canonicalWikiPath(original);if(next!==original)history.replaceState({},'',next);setPath(next)};addEventListener('popstate',f);return()=>removeEventListener('popstate',f)},[]);
  useEffect(()=>{
   const onExpired=()=>{
    const current=location.pathname+location.search,account=writerAccount.current;
@@ -122,7 +125,7 @@ export default function App(){
   beforeNavigate();history.replaceState(routeState(),'',target);setPath(target);
  };
  const commitRoute=(p:string,journalInput?:JournalWriterSeed)=>{
-  const next=shopHost?shopHostPath(p):venueEntryPath(p,isVenueLan());
+  const next=shopHost?shopHostPath(p):isVenueLan()?venueEntryPath(p,true):canonicalWikiPath(p);
   beforeNavigate();
   const source=journalWriterReturn(next,location.pathname+location.search);
   setWriterNotice(null);

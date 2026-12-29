@@ -139,11 +139,14 @@ test('feature-gated deep links and reloads match the exact SPA routes without in
 });
 
 
-test('knowledge library and forum use Russian public metadata without changing indexability',()=>{
- for(const path of ['/news?feed=wiki','/news?feed=wiki&topic=INSTALLATION','/news?feed=wiki&view=write']){
-  const meta=publicSeoMetadata(path);assert.equal(meta.title,'База знаний USD — статьи и инструкции по автозвуку');assert.equal(meta.indexable,isIndexablePublicRoute('/news'));
+test('standalone knowledge library metadata respects feature visibility and editor privacy',()=>{
+ const enabled={features:{wiki:true}},disabled={features:{wiki:false}};
+ for(const path of ['/wiki','/wiki?topic=INSTALLATION','/news?feed=wiki']){
+  const meta=publicSeoMetadata(path,undefined,enabled);assert.equal(meta.title,'База знаний USD — статьи и инструкции по автозвуку');assert.equal(meta.indexable,true);
+  assert.equal(publicSeoMetadata(path,undefined,disabled).indexable,false);assert.equal(publicSeoMetadata(path).indexable,false);
  }
- assert.equal(publicSeoMetadata('/news?feed=wiki&view=forum').title,'Форум автозвука — База знаний USD');
- assert.equal(publicSeoMetadata('/news/wiki-f0000001-aaaa-4bbb-8ccc-ddddeeeeeeee').title,'Статья — База знаний USD');
+ assert.equal(publicSeoMetadata('/wiki?view=write',undefined,enabled).indexable,false);
+ assert.equal(publicSeoMetadata('/wiki?view=forum',undefined,enabled).title,'Форум автозвука — База знаний USD');
+ assert.equal(publicSeoMetadata('/news/wiki-f0000001-aaaa-4bbb-8ccc-ddddeeeeeeee',undefined,enabled).title,'Статья — База знаний USD');
  assert.equal(publicSeoMetadata('/news?feed=garage').title,publicSeoMetadata('/news').title);
 });

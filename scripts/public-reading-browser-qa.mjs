@@ -34,13 +34,13 @@ const base='http://127.0.0.1:'+server.address().port;
 if(out)await mkdir(out,{recursive:true});
 try{
  for(const width of (process.env.USD_READING_WIDTHS||'320,375,390,430,768,1024,1440,1920').split(',').map(Number)){
-  const c=await b.newContext({viewport:{width,height:width<600?844:920},reducedMotion:'reduce',serviceWorkers:'block'});
-  let signedIn=false,feedEnabled=true,wikiEnabled=true,feedFailure=false,feedEmpty=false;
+  const c=await b.newContext({viewport:{width,height:width<600?844:920},reducedMotion:'reduce',serviceWorkers:'block',...(out&&width===390&&!baseline?{recordVideo:{dir:out,size:{width:390,height:844}}}:{})});
+  let signedIn=false,feedEnabled=true,wikiEnabled=true,feedFailure=false,feedEmpty=false;const calls=[];
   const user={id:'fixture-account',email:'account@example.invalid',role:'PARTICIPANT',participantId:athlete.id};
   await c.route('**/*',route=>{
    const url=new URL(route.request().url());if(url.origin===base)return route.continue();
    if(!isCandidateApiRequest(url))return route.abort();
-   const p=url.pathname;
+   const p=url.pathname;calls.push(p);
    if(p==='/auth/refresh')return signedIn?route.fulfill({json:{accessToken:'synthetic-fixture',user}}):route.fulfill({status:401,json:{}});
    if(p==='/auth/me')return route.fulfill({json:user});
    if(p.endsWith('/follow'))return route.fulfill({json:{following:route.request().method()==='PUT'}});
@@ -48,6 +48,9 @@ try{
    if(route.request().method()!=='GET')return route.abort();
    let data=[];
    if(p==='/site-settings/public')data={settings:{features:{wiki:wikiEnabled,communityFollows:true},homepage:{blocks:[]},branding:{},news:[news,article,{...article,id:'hidden-article',title:'Скрытый материал',isPublished:false}],partners:[],legal:{}}};
+   else if(p==='/wiki/public')data={items:[],hasMore:false};
+   else if(p==='/wiki/forum/categories')data={items:[{id:'one',slug:'installation',title:'Установка',description:'Практические вопросы',threads:0}]};
+   else if(p==='/wiki/forum/threads')data={items:[],hasMore:false,page:0};
    else if(p==='/cars/fixture-car')data=car;
    else if(p==='/participants/pilot')data=athlete;
    else if(p==='/garage-journal/public/feed'||p==='/garage-journal/feed/following')data={enabled:feedEnabled,items:feedEnabled&&!feedEmpty?[story]:[],hasMore:!url.searchParams.get('page')||url.searchParams.get('page')==='0'};
@@ -63,7 +66,7 @@ try{
    assert.ok(boxes.length>0,slug+' missing controls');
    if(!baseline){for(const [h,w,left,right] of boxes){assert.ok(h>=44&&w>=44,slug+' small target '+[h,w]);assert.ok(left>=0&&right<=width+1,slug+' clipped: '+[left,right,width]);}
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'page overflow '+slug);}
-   if(out&&[390,1440].includes(width)){await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:resolve(out,engine+'-'+width+'-'+slug+'.png')});}
+   if(out){await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:resolve(out,engine+'-'+width+'-'+slug+'.png')});}
   };
   const nav=page.getByRole('navigation',{name:'Ленты USD'}),topics=page.getByRole('navigation',{name:'Темы базы знаний'}),filters=page.getByRole('navigation',{name:'Показать бортжурналы'});
   const compactTopics=!baseline&&width<=600,topicSelect=page.getByRole('combobox',{name:'Тема',exact:true}),topicControl=compactTopics?topicSelect:topics;
@@ -87,9 +90,25 @@ try{
   await signIn.waitFor();
   assert.equal(new URL(await signIn.getAttribute('href'),base).searchParams.get('next'),'/news?feed=garage&view=following');
   await inspect(page.locator('.garage-news-tabs a,.garage-feed-filter a,.garage-feed-empty a'),'guest-subscriptions');
-  await nav.getByRole('link',{name:knowledgeLabel}).click();
-  await selected(nav,knowledgeLabel);if(compactTopics){await topicSelect.waitFor();assert.equal(await topicSelect.inputValue(),'');}else await selected(topics,'Все темы');if(!baseline)await page.getByRole('heading',{name:'База знаний USD',exact:true,level:1}).waitFor();
+  if(baseline){await nav.getByRole('link',{name:knowledgeLabel}).click();await selected(nav,knowledgeLabel)}else{
+   assert.equal(await nav.getByRole('link',{name:knowledgeLabel}).count(),0,'knowledge base is not a news tab');
+   await page.getByRole('button',{name:'Открыть меню',exact:true}).click();
+   const link=page.getByRole('navigation',{name:'Основная навигация'}).getByRole('link',{name:knowledgeLabel,exact:true});
+   assert.equal(await link.getAttribute('href'),'/wiki');await link.click();await page.waitForURL(base+'/wiki');
+   assert.equal(await nav.count(),0,'standalone knowledge base never mounts feed tabs');
+   assert.equal(await page.locator('.public-page-kicker').count(),0);
+  }
+  if(compactTopics){await topicSelect.waitFor();assert.equal(await topicSelect.inputValue(),'');}else await selected(topics,'Все темы');if(!baseline)await page.getByRole('heading',{name:'База знаний USD',exact:true,level:1}).waitFor();
   await inspect(page.locator('.garage-news-tabs a,.usd-wiki-topics a:visible,.usd-wiki-topic-select select:visible'),'wiki');
+  if(!baseline){
+   await page.getByRole('link',{name:'Форум',exact:true}).click();await page.waitForURL(base+'/wiki?view=forum');await page.locator('.usd-wiki-hub').waitFor();
+   assert.equal(await nav.count(),0);await inspect(page.locator('.usd-wiki-main-tabs a'),'forum');
+   await page.getByRole('link',{name:'Статьи',exact:true}).click();await page.waitForURL(base+'/wiki');
+   await page.goto(base+'/news?feed=wiki&topic=INSTALLATION',{waitUntil:'domcontentloaded'});await page.waitForURL(base+'/wiki?topic=INSTALLATION');await page.getByText(article.title,{exact:true}).waitFor();
+   await page.goto(base+'/news/fixture-wiki',{waitUntil:'domcontentloaded'});await page.waitForURL(base+'/wiki/fixture-wiki');await page.getByRole('heading',{name:article.title,exact:true}).waitFor();
+   assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'),base+'/wiki/fixture-wiki');
+   await page.getByRole('link',{name:'К базе знаний',exact:true}).click();await page.waitForURL(base+'/wiki');
+  }
   if(compactTopics){await topicSelect.selectOption('INSTALLATION');assert.equal(await topicSelect.inputValue(),'INSTALLATION');}else {await topics.getByRole('link',{name:'Установка'}).click();await selected(topics,'Установка');}
   const search=page.getByRole('searchbox',{name:'Поиск по базе знаний'});
   await search.fill('Алексей');await page.getByText(article.title,{exact:true}).waitFor();
@@ -119,7 +138,7 @@ try{
    const delayedPattern='https://api.usd-russia.ru/garage-journal/public/feed?*';
    const network=async route=>{seen();await delayed;await route.fulfill({json:{enabled:true,items:[story],hasMore:false}});served()};
    await page.route(delayedPattern,network);
-   await nav.getByRole('link',{name:knowledgeLabel}).click();await topicControl.waitFor();await requested;
+   await nav.getByRole('link',{name:'Новости USD',exact:true}).click();await requested;
    assert.equal(await nav.getByRole('link',{name:'Бортжурналы'}).count(),1,'confirmed feed navigation does not jump away while changing editions');
    permit();await fulfilled;await page.unroute(delayedPattern,network);
    // Disabled feature and an empty / failed feed must not render stale published content.
@@ -128,7 +147,12 @@ try{
    feedFailure=true;await page.reload();// wait for the real error, not timing
    const retry=page.getByRole('button',{name:'Повторить',exact:true});await retry.waitFor();
    feedFailure=false;feedEmpty=false;await retry.click();await page.locator('.garage-news-card').waitFor();
-   feedEnabled=false;wikiEnabled=false;await page.goto(base+'/news');await nav.waitFor();await page.locator('.p-news-card').waitFor();
+   feedEnabled=false;wikiEnabled=false;const beforeDisabled=calls.length;await page.goto(base+'/wiki');await page.getByText('База знаний пока недоступна',{exact:true}).waitFor();
+   assert.equal(await page.locator('.usd-wiki-hub').count(),0);assert.ok(!calls.slice(beforeDisabled).some(p=>p.startsWith('/wiki/')));
+   assert.equal(await page.locator('meta[name=robots]').getAttribute('content'),'noindex, nofollow');
+   await page.getByRole('button',{name:'Открыть меню',exact:true}).click();assert.equal(await page.getByRole('navigation',{name:'Основная навигация'}).getByRole('link',{name:knowledgeLabel,exact:true}).count(),0);
+   await page.goto(base+'/wiki/fixture-wiki');await page.getByText('База знаний пока недоступна',{exact:true}).waitFor();assert.equal(await page.getByRole('heading',{name:article.title,exact:true}).count(),0);
+   await page.goto(base+'/news');await nav.waitFor();await page.locator('.p-news-card').waitFor();
    await nav.getByRole('link',{name:'Бортжурналы'}).waitFor({state:'hidden'});assert.equal(await nav.getByRole('link',{name:'Бортжурналы'}).count(),0);assert.equal(await nav.getByRole('link',{name:knowledgeLabel}).count(),0);
    await page.goto(base+'/news?feed=garage');await page.getByText('Бортжурналы пока недоступны.',{exact:true}).waitFor();
    assert.equal(await page.locator('.garage-news-card').count(),0);
@@ -139,8 +163,12 @@ try{
    await page.getByRole('link',{name:'К подпискам',exact:true}).click();
    await page.waitForURL(base+'/news?feed=garage&view=following');
   }
+  if(!baseline){for(const [route,title] of [['/privacy','Политика обработки персональных данных'],['/stages','Этапы чемпионата']]){
+   await page.goto(base+route);await page.getByRole('heading',{name:title,level:1,exact:true}).waitFor();assert.equal(await page.locator('.public-page-kicker').count(),0);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+   if(out)await page.screenshot({path:resolve(out,engine+'-'+width+'-'+route.slice(1)+'.png')});
+  }}
   assert.deepEqual(errors,[]);
   console.log(engine,width,'official news / garage feed / subscriptions / wiki / reader return: OK');
-  await c.close();
+  const video=page.video();await c.close();if(video&&out){await video.saveAs(resolve(out,engine+'-390-standalone-wiki.webm'));await video.delete();}
  }
 }finally{await b.close();await new Promise(r=>server.close(r))}

@@ -5,7 +5,7 @@ const featureSections=[
  {id:'market',path:'/market',label:'USD Market',enabled:false,sortOrder:16},
 ] as const;
 export type NavigationAccess={
- features?:{publicEquipment?:boolean;audioTools?:boolean;marketPilot?:boolean;usdPro?:boolean};
+ features?:{publicEquipment?:boolean;audioTools?:boolean;marketPilot?:boolean;usdPro?:boolean;wiki?:boolean};
  market?:{storefrontPaused?:boolean;commercialStorefrontOpen?:boolean};
 };
 export function menuRouteAvailable(path:string,access?:NavigationAccess){
@@ -71,6 +71,10 @@ export function publicHeaderNavigationItems(navigation:SettingsNavigation,access
   const news=items.findIndex(([path])=>path==='/news');
   items.splice(news<0?items.length:news,0,['/usd-pro','Студии']);
  }
+ if(access?.features?.wiki===true){
+  const news=items.findIndex(([path])=>path==='/news');
+  items.splice(news<0?items.length:news+1,0,['/wiki','База знаний']);
+ }
  return items;
 }
 export function publicNavigationGroups(items:string[][]){
@@ -99,7 +103,7 @@ export function publicNavigationActive(route:string,href:string){
 export function footerPublicNavigationGroups(navigation:SettingsNavigation,access?:NavigationAccess){
  const groups={competitions:[] as string[][],community:[] as string[][],information:[] as string[][]};
  const competitions=new Set(['/stages','/results','/records','/hall-of-fame']);
- const community=new Set(['/participants','/teams','/cars','/news','/usd-pro',...featureSections.map(item=>item.path)]);
+ const community=new Set(['/participants','/teams','/cars','/news','/usd-pro','/wiki',...featureSections.map(item=>item.path)]);
  const information=new Set(['/about','/rules','/documents','/contacts','/partners']);
  for(const entry of publicHeaderNavigationItems(navigation,access)){
   const path=entry[0];

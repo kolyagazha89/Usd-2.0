@@ -45,4 +45,11 @@ describe('SEO sitemap',()=>{
   }
   expect(xml).not.toContain('<loc>https://usd-russia.ru/news/</loc>');
  });
+ it('exposes only canonical published editorial Wiki paths while the feature is enabled',()=>{
+  const wiki={id:'wiki-editorial-fixture',isPublished:true,publishedAt:'2026-01-01T00:00:00Z',body:'Проверенный материал.',wiki:{topic:'BASICS',author:'Редакция',reviewedOn:'2026-01-01',sources:[{label:'Источник',href:'https://example.test/guide'}]}};
+  const rows=[wiki,{...wiki,id:'wiki-draft',isPublished:false},{...wiki,id:'wiki-invalid',wiki:{}}];
+  const off=renderSitemapXml('https://usd-russia.ru',[],rows,false);expect(off).not.toContain('/wiki');expect(off).not.toContain('wiki-editorial-fixture');
+  const on=renderSitemapXml('https://usd-russia.ru',[],rows,true);expect(on).toContain('https://usd-russia.ru/wiki</loc>');expect(on).toContain('/wiki/wiki-editorial-fixture</loc>');expect(on).not.toContain('/news/wiki-editorial-fixture');expect(on).not.toContain('wiki-draft');expect(on).not.toContain('wiki-invalid');
+ });
+
 });

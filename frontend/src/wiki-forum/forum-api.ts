@@ -6,7 +6,7 @@ export type ForumPost={id:string;document:DocumentBlock[];participantId:string;a
 export type ForumDetail={thread:ForumThread;posts:ForumPost[];bestAnswer:ForumPost|null;hasMore:boolean;canWrite?:boolean;canReport?:boolean;subscribed?:boolean;canChooseBest?:boolean;page:number};
 export type ForumNotice={id:string;threadId:string;postId:string;title:string;createdAt:string;readAt:string|null};
 export type ForumSubscription={threadId:string;title:string|null;visible:boolean};
-export const forumRoot='/news?feed=wiki&view=forum';
+export const forumRoot='/wiki?view=forum';
 export const forumThreadUrl=(id:string)=>forumRoot+'&thread='+encodeURIComponent(id);
 export const forumNewUrl=forumRoot+'&new=1';
 const base='/wiki/forum';

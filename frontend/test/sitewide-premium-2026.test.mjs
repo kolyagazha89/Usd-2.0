@@ -13,7 +13,7 @@ test('all three USD surfaces share the 2026 design system without turning admin 
  assert.deepEqual(imports.slice(-6),['./participant/mobile-polish.css','./participant/profile-settings-spacing.css','./participant/interface-refresh.css','./catalog.css','./admin/staff-components.css','./admin/admin-shell-layout.css']);
  assert.match(css,/--usd-brand:#ed2638/);
  assert.match(css,/--usd-brand-soft:rgba\(237,38,56,\.14\)/);
- for(const selector of ['.usd-live','.usd-member','.app-shell','.public-page-heading','.public-page-kicker','.u-cinema-hero','.public-stage-card','.public-result-card','.public-record-card','.p-car-card','.registration-card','.configuration-editor-page','.participant-portal-main']){
+ for(const selector of ['.usd-live','.usd-member','.app-shell','.public-page-heading','.u-cinema-hero','.public-stage-card','.public-result-card','.public-record-card','.p-car-card','.registration-card','.configuration-editor-page','.participant-portal-main']){
   assert.ok(css.includes(selector),'new sitewide finish misses '+selector);
  }
  assert.match(css,/\.usd-live\s*\{[\s\S]*?background:var\(--usd-background\)!important;/);
@@ -34,7 +34,7 @@ test('all three USD surfaces share the 2026 design system without turning admin 
 test('public heading and shell remain visible while updating content',async()=>{
  const [page,css]=await Promise.all([read('../src/PublicSite.tsx'),read('../src/sitewide-premium-2026.css')]);
  assert.match(page,/className="public-page-heading"/);
- assert.match(page,/className="public-page-kicker"/);
+ assert.doesNotMatch(page,/className="public-page-kicker"|USD · ОФИЦИАЛЬНЫЙ САЙТ/);
  assert.match(page,/PublicReadError/);
  assert.doesNotMatch(page,/showHomeSplash/);
  assert.doesNotMatch(css,/@keyframes usd-home-entrance/);
