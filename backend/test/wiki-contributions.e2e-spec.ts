@@ -94,7 +94,7 @@ suite('Wiki contribution moderation with PostgreSQL 18',()=>{
    // A concurrent ADMIN-only draft change does not cause a stale ordinary
    // writer to delete it, and does not expose a digest of hidden content.
    const changedPrivate={...privateWiki,title:'PRIVATE CHANGED'};
-   const adminRows=[legacy[0],ordinary,changedPrivate,malformedWiki,legacyAlias];
+   const adminRows=adminBefore.news.map((row:any)=>row.id===privateWiki.id?{...row,title:changedPrivate.title}:row);
    await patch(admin,{news:adminRows,_newsRevision:adminBefore._newsRevision,_newsWriterVersion:2}).expect(200);
    expect((await view(other).expect(200)).body.settings._newsRevision).toBe(scoped._newsRevision);
    const newOrdinary={id:'ordinary-new',title:'Новая новость',body:'Текст',isPublished:false,wiki:null};
