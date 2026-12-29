@@ -66,6 +66,8 @@ try{
    if(p==='/auth/refresh')return reply({user,accessToken:'synthetic-admin-token'});
    if(p==='/auth/me')return reply({...user,sub:user.id});
    if(p==='/site-settings'||p==='/site-settings/public')return reply({settings:{branding:{},features:{usdPro:true},homepage:{blocks:[]},catalogs:{},legal:{}}});
+   if(p==='/studio-applications/admin')return reply({items:[],hasMore:false});
+   if(p==='/studio-applications/admin/registry')return reply({enabled:false,items:[],page:0,hasMore:false});
    if(p==='/admin/inbox/summary'){summaryReads++;return reply(summary())}
    if(p==='/admin/inbox')return reply({items:rows.map(n=>({...n,status:n.completedAt?'DONE':read.has(n.id)?'READ':'UNREAD'})),counts:counts(),nextCursor:null});
    if(p==='/admin/inbox/read'&&request.method()==='PATCH'){
@@ -83,7 +85,7 @@ try{
    if(!['GET','HEAD'].includes(request.method()))return reply({message:'Unexpected write'},405);
    return reply([]);
   });
-  const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(15000);
+  const page=await context.newPage();page.on('pageerror',error=>errors.push(error.stack||error.message));page.setDefaultTimeout(15000);
   try{
    await page.goto(base+'/admin/participants');
    await page.getByRole('button',{name:'Только необходимые',exact:true}).click({timeout:1500}).catch(()=>{});
