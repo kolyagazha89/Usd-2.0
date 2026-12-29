@@ -35,6 +35,8 @@ try{
  assert.deepEqual((await db.query('SELECT row_to_json(p) AS data FROM "Participant" p')).rows,before,'Existing participant fields must be byte-for-byte unchanged');
  // This suite starts from a pre-feature baseline; the generated Prisma
  // client requires every later additive column before running team E2E.
+ // Public roster authorization now checks the current canonical participant.
+ await db.query(await readFile(path.join(migrations,'20261109100000_participant_merge_redirect','migration.sql'),'utf8'));
  await db.query(await readFile(path.join(migrations,'20261116180000_participant_publication_consent','migration.sql'),'utf8'));
  await db.query(await readFile(path.join(migrations,'20261116184500_official_protocol_consent','migration.sql'),'utf8'));
  await db.query(await readFile(path.join(migrations,'20261214065500_market_storefront_settings','migration.sql'),'utf8'));
