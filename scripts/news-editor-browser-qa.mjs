@@ -197,7 +197,7 @@ try{
   // Mixed-release rollback: old API returns raw stored records but no v2 capability.
   // Never send rich body edits to a server incapable of validating their marks.
   delete settings._newsArticleFormat;
-  await a.reload();await a.getByRole('row').filter({hasText:'Репортаж с площадки'}).getByRole('button',{name:'Изменить'}).click();
+  await a.goto(base+'/admin/news');await a.getByRole('row').filter({hasText:'Репортаж с площадки'}).getByRole('button',{name:'Изменить'}).click();
   await a.getByRole('region',{name:'Статья только для чтения'}).waitFor();
   assert.equal(await a.getByRole('button',{name:'Сохранить черновик',exact:true}).count(),0);
   await a.getByRole('button',{name:'К материалам',exact:true}).click();
