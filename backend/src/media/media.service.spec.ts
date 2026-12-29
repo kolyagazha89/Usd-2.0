@@ -103,6 +103,34 @@ describe('MediaService media library', () => {
     expect(prisma.$transaction).toHaveBeenCalledTimes(2);
   });
 
+  const failedRevocableReads=(['HEAD','GET'] as const).flatMap(method=>
+    (['unchanged','revoked','replaced','deleted'] as const).flatMap(change=>
+      (['missing','oversize','unavailable'] as const).map(failure=>({method,change,failure}))));
+  it.each(failedRevocableReads)('rechecks authority even on $method storage failure ($change, $failure)',async ({method,change,failure})=>{
+    const legal={legalApproved:true,legalVersion:'1',documents:{photoProfileConsent:{targetId:'legal-document-photoProfileConsent-test',url:'/doc'}}};
+    let allowed=true;
+    let selected:any={id:'old-upload',objectKey:'old-key',contentType:'image/png'};
+    prisma.siteSettings.findUnique.mockResolvedValue({legal});
+    prisma.participant.findFirst=jest.fn(async()=>({isPublic:allowed,publicationConsentAt:new Date(),publicationConsentVersion:'publication-v1@legal-document-photoProfileConsent-test',publicationConsent:{identity:true,profilePhoto:true}}));
+    prisma.mediaUpload.findFirst.mockImplementation(async()=>selected);
+    global.fetch=jest.fn(async()=>{
+      if(change==='revoked')allowed=false;
+      if(change==='replaced')selected={id:'new-upload',objectKey:'new-key',contentType:'image/png'};
+      if(change==='deleted')selected=null;
+      return failure==='oversize'?new Response(null,{status:200,headers:{'content-length':'10485761'}}):new Response(null,{status:failure==='missing'?404:503});
+    }) as typeof fetch;
+    const pending=method==='HEAD'?service.getPublicMediaMetadata(MediaTargetType.PARTICIPANT_PHOTO,'person'):service.getPublicMediaFile(MediaTargetType.PARTICIPANT_PHOTO,'person');
+    const expected=change==='revoked'?{status:403,message:'Публичное фото участника недоступно'}:
+      change==='replaced'||change==='deleted'?{status:404,message:'Фотография не найдена'}:
+      failure==='missing'?{status:404,message:'Медиафайл не найден в хранилище'}:
+      failure==='oversize'?{status:400,message:'Некорректный размер медиафайла'}:
+      {status:503,message:'Временная ошибка чтения медиафайла'};
+    await expect(pending).rejects.toMatchObject(expected);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(global.fetch).toHaveBeenCalledTimes(failure==='unavailable'?2:1);
+    expect(global.fetch).toHaveBeenLastCalledWith(expect.any(String),expect.objectContaining({method}));
+  });
+
   it('does not probe storage for a participant already private or an unsupported proof',async()=>{
     prisma.siteSettings.findUnique.mockResolvedValue({legal:{}});
     prisma.participant.findFirst=jest.fn().mockResolvedValue(null);

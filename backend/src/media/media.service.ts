@@ -626,16 +626,20 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
       return this.selectRevocablePublicUpload(db,targetType,targetId);
     }, {isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
     if (!selected) throw new BadRequestException('Файл не найден');
-    const body = await read(selected.objectKey);
-    // Retrieval can outlive a publication or change of the selected upload. Recheck
-    // both in one fresh snapshot; never hold a transaction across object storage I/O.
+    // A failed read can itself disclose storage state. Hold its outcome until a
+    // fresh authorization snapshot confirms that the same upload remains public.
+    let outcome:{ok:true;body:T}|{ok:false;error:unknown};
+    try { outcome={ok:true,body:await read(selected.objectKey)}; }
+    catch(error) { outcome={ok:false,error}; }
+    // Recheck both even on storage failure; no transaction spans storage I/O.
     await this.prisma.$transaction(async db => {
       await this.assertPublicMediaAuthority(db,targetType,targetId);
       const current = await this.selectRevocablePublicUpload(db,targetType,targetId);
       if (!current || current.id !== selected.id || current.objectKey !== selected.objectKey || current.contentType !== selected.contentType)
         throw new NotFoundException('Фотография не найдена');
     }, {isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
-    return {body, contentType:selected.contentType};
+    if(!outcome.ok)throw outcome.error;
+    return {body:outcome.body, contentType:selected.contentType};
   }
 
   private selectRevocablePublicUpload(db:Prisma.TransactionClient,targetType:typeof MediaTargetType.SITE_ASSET | typeof MediaTargetType.PARTICIPANT_PHOTO | typeof MediaTargetType.CAR_PHOTO,targetId:string) {
