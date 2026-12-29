@@ -2,7 +2,7 @@ import {AdminEntityLink,AdminRelatedEntities} from './AdminEntityLink';
 import {relationForColumn} from './entity-navigation';
 import './form-journey.css';
 import {groupFormFields,isJourneyFieldFilled,journeyRequiredProgress,journeyReviewRows,missingJourneyField} from './form-journey-model';
-import {useEffect,useId,useRef,useState,type FormEvent} from 'react';
+import {useEffect,useId,useLayoutEffect,useRef,useState,type FormEvent} from 'react';
 import {AlertTriangle,Check,ChevronDown,ChevronLeft,ChevronRight,Info,Loader2,Pencil,Trash2} from 'lucide-react';
 import {formatPlateInput,formatPhoneInput,isValidInternationalPhone,isValidPlate} from '../profile-validation';
 
@@ -52,6 +52,17 @@ export function EntityForm({fields,initial,saving,relationOptions={},onSubmit,en
  const onReview=hasReview&&activeStep===reviewStep;
  const visible=onReview?[]:groups[activeStep];
  const required=journeyRequiredProgress(fields,v);
+ const formRef=useRef<HTMLFormElement>(null);
+ const [requiredFocus,setRequiredFocus]=useState<{label:string}|null>(null);
+ // Focus after the validation message and any step change commit. In WebKit,
+ // native focus scrolling before layout can leave the control behind the sticky header.
+ useLayoutEffect(()=>{
+  if(!requiredFocus)return;
+  const control=Array.from(formRef.current?.querySelectorAll<HTMLElement>('input,textarea,select')??[])
+   .find(el=>el.getAttribute('aria-label')===requiredFocus.label);
+  if(control){control.focus({preventScroll:true});control.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});}
+  setRequiredFocus(null);
+ },[requiredFocus]);
  const lockedFieldId=useId();
  const lockedField=(f:Field)=>initial?.id?f.readOnlyInEdit:undefined;
  const renderControl=(f:Field)=>{const lock=lockedField(f);if(lock)return <input aria-label={f.label} aria-describedby={lockedFieldId+f.name} readOnly value={lock.display(initial)}/>;const opts=relationOptions[f.name]??[];const inputValue=f.type==='date'&&typeof v[f.name]==='string'?v[f.name].slice(0,10):f.type==='datetime-local'&&typeof v[f.name]==='string'?v[f.name].slice(0,16):v[f.name]??'';if(f.type==='checkbox')return <div className="field-check"><input type="checkbox" aria-label={f.label} checked={v[f.name]===true} onChange={e=>setV({...v,[f.name]:e.target.checked})}/><span><b>{f.label}</b>{f.help&&<small>{f.help}</small>}</span></div>;if(f.optionsPath){const options=f.name==='team'?opts.map(o=>({value:String(o.name),label:String(o.name)})):opts.map(o=>({id:o.id,label:f.optionLabel?f.optionLabel(o):o.name??o.id}));return <SearchableSelect value={v[f.name]??''} options={options} onChange={value=>setV({...v,[f.name]:value})} required={f.required} ariaLabel={f.label}/>};if(f.options)return <SearchableSelect value={v[f.name]??''} options={f.options.map(o=>({value:o,label:enumLabel(o)}))} onChange={value=>setV({...v,[f.name]:value})} required={f.required} ariaLabel={f.label}/>;if(f.type==='textarea')return <textarea aria-label={f.label} rows={4} required={f.required} value={v[f.name]??''} placeholder={fieldPlaceholder(f)} onChange={e=>setV({...v,[f.name]:e.target.value})}/>;return <input aria-label={f.label} type={f.type??(f.name==='phone'?'tel':'text')} inputMode={f.name==='phone'?'tel':f.name==='registrationNumber'?'text':undefined} autoCapitalize={f.name==='registrationNumber'?'characters':undefined} maxLength={f.name==='registrationNumber'?9:f.name==='phone'?25:undefined} value={inputValue} placeholder={fieldPlaceholder(f)} onChange={e=>setV({...v,[f.name]:f.type==='number'?(e.target.value===''?undefined:Number(e.target.value)):f.name==='registrationNumber'?formatPlateInput(String(v.registrationCountry??'RU'),e.target.value):f.name==='phone'?formatPhoneInput(e.target.value):e.target.value})} required={f.required}/>;};
@@ -66,9 +77,7 @@ export function EntityForm({fields,initial,saving,relationOptions={},onSubmit,en
   const missing=missingJourneyField(visible,v);
   if(missing){
    setValidationError('Заполните обязательное поле: '+missing.label);
-   const control=Array.from(e.currentTarget.querySelectorAll<HTMLElement>('input,textarea,select'))
-    .find(el=>el.getAttribute('aria-label')===missing.label);
-   control?.focus();
+   setRequiredFocus({label:missing.label});
    return;
   }
   if(!onReview&&activeStep<groups.length-1){
@@ -81,7 +90,7 @@ export function EntityForm({fields,initial,saving,relationOptions={},onSubmit,en
   const firstMissing=missingJourneyField(fields,v);
   if(firstMissing){
    setStep(Math.max(0,groups.findIndex(group=>group.some(f=>f.name===firstMissing.name))));
-   setValidationError('Заполните обязательное поле: '+firstMissing.label);return;
+   setValidationError('Заполните обязательное поле: '+firstMissing.label);setRequiredFocus({label:firstMissing.label});return;
   }
   const invalid=invalidValue();
   if(invalid){
@@ -103,7 +112,7 @@ export function EntityForm({fields,initial,saving,relationOptions={},onSubmit,en
   return field.options&&value!=='Не указано'?enumLabel(value):value;
  };
 
- return <form className="form modal-form entity-form-journey" noValidate onSubmit={submit}>
+ return <form ref={formRef} className="form modal-form entity-form-journey" noValidate onSubmit={submit}>
   <div className="form-intro"><Info size={17}/><span>Поля со звёздочкой <b>*</b> обязательны.</span></div>
   {groups.length>1&&<nav className="entity-form-step-nav" aria-label="Этапы заполнения формы">{groups.map((group,index)=>{
    const ready=!missingJourneyField(group,v);

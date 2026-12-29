@@ -223,6 +223,13 @@ jobs:
         run: node scripts/qa-season-finals.mjs
         env:
           USD_SEASON_FINALS_SCREENSHOTS: ${{ github.workspace }}/season-finals-frames
+      - name: Verify WebKit stage validation focus and sticky header
+        if: matrix.suite == 'visuals'
+        run: |
+          export USD_WEBKIT_PATH="$(node -p "require(process.env.USD_BROWSER_TOOLING + '/node_modules/playwright').webkit.executablePath()")"
+          USD_STAGE_FOCUS_ONLY=1 USD_TITLE_WIDTHS=320,375,390,430,768,1024,1440,1920 node scripts/qa-season-finals.mjs
+        env:
+          USD_SEASON_FINALS_SCREENSHOTS: ${{ github.workspace }}/season-finals-frames/webkit-focus
       - name: Check candidate public, participant and admin interfaces
         if: matrix.suite == 'core-desktop' || matrix.suite == 'core-mobile'
         run: node scripts/candidate-browser-qa.mjs
