@@ -83,6 +83,9 @@ integration('team/commander HTTP acceptance on isolated PostgreSQL 18', () => {
         permissions: { teams: ['*'], inspections: ['view'] },
       },
     });
+    const doc='legal-document-photoProfileConsent-team-'+tag;
+    const legal={legalApproved:true,legalVersion:'1',documents:{photoProfileConsent:{url:'/document',targetId:doc}}};
+    await db.siteSettings.upsert({where:{id:'default'},update:{legal},create:{id:'default',branding:{},homepage:{},stream:{},liveResults:{},navigation:{},contacts:{},social:{},seo:{},legal,footer:{},registration:{}}});
     for (const name of [
       'admin',
       'commander',
@@ -101,6 +104,8 @@ integration('team/commander HTTP acceptance on isolated PostgreSQL 18', () => {
           team: legacy,
           phone: '+79999999999',
           isPublic: name !== 'privateMember',
+          publicationConsentAt:new Date(), publicationConsentVersion:'publication-v1@'+doc,
+          publicationConsent:{identity:true,team:true,results:true,city:false,profilePhoto:false},
         },
       });
       const u = await db.user.create({
@@ -308,6 +313,14 @@ integration('team/commander HTTP acceptance on isolated PostgreSQL 18', () => {
     ).body.find((t: any) => t.id === team.id);
     expect(after.members.map((p: any) => p.id)).toContain(people.member);
     expect(after.posts[0].body).toBe(payload.body);
+    const originalConsent=(await db.participant.findUniqueOrThrow({where:{id:people.member}})).publicationConsent;
+    try {
+      await db.participant.update({where:{id:people.member},data:{publicationConsent:{identity:true,team:false,results:true}}});
+      const revoked=(await request(app.getHttpServer()).get('/teams/public').expect(200)).body;
+      expect(JSON.stringify(revoked)).not.toContain(people.member);
+      const derived=(await request(app.getHttpServer()).get('/teams/public/'+team.id+'/achievements').expect(200)).body;
+      expect(JSON.stringify(derived)).not.toContain(people.member);
+    } finally {await db.participant.update({where:{id:people.member},data:{publicationConsent:originalConsent as never}});}
     expect(JSON.stringify(after)).not.toMatch(
       /authorUserId|commanderUserId|password|phone|email/,
     );

@@ -191,7 +191,7 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
 
   if(path==='/media/complete'&&method==='POST')return true;
   if(path==='/media/upload'&&method==='PUT')return true;
-  if(/^\/media\/view\/(participant_photo|car_photo)\/[^/]+$/.test(path)&&method==='GET')return true;
+  if(/^\/media\/(?:view|private-file)\/(participant_photo|car_photo)\/[^/]+$/.test(path)&&method==='GET')return true;
   if(/^\/media\/private-file\/external_achievement_proof\/[^/]+$/.test(path)&&method==='GET')return true;
   if(/^\/media\/private-file\/site_asset\/(?:team-post-|garage-journal-)[^/]+$/.test(path)&&method==='GET')return true;
   return false;
@@ -226,6 +226,15 @@ export class RolesGuard implements CanActivate {
 
     // ADMIN is a permanent system superuser, independent of custom-role settings.
     if (request.user.role === 'ADMIN') return true;
+
+    // Official result publication (including final programme confirmation)
+    // and sending critical notices are permanent ADMIN actions. Use the
+    // resolved controller handler rather than inferring permission from a
+    // URL substring or the generic POST/create fallback.
+    if (context.getClass().name === 'StagesController' &&
+        ['setResultsPublication', 'criticalNoticeSend'].includes(context.getHandler().name)) {
+      throw new ForbiddenException('Публикация результатов и отправка уведомлений этапа доступны только ADMIN');
+    }
 
     // Knowledge moderation is permanent ADMIN authority, not a custom module grant.
     if (/^\/wiki\/(?:admin|forum\/admin)(?:\/|$)/.test(permissionPath(request))) {

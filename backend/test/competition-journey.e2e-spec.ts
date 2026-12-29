@@ -477,6 +477,120 @@ integration('live competition journey on isolated PostgreSQL 18', () => {
     expect(await db.user.findUniqueOrThrow({ where: { id: judge.userId } })).toMatchObject({ role: 'PARTICIPANT' });
   });
 
+  it('rejects a queued registration after official protocol consent was withdrawn', async () => {
+    const stageId = await createStage();
+    let releaseStage!: () => void;
+    let stageLocked!: () => void;
+    let consentRead!: () => void;
+    const held = new Promise<void>((resolve) => { releaseStage = resolve; });
+    const locked = new Promise<void>((resolve) => { stageLocked = resolve; });
+    const observed = new Promise<void>((resolve) => { consentRead = resolve; });
+    // Real PG18 advisory lock delays number allocation. Gate only the outer
+    // consent read to observe when the stale snapshot exists.
+    const holder = db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${stageId}))`;
+      stageLocked();
+      await held;
+    }, { timeout: 30000 });
+    try {
+      await Promise.race([locked, holder.then(() => { throw Error('Stage lock released prematurely'); })]);
+      const gated = new Proxy(db, {
+        get(target, key) {
+          if (key === '$transaction') return target.$transaction.bind(target);
+          if (key === 'user') return {
+            findUnique: async (args: any) => {
+              const row = await target.user.findUnique(args);
+              consentRead();
+              return row;
+            },
+          };
+          return Reflect.get(target, key);
+        },
+      });
+      const pending = new RegistrationsService(gated).create({
+        user: { sub: neighbour.userId, role: 'PARTICIPANT', participantId: neighbour.participantId },
+      } as any, registrationBody(stageId, neighbour, [classIds[0]]));
+      const outcome = pending.then(() => null, (error: unknown) => error);
+      try {
+        await Promise.race([observed, outcome.then(() => { throw Error('Registration ended before consent read'); })]);
+        await api('patch', '/auth/protocol-consent', neighbour)
+          .send({ consent: false }).expect(200);
+      } finally {
+        releaseStage();
+        await holder;
+      }
+      expect(await outcome).toMatchObject({ status: 400, message: expect.stringContaining('подтвердите публикацию ФИО') });
+      expect(await db.registration.count({ where: { stageId } })).toBe(0);
+      expect(await db.registrationNumber.count({ where: { stageId } })).toBe(0);
+    } finally {
+      releaseStage();
+      await holder.catch(() => undefined);
+      // Restore synthetic fixture consent so later unrelated journeys keep
+      // their original assumptions. An explicit fresh decision is still required.
+      await api('patch', '/auth/protocol-consent', neighbour)
+        .send({ consent: true, version: legalVersion + '@legal-document-officialProtocolConsent-' + tag }).expect(200);
+    }
+    await api('post', '/registrations/me', neighbour)
+      .send(registrationBody(stageId, neighbour, [classIds[0]])).expect(201);
+    expect(await db.registrationNumber.count({ where: { stageId } })).toBe(1);
+  }, 30000);
+
+  it('holds legal settings and the linked account until the registration write commits', async () => {
+    const stageId = await createStage();
+    let reachedWrite!: () => void;
+    let releaseWrite!: () => void;
+    const reached = new Promise<void>((resolve) => { reachedWrite = resolve; });
+    const held = new Promise<void>((resolve) => { releaseWrite = resolve; });
+    // Real transaction delegates; pause only at the first registration INSERT
+    // so the test can inspect row-lock protection with a second PG connection.
+    const gated = new Proxy(db, {
+      get(target, key) {
+        if (key === '$transaction') return (run: any, options: any) => target.$transaction(async tx => {
+          const registration = new Proxy(tx.registration, {
+            get(model, field) {
+              if (field === 'create') return async (args: any) => {
+                reachedWrite();
+                await held;
+                return model.create(args);
+              };
+              const value = Reflect.get(model, field);
+              return typeof value === 'function' ? value.bind(model) : value;
+            },
+          });
+          return run(new Proxy(tx, {
+            get(client, field) {
+              if (field === 'registration') return registration;
+              const value = Reflect.get(client, field);
+              return typeof value === 'function' ? value.bind(client) : value;
+            },
+          }));
+        }, options);
+        return Reflect.get(target, key);
+      },
+    });
+    const proposal = new RegistrationsService(gated).create({
+      user: { sub: neighbour.userId, role: 'PARTICIPANT', participantId: neighbour.participantId },
+    } as any, registrationBody(stageId, neighbour, [classIds[0]]));
+    const outcome = proposal.then(() => null, (error: unknown) => error);
+    const lockSettings = () => db.$queryRaw`SELECT id FROM "SiteSettings" WHERE id='default' FOR UPDATE NOWAIT`;
+    const lockAccount = () => db.$queryRaw`SELECT id FROM "User" WHERE id=${neighbour.userId} FOR UPDATE NOWAIT`;
+    try {
+      await Promise.race([reached, outcome.then(() => { throw Error('Registration ended before write barrier'); })]);
+      await expect(lockSettings()).rejects.toThrow();
+      await expect(lockAccount()).rejects.toThrow();
+    } finally {
+      releaseWrite();
+      await outcome;
+    }
+    await expect(outcome).resolves.toBeNull();
+    // Same exact lock queries must succeed after commit, so syntax, privileges
+    // and row existence cannot accidentally produce the pre-commit failures.
+    await expect(lockSettings()).resolves.toEqual([{ id: 'default' }]);
+    await expect(lockAccount()).resolves.toEqual([{ id: neighbour.userId }]);
+    expect(await db.registration.count({ where: { stageId } })).toBe(1);
+    expect(await db.registrationNumber.count({ where: { stageId } })).toBe(1);
+  }, 30000);
+
   it('takes a participant through inspection, judging, publication and immutable personal history', async () => {
     const stageId = await createStage();
     const registration = (
