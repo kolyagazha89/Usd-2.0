@@ -49,7 +49,7 @@ const rows=[
 const unreadBadge=locator=>locator.locator('.admin-nav-unread');
 try{
  for(const width of widths){
-  const read=new Set(),writes=[],errors=[];
+  const read=new Set(),writes=[],singleWrites=[],errors=[];
   let summaryReads=0,holdRelease,failFirst=true;
   const recording=process.env.USD_QA_RECORD==='1'&&engine==='chromium'&&width===1440;
   const context=await browser.newContext({viewport:{width,height:844},serviceWorkers:'block',reducedMotion:'reduce',...(recording?{recordVideo:{dir:out,size:{width,height:844}}}:{})});
@@ -73,6 +73,12 @@ try{
     assert.ok(Array.isArray(ids)&&ids.every(id=>rows.some(n=>n.id===id&&!n.completedAt)));
     if(failFirst){failFirst=false;await new Promise(r=>holdRelease=r);return reply({message:'Synthetic temporary failure'},503)}
     for(const id of ids)read.add(id);return reply({readIds:ids,counts:counts()});
+   }
+   if(p.startsWith('/admin/inbox/')&&request.method()==='PATCH'){
+    const id=p.slice('/admin/inbox/'.length);
+    assert.deepEqual(request.postDataJSON(),{status:'READ'});
+    assert.ok(rows.some(n=>n.id===id&&!n.completedAt));
+    singleWrites.push(id);read.add(id);return reply({success:true});
    }
    if(!['GET','HEAD'].includes(request.method()))return reply({message:'Unexpected write'},405);
    return reply([]);
@@ -130,6 +136,19 @@ try{
    await page.locator('a.admin-inbox-card').filter({has:page.getByRole('heading',{name:rows[0].title,exact:true})}).focus();
    await page.keyboard.press('Enter');
    await page.waitForURL('**/admin/components?tab=requests');
+   // A clicked notification must survive leaving during a held automatic read
+   // even when that earlier batch subsequently fails.
+   read.clear();failFirst=true;holdRelease=null;
+   await page.goto(base+'/admin/inbox');
+   await page.getByRole('heading',{name:rows[1].title,exact:true}).waitFor();
+   for(let i=0;i<80&&!holdRelease;i++)await page.waitForTimeout(50);
+   assert.ok(holdRelease,'automatic batch is still in flight');
+   await page.locator('a.admin-inbox-card').filter({has:page.getByRole('heading',{name:rows[1].title,exact:true})}).click();
+   await page.waitForURL('**/admin/partners?section=usd-pro');
+   for(let i=0;i<80&&!read.has(rows[1].id);i++)await page.waitForTimeout(25);
+   assert.ok(read.has(rows[1].id),'the clicked notice is read even when the background batch has not finished');
+   assert.ok(singleWrites.includes(rows[1].id));
+   holdRelease();holdRelease=null;
    assert.deepEqual(errors,[]);
    console.log(engine,width,'aggregate/menu/individual badges, failure/retry, only visible receipts, safe keyboard route: PASS');
   }finally{if(holdRelease)holdRelease();await context.close()}

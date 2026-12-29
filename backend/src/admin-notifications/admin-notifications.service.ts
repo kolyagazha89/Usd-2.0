@@ -9,6 +9,7 @@ export class AdminNotificationsService implements OnModuleInit,OnModuleDestroy {
  private readonly logger=new Logger(AdminNotificationsService.name);
  private timer?:ReturnType<typeof setInterval>;
  private syncing?:Promise<void>;
+ private lastSyncedAt=0;
  constructor(private readonly db:PrismaService){}
  onModuleInit(){
   const sync=()=>void this.syncSources().catch(()=>this.logger.warn('Administrative inbox sync unavailable; no source details logged'));
@@ -24,8 +25,12 @@ export class AdminNotificationsService implements OnModuleInit,OnModuleDestroy {
   */
  async syncSources():Promise<void>{
   if(this.syncing)return this.syncing;
-  this.syncing=this.recoverSources().finally(()=>{this.syncing=undefined});
+  this.syncing=this.recoverSources().then(()=>{this.lastSyncedAt=Date.now()}).finally(()=>{this.syncing=undefined});
   return this.syncing;
+ }
+ private async syncRecentSources(){
+  if(this.syncing)return this.syncing;
+  if(Date.now()-this.lastSyncedAt>=2000)return this.syncSources();
  }
  private async recoverSources(){
   const since=new Date(Date.now()-86400000);
@@ -102,7 +107,7 @@ export class AdminNotificationsService implements OnModuleInit,OnModuleDestroy {
  async list(userId:string,status:InboxStatus='all',cursor?:string){
   await this.requireAdmin(userId);
   if(!['all','unread','read','done'].includes(status))throw new BadRequestException('Неизвестный статус');
-  await this.syncSources();
+  await this.syncRecentSources();
   return this.db.$transaction(async tx=>{
    const [rows,unread,read,done]=await Promise.all([
     tx.adminNotification.findMany({where:this.filter(userId,status),orderBy:[{createdAt:'desc'},{id:'desc'}],take:31,
@@ -118,7 +123,7 @@ export class AdminNotificationsService implements OnModuleInit,OnModuleDestroy {
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
  async summary(userId:string){
-  await this.requireAdmin(userId);await this.syncSources();
+  await this.requireAdmin(userId);await this.syncRecentSources();
   const groups=await this.db.adminNotification.groupBy({by:['kind'],where:this.filter(userId,'unread'),_count:{_all:true}});
   const bySection:Record<string,number>={};let unread=0;
   for(const group of groups){
@@ -137,12 +142,18 @@ export class AdminNotificationsService implements OnModuleInit,OnModuleDestroy {
    const rows=await tx.adminNotification.findMany({where:{id:{in:ids}},select:{id:true}});
    const readIds=rows.map(row=>row.id);
    if(readIds.length)await tx.adminNotificationRead.createMany({data:readIds.map(notificationId=>({notificationId,userId})),skipDuplicates:true});
-   const [unread,read,done]=await Promise.all([
-    tx.adminNotification.count({where:this.filter(userId,'unread')}),
-    tx.adminNotification.count({where:this.filter(userId,'read')}),
-    tx.adminNotification.count({where:this.filter(userId,'done')}),
-   ]);
-   return {readIds,counts:{unread,read,done,total:unread+read+done}};
+   // A single statement reads one MVCC snapshot after these inserts;
+   // three Read Committed counts could straddle another admin's decision.
+   const [counts]=await tx.$queryRaw<{unread:bigint;read:bigint;done:bigint;total:bigint}[]>`
+    SELECT
+     COUNT(*) FILTER(WHERE n."completedAt" IS NULL AND r.id IS NULL) AS unread,
+     COUNT(*) FILTER(WHERE n."completedAt" IS NULL AND r.id IS NOT NULL) AS read,
+     COUNT(*) FILTER(WHERE n."completedAt" IS NOT NULL) AS done,
+     COUNT(*) AS total
+    FROM "AdminNotification" n
+    LEFT JOIN "AdminNotificationRead" r ON r."notificationId"=n.id AND r."userId"=${userId}
+   `;
+   return {readIds,counts:{unread:Number(counts.unread),read:Number(counts.read),done:Number(counts.done),total:Number(counts.total)}};
   });
  }
  async update(userId:string,id:string,status:'READ'|'DONE'){

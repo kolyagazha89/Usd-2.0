@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {Bell,Check,CheckCheck,ChevronRight,RefreshCw} from 'lucide-react';
-import {apiGet,apiPatch} from '../api';
+import {apiGet,apiPatch,markAdminInboxReadOnce} from '../api';
 import InternalLink from '../navigation/InternalLink';
 import './admin-inbox.css';
 
@@ -72,6 +72,9 @@ type Notice={id:string;title:string;body:string;path:string|null;section?:string
 type Counts={unread:number;read:number;done:number;total:number};
 type Inbox={items:Notice[];counts:Counts;nextCursor:string|null};
 const labels={UNREAD:'Новое',READ:'Просмотрено',DONE:'Обработано'};
+const requestKinds=new Set(['CATALOG_REQUEST','PROFILE_LINK_REQUEST','CAR_MERGE_REQUEST','STUDIO_APPLICATION']);
+const moderationKinds=new Set(['WIKI_REVIEW','WIKI_FORUM_REPORT']);
+const typeLabel=(notice:Notice)=>requestKinds.has(notice.kind??'')?'Заявка':moderationKinds.has(notice.kind??'')?'Модерация':'Информация';
 const validCounts=(value:unknown):value is Counts=>!!value&&typeof value==='object'&&['unread','read','done','total'].every(key=>nonnegative((value as Record<string,unknown>)[key]))&&
  (value as Counts).unread+(value as Counts).read+(value as Counts).done===(value as Counts).total;
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -149,7 +152,7 @@ export default function AdminInboxPage({go,PageFrame}:{go:(path:string)=>void;Pa
     setReadError(failed.current.size>0);
    }
    notify();
-  }catch{if(mounted.current){for(const id of ids)failed.current.add(id);setReadError(true)}}
+  }catch{if(mounted.current){for(const id of ids)if(!confirmed.current.has(id))failed.current.add(id);setReadError(failed.current.size>0)}}
   finally{inFlight.current=false;if(mounted.current&&queued.current.size)void flush()}
  },[]);
  const enqueue=useCallback((ids:string[])=>{
@@ -176,9 +179,22 @@ export default function AdminInboxPage({go,PageFrame}:{go:(path:string)=>void;Pa
   scan();window.addEventListener('focus',scan);document.addEventListener('visibilitychange',scan);if(!observer)window.addEventListener('scroll',scan,true);
   return()=>{observer?.disconnect();window.removeEventListener('focus',scan);document.removeEventListener('visibilitychange',scan);window.removeEventListener('scroll',scan,true)};
  },[items,enqueue]);
+ const markClicked=(notice:Notice)=>{
+  if(notice.status!=='UNREAD'||!mounted.current||confirmed.current.has(notice.id))return;
+  // Navigation must not abandon the clicked receipt when an earlier batch is
+  // delayed. Admit this idempotent request synchronously before route change.
+  // The API helper never retries after a 401 and fences auth generation.
+  queued.current.delete(notice.id);
+  void markAdminInboxReadOnce(notice.id).then(result=>{
+   if(result?.success!==true)throw new Error('Недоступно подтверждение');
+   confirmed.current.add(notice.id);readRevision.current++;
+   if(mounted.current){setItems(old=>old.map(row=>row.id===notice.id&&row.status==='UNREAD'?{...row,status:'READ' as const}:row));void load(false,true)}
+   notify();
+  }).catch(()=>{if(mounted.current){failed.current.add(notice.id);setReadError(true)}});
+ };
  const retryReads=()=>{const retry=[...failed.current];failed.current.clear();setReadError(false);enqueue(retry)};
  const content=(notice:Notice,section:Section|undefined)=><>
-   <div className="admin-inbox-card-heading"><span className="admin-inbox-section">{section?sections[section].title:'Системное событие'}</span><time dateTime={notice.createdAt}>{dateLabel(notice.createdAt)}</time></div>
+   <div className="admin-inbox-card-heading"><span className="admin-inbox-section">{section?sections[section].title:'Системное событие'} <small>{typeLabel(notice)}</small></span><time dateTime={notice.createdAt}>{dateLabel(notice.createdAt)}</time></div>
    <h2>{notice.title}</h2><p>{notice.body}</p>
    <div className="admin-inbox-meta"><span className="admin-inbox-status">{notice.status==='DONE'?<CheckCheck size={14}/>:notice.status==='READ'?<Check size={14}/>:<Bell size={14}/>} {labels[notice.status]}</span>{notice.completedAt&&<small>Обработано {dateLabel(notice.completedAt)}</small>}</div>
    {section&&<ChevronRight className="admin-inbox-chevron" size={18} aria-hidden="true"/>}
@@ -195,7 +211,7 @@ export default function AdminInboxPage({go,PageFrame}:{go:(path:string)=>void;Pa
    <div className="admin-inbox-list" ref={list}>{items.map(notice=>{
     const section=noticeSection(notice),className='admin-inbox-card is-'+notice.status.toLowerCase()+(notice.status==='READ'&&unreadOnArrival.current.has(notice.id)?' was-new':''),unreadId=notice.status==='UNREAD'?notice.id:undefined;
     return section&&notice.path?<InternalLink key={notice.id} href={notice.path} go={go} className={className} data-unread-id={unreadId}
-     onClick={()=>{if(notice.status==='UNREAD'){queued.current.add(notice.id);void flush()}}}>{content(notice,section)}</InternalLink>:
+     onClick={()=>markClicked(notice)}>{content(notice,section)}</InternalLink>:
      <article key={notice.id} className={className} data-unread-id={unreadId}>{content(notice,undefined)}</article>
    })}</div>
    {cursor&&<button type="button" className="secondary-button" disabled={loading} onClick={()=>void load(true)}>Показать ещё</button>}

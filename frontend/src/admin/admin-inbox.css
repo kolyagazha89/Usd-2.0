@@ -24,6 +24,7 @@ body .app-shell a.admin-inbox-card:hover{border-color:#d4a0aa;background:#fff8f9
 body .app-shell a.admin-inbox-card:focus-visible{outline:2px solid #c3213a;outline-offset:3px}
 .admin-inbox-card-heading{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap;font-size:12px;color:#657386;min-width:0}
 .admin-inbox-section{color:#a22439;font-weight:700;overflow-wrap:anywhere}
+.admin-inbox-section small{color:#697383;font-size:11px;font-weight:500;white-space:nowrap;margin-inline-start:5px}
 .admin-inbox-card-heading time{font-variant-numeric:tabular-nums}
 .admin-inbox-card h2{margin:0;font-size:17px;font-weight:700;line-height:1.4;color:#263345;overflow-wrap:anywhere}
 .admin-inbox-card p{margin:0;line-height:1.55;color:#526174;overflow-wrap:anywhere;font-size:14px}

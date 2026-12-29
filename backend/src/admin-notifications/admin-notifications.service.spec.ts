@@ -82,10 +82,15 @@ describe('administrative inbox',()=>{
  it('marks only explicit, existing ids per admin, with no shared completion write',async()=>{
   const {db,service}=fixture();const first='cbda9e2a-0b2f-4a80-b8f8-e280b2e9466b',missing='aff6ba7c-3865-4562-b5a3-48df652d1ba3';
   db.adminNotification.findMany.mockResolvedValueOnce([{id:first}]);
+  db.$queryRaw.mockResolvedValueOnce([{unread:2n,read:1n,done:1n,total:4n}]);
   expect((await service.readMany('admin-one',[first,missing])).readIds).toEqual([first]);
   expect(db.adminNotification.findMany).toHaveBeenCalledWith({where:{id:{in:[first,missing]}},select:{id:true}});
   expect(db.adminNotificationRead.createMany).toHaveBeenCalledWith({data:[{notificationId:first,userId:'admin-one'}],skipDuplicates:true});
   expect(db.adminNotification.updateMany).not.toHaveBeenCalled();
+  expect(db.$queryRaw).toHaveBeenCalledTimes(1);
+  expect(db.$queryRaw.mock.calls[0][0].join('?')).toContain('COUNT(*) FILTER');
+  expect(db.$queryRaw.mock.calls[0][1]).toBe('admin-one');
+  expect(db.adminNotification.count).not.toHaveBeenCalled();
   await expect(service.readMany('admin-one',[first,first])).rejects.toThrow('Недопустимый список');
   db.user.findUnique.mockResolvedValueOnce({role:'PARTICIPANT',isActive:true,emailVerifiedAt:new Date()});
   await expect(service.readMany('participant',[first])).rejects.toBeInstanceOf(ForbiddenException);
