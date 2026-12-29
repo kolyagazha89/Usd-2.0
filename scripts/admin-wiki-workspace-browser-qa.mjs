@@ -87,6 +87,16 @@ try{
    assert.equal(await page.getByText(ordinary.title,{exact:true}).count(),0);
    assert.equal(await tab(page,'Статьи редакции').getAttribute('aria-current'),'page');
    await page.getByText(/База знаний скрыта для посетителей/).waitFor();
+   const geometry=await page.evaluate(()=>{
+    const toolbar=document.querySelector('.news-workbench-toolbar'),search=toolbar.querySelector('input[type=search]');
+    const title=document.querySelector('.news-workbench-results td[data-label="Заголовок"]');
+    const actions=[...document.querySelectorAll('.news-workbench-results td.row-actions')];
+    return {searchRatio:search.getBoundingClientRect().width/toolbar.getBoundingClientRect().width,
+     titleOffset:Math.abs(title.querySelector('strong').getBoundingClientRect().left-title.querySelector('.table-sub').getBoundingClientRect().left),
+     clipped:actions.some(cell=>[...cell.querySelectorAll('button')].some(button=>{const b=button.getBoundingClientRect(),c=cell.getBoundingClientRect();return b.left<c.left-1||b.right>c.right+1}))};
+   });
+   if(width<=750){assert.ok(geometry.searchRatio>.9,'mobile search must use full toolbar width');assert.ok(geometry.titleOffset<=1,'title and excerpt must align');}
+   assert.equal(geometry.clipped,false,'all row actions fit their cell');
    await fit(page);await shot(page,width,'articles');if(record)await page.waitForTimeout(1000);
    await tab(page,'Заявки и редакция').click();await page.waitForURL(base+'/admin/wiki?tab=moderation');await page.getByRole('heading',{name:manuscript.draft.title,exact:true}).waitFor();
    await page.getByText(/База знаний отключена/).waitFor();await fit(page);await shot(page,width,'moderation');if(record)await page.waitForTimeout(1000);
