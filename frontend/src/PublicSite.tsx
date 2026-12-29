@@ -127,7 +127,8 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  const resultsCandidates=useMemo(()=>stages.filter(stage=>
   !stage.isDeleted&&['PUBLISHED','COMPLETED'].includes(stage.status)&&stage.resultsPublishedAt
  ).sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)),[stages]);
- const latestEnabled=onHome&&settings.homepage?.showLatestResults!==false&&settings.homepage?.blocks?.find((block:any)=>block.id==='latest-results')?.enabled!==false;
+ const latestAllowed=Boolean(settingsRead.data)&&settings.homepage?.showLatestResults!==false&&settings.homepage?.blocks?.find((block:any)=>block.id==='latest-results')?.enabled!==false;
+ const latestEnabled=onHome&&latestAllowed;
  const readLatest=useCallback(async()=>{
   const rowsByStage=new Map<string,any[]>();
   const read=await discoverPublishedResults(resultsCandidates,async id=>{
@@ -139,7 +140,9 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
   if(read.failedIds.length)throw new Error('Results unavailable');
   return {stageId:read.stageId,rows:rowsByStage.get(read.stageId??'')??EMPTY_ROWS};
  },[resultsCandidates]);
- const latest=usePublicLive(latestEnabled?'latest':'',0,readLatest);
+ // The ordinary official archive stays visible on Back during revalidation;
+ // leaving home pauses work, while switching the block off invalidates data.
+ const latest=usePublicLive(latestAllowed?'latest':'',0,readLatest,false,latestEnabled);
  const liveSettings=settings.liveResults;
  const liveEnabled=onHome&&liveSettings?.enabled!==false&&settings.homepage?.showLiveResults!==false&&settings.homepage?.blocks?.find((block:any)=>block.id==='live-results')?.enabled!==false;
  const liveStage=liveSettings?.stageId?stages.find(stage=>stage.id===liveSettings.stageId):resultsCandidates[0];
