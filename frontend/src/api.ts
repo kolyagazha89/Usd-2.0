@@ -195,6 +195,7 @@ export async function getAudit(page=1,limit=50,entity='',action='',filters:{sear
 // Probing a mounted writer must not replace its unsaved DOM with an auth screen.
  // Every write and normal protected read still use the original refresh protocol.
 export async function readMountedJournalCapabilities<T>(base:string){return request<T>(base+'/mine?page=0',{cache:'no-store'},false);}
+export function apiReadPublicIdentity<T>(path:string,signal:AbortSignal){return request<T>(path,{cache:'no-store',signal});}
 export async function apiGet<T=any>(path:string){return coalesciblePublicRead.test(path)?publicReads.run(authGeneration+':'+path,()=>request<T>(path)):request<T>(path);}
 // Resolve an uncertain owner mutation from current private data, never a cached cabinet response.
 export function readFreshStudioCabinet<T>(){return request<T>('/studio-applications/me/cabinet',{cache:'no-store'});}
