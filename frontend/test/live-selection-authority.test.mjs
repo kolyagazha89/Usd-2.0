@@ -13,14 +13,14 @@ test('live feed retains same selection only; a failed metadata retry cannot rest
  for(const [key,value] of Object.entries({window:dom.window,document:dom.window.document,navigator:dom.window.navigator,IS_REACT_ACT_ENVIRONMENT:true})){originals.set(key,Object.getOwnPropertyDescriptor(globalThis,key));Object.defineProperty(globalThis,key,{configurable:true,writable:true,value})}
  const {createRoot}=require('react-dom/client');const root=createRoot(document.querySelector('#root'));
  let snapshot;
- function Probe({selection}){
+ function Probe({selection,enabled=true}){
   const metadata=usePublicResource('/metadata');
   const read=R.useCallback(()=>{const request={...deferred(),selection};liveReads.push(request);return request.promise},[selection]);
-  const feed=usePublicLive(selection,0,read,true);
+  const feed=usePublicLive(selection,0,read,true,enabled);
   snapshot={metadata,feed};return null;
  }
  const tick=fn=>R.act(async()=>{fn?.();await Promise.resolve()});
- const render=selection=>tick(()=>root.render(R.createElement(Probe,{selection})));
+ const render=(selection,enabled=true)=>tick(()=>root.render(R.createElement(Probe,{selection,enabled})));
  try{
   await render('A');await tick(()=>resourceReads[0].resolve({stage:'A'}));await tick(()=>liveReads[0].resolve(['A-old']));
   await tick(()=>snapshot.metadata.retry());assert.equal(snapshot.metadata.authorityFailed??snapshot.metadata.failed,false,'routine pending metadata refresh is not a failure');
@@ -39,6 +39,25 @@ test('live feed retains same selection only; a failed metadata retry cannot rest
   await render('');assert.equal(snapshot.feed.data,undefined);
   await render('A');assert.equal(snapshot.feed.data,undefined,'disable/re-enable cannot reuse an old feed snapshot');
   await tick(()=>liveReads[4].resolve(['A-reenabled']));assert.deepEqual(snapshot.feed.data,['A-reenabled']);
+  // Archive route visibility is separate from selection/feature authority.
+  // A paused route must retain confirmed same-scope data but issue no work.
+  await render('A',false);
+  assert.deepEqual(snapshot.feed.data,['A-reenabled']);
+  const beforePause=liveReads.length;
+  await tick(()=>window.dispatchEvent(new window.Event('focus')));
+  assert.equal(liveReads.length,beforePause,'paused route must not refresh on focus');
+  await render('A',true);
+  assert.equal(liveReads.length,beforePause+1,'returning route must revalidate');
+  assert.deepEqual(snapshot.feed.data,['A-reenabled'],'Back retains archive while the fresh request is pending');
+  await tick(()=>liveReads[beforePause].resolve(['A-fresh-back']));
+  assert.deepEqual(snapshot.feed.data,['A-fresh-back']);
+  await render('A',false);await render('',false);
+  assert.equal(snapshot.feed.data,undefined,'feature withdrawal invalidates even while route paused');
+  await render('A',true);
+  assert.equal(snapshot.feed.data,undefined,'feature re-enable must await new data');
+  await tick(()=>liveReads[beforePause+1].resolve(['A-fresh-feature']));
+  assert.deepEqual(snapshot.feed.data,['A-fresh-feature']);
+
 
  }finally{await R.act(async()=>root.unmount());dom.window.close();for(const [key,value] of originals)value?Object.defineProperty(globalThis,key,value):delete globalThis[key];}
 });
