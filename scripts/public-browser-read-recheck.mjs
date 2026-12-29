@@ -9,6 +9,14 @@ import {isLiveQaReadRequest} from './public-browser-qa-config.mjs';
  * All requests are HTTPS GET to the approved primary/API allowlist, redirects
  * are never followed, and no bearer headers, cookies or write methods pass.
  */
+// Both exact primary-domain maintenance endpoints intentionally return 204
+// when idle/ready; 503 means the status is not clear. No other URL inherits
+// the bodyless success contract.
+const maintenanceReadUrls=new Set([
+  'https://usd-russia.ru/usd-maintenance-status',
+  'https://usd-russia.ru/usd-maintenance-ready',
+]);
+
 export async function recheckFailedPublicReads(blockedRequests, request=fetch) {
   const recovered=[],unresolved=[];
   const failed=blockedRequests.filter(item=>item.reason==='read failed');
@@ -32,7 +40,13 @@ export async function recheckFailedPublicReads(blockedRequests, request=fetch) {
           reason='Read probe unexpectedly redirected';
           break;
         }
-        if(response.status!==200){
+        const maintenanceRead=maintenanceReadUrls.has(item.url);
+        if(maintenanceRead&&response.status===204){
+          recovered.push({url:item.url,attempts:attempt});
+          passed=true;
+          break;
+        }
+        if(response.status!==200||maintenanceRead){
           reason='Read probe returned HTTP '+response.status;
           if(![429,500,502,503,504].includes(response.status))break;
           continue;
