@@ -66,7 +66,7 @@ suite('Wiki contribution moderation with PostgreSQL 18',()=>{
   await pg.user.update({where:{id:other},data:{customRoleId:viewUpdate.id}});
   await pg.user.update({where:{id:closed},data:{customRoleId:wildcard.id}});
   try{
-   const adminBefore=(await view(admin).expect(200)).body.settings;
+   const adminBefore=(await view(admin).expect(200).expect('Cache-Control','private, no-store')).body.settings;
    expect(adminBefore.news).toEqual(baseline);
    const scopedResponse=await view(other).expect(200),scoped=scopedResponse.body.settings;
    expect(scoped.news).toEqual([ordinary]);expect(scopedResponse.headers['cache-control']).toBe('private, no-store');expect(scoped._newsRevision).not.toBe(adminBefore._newsRevision);
