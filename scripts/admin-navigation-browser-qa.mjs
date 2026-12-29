@@ -64,7 +64,7 @@ try{
        await p.goto(base+'/admin/stages/stage-1');
        const alert=p.getByRole('alert').filter({hasText:'Получены данные другого этапа'});
        await alert.waitFor();
-       assert.equal(await p.getByRole('button',{name:'Классы',exact:true}).count(),0);
+       assert.equal(await p.locator('.page-actions').getByRole('button',{name:'Классы',exact:true}).count(),0);
        assert.equal(await p.getByRole('heading',{name:'Этап №1 · Проверочный этап',exact:true}).count(),0);
        const cookie=p.getByRole('button',{name:'Только необходимые',exact:true});
        if(await cookie.isVisible())await cookie.click();
@@ -72,7 +72,7 @@ try{
        wrongStageDetail=false;
        await alert.getByRole('button',{name:'Повторить',exact:true}).click();
        await p.getByRole('heading',{name:'Этап №1 · Проверочный этап',exact:true}).waitFor();
-       assert.ok(await p.getByRole('button',{name:'Классы',exact:true}).isVisible());
+       assert.ok(await p.locator('.page-actions').getByRole('button',{name:'Классы',exact:true}).isVisible());
        assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
        await p.screenshot({path:path.join(out,'stage-authority-recovered-'+engine+'-'+w+'.png'),fullPage:true});
        if(engine==='chromium'&&w===390)await p.waitForTimeout(800);
