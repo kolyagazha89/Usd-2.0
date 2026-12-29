@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import signal
 import socket
 import stat
@@ -356,6 +357,24 @@ def write_json(path, value):
         os.fsync(target.fileno())
 
 
+def require_dump_capacity(directory, db_id):
+    """Fail before opening an archive on the actual local dump filesystem."""
+    try:
+        raw = command(['docker', 'exec', db_id, 'sh', '-ec',
+                       'export PGPASSWORD="$POSTGRES_PASSWORD"; exec psql -X -h 127.0.0.1 -p 5432 -v ON_ERROR_STOP=1 -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT pg_database_size(current_database())"'],
+                      timeout=20)
+        free = shutil.disk_usage(directory).free
+    except BackupError as error:
+        raise BackupError('PostgreSQL backup capacity cannot be assessed', error.code) from None
+    except OSError:
+        raise BackupError('PostgreSQL backup capacity cannot be assessed') from None
+    require(isinstance(raw, bytes) and re.fullmatch(rb'[1-9][0-9]{0,15}\n?', raw) is not None
+            and type(free) is int and free >= 0,
+            'PostgreSQL backup capacity cannot be assessed: invalid size')
+    require(free > 3 * int(raw) + 2 * 1024**3,
+            'PostgreSQL backup capacity insufficient on local dump filesystem')
+
+
 def main(*, check_source=False):
     require(os.geteuid() == ROOT_UID, 'Daily backups require root')
     os.umask(0o077)
@@ -383,11 +402,14 @@ def main(*, check_source=False):
         trusted(root, private=True, directory=True)
         snapshot_id = 'daily-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + secrets.token_hex(12)
         snapshot = root / snapshot_id
-        snapshot.mkdir(mode=0o700)
         archive = snapshot / 'database.partial'
         database_remote = database_prefix + '/' + snapshot_id + '.dump'
         media_remote = media_paths[1] + '/' + snapshot_id
         inventory = media_inventory(media_paths[0])
+        # Media inventory can take time: measure the actual trusted destination
+        # and current PostgreSQL size just before creating the backup directory.
+        require_dump_capacity(root, before['db']['id'])
+        snapshot.mkdir(mode=0o700)
         with (snapshot / 'verification.log').open('xb') as log:
             with archive.open('xb') as target:
                 command(['docker', 'exec', before['db']['id'], 'sh', '-ec',

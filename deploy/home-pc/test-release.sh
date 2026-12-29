@@ -53,7 +53,9 @@ fi
 [[ -z "$(docker ps -aq --filter label=com.docker.compose.project=usd-home)" ]] ||
   { echo "Existing usd-home containers found; refusing mock rehearsal" >&2; exit 1; }
 WORK="$(mktemp -d)"
+space_probe=''
 cleanup() {
+  [[ -z "$space_probe" ]] || rm -f -- "$space_probe"
   rm -f -- "$STATUS_HELPER"
   # Do not leak fixture credentials/approvals into the following real-Docker
   # rehearsal, or leave a misleading deployed SHA in the runner filesystem.
@@ -127,6 +129,7 @@ set -euo pipefail
 [[ "$#" == 2 && "$1" == usd-media:current && "$2" =~ ^usd-media-offsite:verified/[0-9a-f]{40}-[0-9]{8}T[0-9]{6}Z-[0-9]+$ ]] || exit 1
 [[ "${USD_TEST_FAIL_MEDIA:-0}" != 1 ]] || exit 1
 printf '%s\n' "$2" >> "$USD_TEST_WORK_MEDIA_LOG"
+if [[ "${USD_TEST_SPACE_DROP_AFTER_MEDIA:-0}" == 1 ]]; then touch "$USD_TEST_SPACE_LATCH"; fi
 MEDIA
 chmod 0700 "$MEDIA_VERIFIER"
 cat > "$ROOT/.env" <<EOF
@@ -241,6 +244,11 @@ if [[ "${1:-}" == inspect ]]; then
   fi
   exit 0
 fi
+if [[ "${1:-}" == exec && "${2:-}" == mock-db && "$*" == *pg_database_size* ]]; then
+  [[ "${USD_TEST_DB_SIZE_ERROR:-0}" != 1 ]] || exit 1
+  printf '%s\n' "${USD_TEST_DB_BYTES:-67108864}"
+  exit 0
+fi
 if [[ "${1:-}" == compose ]]; then
   case "$*" in
     *" config --quiet"*)
@@ -270,6 +278,7 @@ if [[ "${1:-}" == compose ]]; then
       fi
       if [[ "$*" == *" exec -T db "* ]]; then
         if [[ "$*" == *pg_dump* ]]; then
+          printf '%s\n' dump >> "$USD_TEST_DUMP_LOG"
           [[ "${USD_TEST_FAIL_BACKUP:-0}" != 1 ]] || exit 1
           if [[ "${USD_TEST_DB_UNHEALTHY_AFTER_BACKUP:-0}" == 1 ]]; then touch "$USD_TEST_DB_BACKUP_LATCH"; fi
           printf 'mock-custom-format-dump'
@@ -323,9 +332,21 @@ if [[ "${USD_TEST_FAIL_ROLLBACK_COPY:-0}" == 1 &&
 fi
 exec /usr/bin/cp "$@"
 EOF
-chmod +x "$WORK/bin/docker" "$WORK/bin/sleep" "$WORK/bin/cp" "$WORK/bin/git"
+cat > "$WORK/bin/df" <<'EOF'
+#!/usr/bin/env bash
+if [[ "$*" == *'/var/lib/usd-deployer/backups'* ]]; then
+  available="${USD_TEST_BACKUP_FREE_BYTES:-10000000000}"
+  if [[ -e "$USD_TEST_SPACE_LATCH" ]]; then available=1024; fi
+  printf 'Avail\n%s\n' "$available"
+  exit 0
+fi
+exec /usr/bin/df "$@"
+EOF
+chmod +x "$WORK/bin/docker" "$WORK/bin/sleep" "$WORK/bin/cp" "$WORK/bin/git" "$WORK/bin/df"
 export PATH="$WORK/bin:$PATH"
 export USD_TEST_LOG="$WORK/docker.log"
+export USD_TEST_DUMP_LOG="$WORK/dump.log"
+export USD_TEST_SPACE_LATCH="$WORK/space-drop-after-media"
 export USD_TEST_WORK_OFFSITE_LOG="$WORK/offsite.log"
 export USD_TEST_WORK_MEDIA_LOG="$WORK/media.log"
 export USD_TEST_NEW="$NEW"
@@ -490,7 +511,7 @@ done
 printf 'USD_PUBLIC_FRONTEND_ORIGIN=https://usd-russia.ru\nUSD_FRONTEND_ALLOWED_ORIGINS=https://app.usd-russia.ru,https://usd-russia.ru\n' >> "$ROOT/.env"
 bash deploy/home-pc/release-approved.sh "$NEW" --preflight-only > "$WORK/staged-apex-cutover.log" 2>&1 || {
   echo "Reviewed apex origin cutover could not rehearse against the old API" >&2
-  grep -E 'Unsafe deployment environment|configuration does not match|rehearsal failed' "$WORK/staged-apex-cutover.log" >&2 || true
+  grep -E 'Unsafe deployment environment|configuration does not match|rehearsal failed|PostgreSQL backup capacity' "$WORK/staged-apex-cutover.log" >&2 || true
   exit 1
 }
 grep -q 'backup, independent download and isolated restore verified' "$WORK/staged-apex-cutover.log"
@@ -526,6 +547,47 @@ grep -q "^USD_IMAGE_TAG=$OLD$" "$ROOT/.env"
 [[ ! -s "$USD_TEST_LOG" ]]
 unset USD_TEST_FAIL_BASELINE_DB_CONNECTIVITY
 echo "CI mocked release: runtime and baseline checks passed"
+# Reject before pg_dump, media verification or application swap on insufficient
+# actual local dump-target capacity, malformed size, or failed size query.
+mkdir -p "$TEST_BACKUP_DIR"
+space_probe="$(mktemp "$TEST_BACKUP_DIR/.space-probe.XXXXXXXX")"
+printf 'retained fixture' > "$space_probe"
+prior_hash="$(sha256sum "$space_probe")"
+dump_count="$(wc -l < "$USD_TEST_DUMP_LOG" 2>/dev/null || echo 0)"
+media_count="$(wc -l < "$USD_TEST_WORK_MEDIA_LOG" 2>/dev/null || echo 0)"
+before_files="$(find "$TEST_BACKUP_DIR" -maxdepth 1 -type f | sort)"
+for failure in low-space bad-size query-error bad-free; do
+  case "$failure" in
+    low-space) export USD_TEST_BACKUP_FREE_BYTES=1024;;
+    bad-size) export USD_TEST_DB_BYTES=not-a-size;;
+    query-error) export USD_TEST_DB_SIZE_ERROR=1;;
+    bad-free) export USD_TEST_BACKUP_FREE_BYTES=invalid;;
+  esac
+  if bash deploy/home-pc/release-approved.sh "$NEW" > "$WORK/space-$failure.log" 2>&1; then
+    echo "Expected dump capacity refusal: $failure" >&2; exit 1
+  fi
+  grep -q 'PostgreSQL backup capacity' "$WORK/space-$failure.log"
+  [[ "$(wc -l < "$USD_TEST_DUMP_LOG" 2>/dev/null || echo 0)" == "$dump_count" ]]
+  [[ "$(wc -l < "$USD_TEST_WORK_MEDIA_LOG" 2>/dev/null || echo 0)" == "$media_count" ]]
+  [[ "$(find "$TEST_BACKUP_DIR" -maxdepth 1 -type f | sort)" == "$before_files" ]]
+  [[ "$(sha256sum "$space_probe")" == "$prior_hash" ]]
+  grep -q "^USD_IMAGE_TAG=$OLD$" "$ROOT/.env"
+  unset USD_TEST_BACKUP_FREE_BYTES USD_TEST_DB_BYTES USD_TEST_DB_SIZE_ERROR
+done
+if USD_TEST_SPACE_DROP_AFTER_MEDIA=1 bash deploy/home-pc/release-approved.sh "$NEW" > "$WORK/space-after-media.log" 2>&1; then
+  echo "Expected dump capacity refusal after long media check" >&2; exit 1
+fi
+grep -q 'PostgreSQL backup capacity insufficient' "$WORK/space-after-media.log"
+[[ -e "$USD_TEST_SPACE_LATCH" ]]
+rm "$USD_TEST_SPACE_LATCH"
+[[ "$(wc -l < "$USD_TEST_DUMP_LOG")" == "$dump_count" ]]
+[[ "$(wc -l < "$USD_TEST_WORK_MEDIA_LOG")" -eq $((media_count + 1)) ]]
+[[ "$(find "$TEST_BACKUP_DIR" -maxdepth 1 -type f | sort)" == "$before_files" ]]
+[[ "$(sha256sum "$space_probe")" == "$prior_hash" ]]
+grep -q "^USD_IMAGE_TAG=$OLD$" "$ROOT/.env"
+rm "$space_probe"
+space_probe=''
+echo "CI mocked release: dump target capacity refuses before writes passed"
 # A direct/manual release must not bypass media backup just because
 # PostgreSQL backup and image readiness checks are green.
 rm -f "$MEDIA_POLICY"

@@ -541,6 +541,37 @@ trap 'rollback 130' INT
 # for a newly started candidate and for rollback recovery.
 wait_ready 3 || { echo "Existing API/frontend failed pre-release readiness; refusing automatic replacement" >&2; false; }
 
+# Admit the actual local dump filesystem, not merely Docker's earlier free
+# space. A compressed archive is not an exact predictor of database size;
+# reserve three times the current live database bytes plus 2 GiB headroom,
+# consistent with the reviewed complex release's conservative local budget.
+BACKUP_DIR="$STATE_DIR/backups"
+[[ ! -L "$BACKUP_DIR" ]] || { echo "Refusing symlinked backup directory" >&2; false; }
+install -d -o root -g root -m 0700 "$BACKUP_DIR"
+[[ -d "$BACKUP_DIR" && ! -L "$BACKUP_DIR" && "$(stat -c %u "$BACKUP_DIR")" == 0 ]] ||
+  { echo "Release backup directory must be root-owned" >&2; false; }
+(( (8#$(stat -c %a "$BACKUP_DIR") & 077) == 0 )) ||
+  { echo "Release backup directory must be private" >&2; false; }
+require_dump_capacity() {
+  local db_bytes backup_free fs_output header extra
+  [[ "$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=db")" == "$db_before" ]] ||
+    { echo "PostgreSQL backup capacity cannot be assessed: database changed" >&2; return 1; }
+  db_bytes="$(timeout 20s docker exec "$db_before" sh -ec \
+    'export PGPASSWORD="$POSTGRES_PASSWORD"; exec psql -X -h 127.0.0.1 -p 5432 -v ON_ERROR_STOP=1 -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT pg_database_size(current_database())"' 2>/dev/null)" ||
+    { echo "PostgreSQL backup capacity cannot be assessed: size query failed" >&2; return 1; }
+  fs_output="$(df -B1 --output=avail -- "$BACKUP_DIR")" ||
+    { echo "PostgreSQL backup capacity cannot be assessed: filesystem probe failed" >&2; return 1; }
+  { IFS= read -r header && read -r backup_free extra && [[ -z "$extra" ]]; } <<< "$fs_output" ||
+    { echo "PostgreSQL backup capacity cannot be assessed: invalid filesystem output" >&2; return 1; }
+  # Bound decimal strings before shell arithmetic; reject zero database size,
+  # leading zeros, malformed output, or values too large for safe calculation.
+  [[ "$db_bytes" =~ ^[1-9][0-9]{0,15}$ && "$backup_free" =~ ^(0|[1-9][0-9]{0,15})$ ]] ||
+    { echo "PostgreSQL backup capacity cannot be assessed: invalid size" >&2; return 1; }
+  (( backup_free > 3 * db_bytes + 2147483648 )) ||
+    { echo "PostgreSQL backup capacity insufficient on local dump filesystem" >&2; return 1; }
+}
+require_dump_capacity
+
 # A direct supervised invocation does not pass through auto-deploy.sh.
 # It must perform the same full independent media backup/restore preflight;
 # otherwise manual release would protect PostgreSQL but lose uploaded media.
@@ -595,13 +626,9 @@ fi
 
 # Keep a private custom-format database archive before replacing either service.
 # This does not migrate, restore, restart or recreate PostgreSQL.
-BACKUP_DIR="$STATE_DIR/backups"
-[[ ! -L "$BACKUP_DIR" ]] || { echo "Refusing symlinked backup directory" >&2; false; }
-install -d -o root -g root -m 0700 "$BACKUP_DIR"
-[[ -d "$BACKUP_DIR" && ! -L "$BACKUP_DIR" && "$(stat -c %u "$BACKUP_DIR")" == 0 ]] ||
-  { echo "Release backup directory must be root-owned" >&2; false; }
-(( (8#$(stat -c %a "$BACKUP_DIR") & 077) == 0 )) ||
-  { echo "Release backup directory must be private" >&2; false; }
+# Media verification can take a long time. Recheck capacity on the exact
+# private destination immediately before opening the dump.
+require_dump_capacity
 db_snapshot_tmp="$(mktemp "$BACKUP_DIR/release-$NEW_TAG.XXXXXXXX.partial")"
 docker compose --project-name "$PROJECT" --project-directory "$DEPLOY_DIR" --env-file .env "${compose_args[@]}" exec -T db sh -c \
   'pg_dump -Fc --no-owner --no-acl -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > "$db_snapshot_tmp"
