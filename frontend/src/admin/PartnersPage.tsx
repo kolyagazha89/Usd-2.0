@@ -155,7 +155,7 @@ function PartnerForm({value,saving,onSubmit,studioOnly}:{value:any;saving:boolea
   else void onSubmit(studioCard&&!studioPublished?{...v,isPublished:false}:v);
  }}><fieldset className="content-draft-fields" disabled={saving}>
   <div className="form-grid-2"><label>Название<input maxLength={160} value={v.name??''} onChange={e=>setV({...v,name:e.target.value})} required/></label><label>Уровень<select value={v.tier??'REGULAR'} disabled={studioOnly||fromStudioApplication(v.id)} onChange={e=>setV({...v,tier:e.target.value})}><option value="GENERAL">Генеральный</option><option value="PREMIUM">Премиальный</option><option value="REGULAR">Обычный</option>{value.tier==='STUDIO'&&<option value="STUDIO">Студия-партнёр</option>}</select></label></div>
-  {value.tier!=='STUDIO'&&<p className="form-hint">Новые студии создаются только по заявкам владельцев с открытым публичным профилем. <a className="secondary-button compact" href="/admin/partners?section=usd-pro">Перейти к заявкам студий</a>.</p>}
+  {value.tier!=='STUDIO'&&<p className="form-hint">Новые студии создаются только по заявкам владельцев с открытым публичным профилем. <a className="secondary-button compact" href="/admin/partners?section=usd-pro">Перейти к заявкам студий</a></p>}
   <label>Описание<textarea maxLength={3000} value={v.description??''} onChange={e=>setV({...v,description:e.target.value})}/></label>
   {v.tier==='STUDIO'&&<div className="usd-studio-field"><label>Где показывать студию
    <select aria-describedby="studio-placement-hint" value={placement} disabled={fromStudioApplication(v.id)||studioPlacement(value)==='PARTNERS'} onChange={event=>setV({...v,studioPlacement:event.target.value as StudioPlacement})}>
