@@ -50,6 +50,7 @@ export class ResultsController {
   }
 
   @Public()
+  @Header('Cache-Control', 'no-store')
   @Get('stage/:stageId')
   findByStage(@Param('stageId') stageId: string) {
     return this.resultsService.findByStage(stageId);
@@ -62,6 +63,7 @@ export class ResultsController {
   }
 
   @Public()
+  @Header('Cache-Control', 'no-store')
   @Get('registration/:registrationId')
   findByRegistration(
     @Param('registrationId') registrationId: string,
@@ -70,6 +72,7 @@ export class ResultsController {
   }
 
   @Public()
+  @Header('Cache-Control', 'no-store')
   @Get('registration-class/:registrationClassId')
   findByRegistrationClass(
     @Param('registrationClassId') registrationClassId: string,
@@ -93,6 +96,7 @@ export class ResultsController {
   }
 
   @Public()
+  @Header('Cache-Control', 'no-store')
   @Get(':id')
   findOne(@Param('id') id: string) {
     return this.resultsService.findOne(id);
