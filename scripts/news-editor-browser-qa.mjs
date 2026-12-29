@@ -85,7 +85,7 @@ try{
   if(await adminConsent.isVisible())await adminConsent.click();
   for(const wiki of [false,true]){
    const title=wiki?'Проверка усилителя':'Репортаж с площадки';
-   await a.goto(base+(wiki?'/admin/wiki':'/admin/news'));
+   if(wiki)await a.goto(base+'/admin/wiki');
    await a.getByRole('button',{name:wiki?'Создать статью':'Создать новость',exact:true}).click();
    if(wiki){
     await a.getByRole('textbox',{name:'Имя автора для сайта'}).fill('Тестовый автор');
