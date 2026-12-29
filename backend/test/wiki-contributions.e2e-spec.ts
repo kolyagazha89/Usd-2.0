@@ -66,12 +66,19 @@ suite('Wiki contribution moderation with PostgreSQL 18',()=>{
   await pg.user.update({where:{id:other},data:{customRoleId:viewUpdate.id}});
   await pg.user.update({where:{id:closed},data:{customRoleId:wildcard.id}});
   try{
-   const adminBefore=(await view(admin).expect(200).expect('Cache-Control','private, no-store')).body.settings;
+   const adminBefore=(await view(admin).expect(200)).body.settings;
    expect(adminBefore.news).toEqual(baseline);
-   const scoped=(await view(other).expect(200).expect('Cache-Control','private, no-store')).body.settings;
-   expect(scoped.news).toEqual([ordinary]);expect(scoped._newsRevision).not.toBe(adminBefore._newsRevision);
+   const scopedResponse=await view(other).expect(200),scoped=scopedResponse.body.settings;
+   expect(scoped.news).toEqual([ordinary]);expect(scopedResponse.headers['cache-control']).toBe('private, no-store');expect(scoped._newsRevision).not.toBe(adminBefore._newsRevision);
    expect((await view(closed).expect(200)).body.settings.news).toEqual([ordinary]);
    await view(actor).expect(403);
+   await pg.role.update({where:{id:viewUpdate.id},data:{permissions:{siteSettings:['view']}}});
+   expect((await view(other).expect(200)).body.settings.news).toEqual([ordinary]);
+   await patch(other,{news:[],_newsRevision:scoped._newsRevision}).expect(403);
+   await pg.role.update({where:{id:viewUpdate.id},data:{permissions:{siteSettings:['update']}}});
+   await view(other).expect(403);
+   await patch(other,{news:[{...ordinary,id:'private-wiki'}],_newsRevision:scoped._newsRevision}).expect(403);
+   await pg.role.update({where:{id:viewUpdate.id},data:{permissions:{siteSettings:['view','update']}}});
    for(const id of [other,closed]){
     for(const attack of [
      {...ordinary,id:'private-wiki',title:'Подмена'},
