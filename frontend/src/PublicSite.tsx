@@ -29,6 +29,7 @@ import {PublicResultCards, PublicRecordCards} from './PublicResultCards';
 import {useSportHighlights} from './public/use-sport-highlights';
 import {usePublicResource} from './public/use-public-resource';
 import {usePublicLive} from './public/use-public-live';
+import {useHomeLivePhase,useHomeLiveMetadataRefresh} from './public/use-home-live-phase';
 
 const HallOfFame=lazy(()=>import('./public/HallOfFame'));
 const PublicScoreboard=lazy(()=>import('./public/PublicScoreboard'));
@@ -126,7 +127,8 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  const resultsCandidates=useMemo(()=>stages.filter(stage=>
   !stage.isDeleted&&['PUBLISHED','COMPLETED'].includes(stage.status)&&stage.resultsPublishedAt
  ).sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)),[stages]);
- const latestEnabled=onHome&&settings.homepage?.showLatestResults!==false&&settings.homepage?.blocks?.find((block:any)=>block.id==='latest-results')?.enabled!==false;
+ const latestAllowed=Boolean(settingsRead.data)&&settings.homepage?.showLatestResults!==false&&settings.homepage?.blocks?.find((block:any)=>block.id==='latest-results')?.enabled!==false;
+ const latestEnabled=onHome&&latestAllowed;
  const readLatest=useCallback(async()=>{
   const rowsByStage=new Map<string,any[]>();
   const read=await discoverPublishedResults(resultsCandidates,async id=>{
@@ -138,18 +140,23 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
   if(read.failedIds.length)throw new Error('Results unavailable');
   return {stageId:read.stageId,rows:rowsByStage.get(read.stageId??'')??EMPTY_ROWS};
  },[resultsCandidates]);
- const latest=usePublicLive(latestEnabled?'latest':'',0,readLatest);
+ // The ordinary official archive stays visible on Back during revalidation;
+ // leaving home pauses work, while switching the block off invalidates data.
+ const latest=usePublicLive(latestAllowed?'latest':'',0,readLatest,false,latestEnabled);
  const liveSettings=settings.liveResults;
  const liveEnabled=onHome&&liveSettings?.enabled!==false&&settings.homepage?.showLiveResults!==false&&settings.homepage?.blocks?.find((block:any)=>block.id==='live-results')?.enabled!==false;
  const liveStage=liveSettings?.stageId?stages.find(stage=>stage.id===liveSettings.stageId):resultsCandidates[0];
  const liveStageId=liveStage?.id??'';
- const livePublished=Boolean(liveStage?.resultsPublishedAt);
+ const livePublished=Boolean(liveStage?.resultsPublishedAt)&&liveStage?.isDeleted!==true&&['PUBLISHED','COMPLETED'].includes(liveStage?.status);
+ const liveWindow=useHomeLivePhase(liveStage,liveSettings,liveEnabled);
+ useHomeLiveMetadataRefresh(page==='home',liveWindow,settingsRead,stagesRead);
+ const liveActive=liveWindow&&!settingsRead.authorityFailed&&!stagesRead.authorityFailed;
  const readLive=useCallback(async()=>{
   if(!livePublished)return EMPTY_ROWS;
   try { return listData<any>(await apiGet('/results/stage/'+encodeURIComponent(liveStageId))); }
   catch(cause){ if((cause as {status?:number})?.status===404)return EMPTY_ROWS; throw cause; }
  },[liveStageId,livePublished]);
- const live=usePublicLive<any[]>(liveEnabled&&liveStageId?liveStageId:'',livePublished?Math.min(60,Math.max(5,Number(liveSettings?.refreshSeconds)||5))*1000:0,readLive);
+ const live=usePublicLive<any[]>(liveEnabled&&livePublished&&liveStageId?liveStageId:'',liveActive&&livePublished?Math.min(60,Math.max(5,Number(liveSettings?.refreshSeconds)||5))*1000:0,readLive,!liveActive);
  const liveDetail=usePublicResource<any>(liveEnabled&&liveStageId?'/stages/public/'+encodeURIComponent(liveStageId):'');
  const liveStageClasses=(liveDetail.data?.data??liveDetail.data?.stage??liveDetail.data)?.stageClasses;
  const protocol=usePublicProtocol(path,stages,page==='results'&&!loading&&!stagesRead.failed,go);
@@ -170,7 +177,7 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  const stagesError=stagesRead.failed&&<PublicReadError retry={stagesRead.retry} stale={Boolean(stagesRead.data)}>Не удалось загрузить этапы.</PublicReadError>;
  const recordsError=recordsRead.failed&&<PublicReadError retry={recordsRead.retry} stale={Boolean(recordsRead.data)}>Не удалось загрузить рекорды.</PublicReadError>;
  return <PremiumProvider go={go} placeholders={settings.branding?.placeholders}><div className="usd usd-live" data-home={page==='home'?'':undefined} data-studio-view={studioView}>{studioView&&<StudioRouteStyles/>}<PublicMetadata path={path} settings={settings} stage={stageDetailData?.id===stageDetailId?stageDetailData:null}/><PremiumHeader route={path} go={go} user={user} items={navItems} settings={settings}/>
-  {page==='home'?<main id="public-content" tabIndex={-1} className="p-home-main"><PremiumHome settings={settings} stages={stages} results={latest.data?.rows??EMPTY_ROWS} latestProtocolStageId={latest.data?.stageId??''} records={records} teams={listData(teamsRead.data?.teams??teamsRead.data)} participants={listData(peopleRead.data)} liveResults={live.data??EMPTY_ROWS} liveResultsStageId={liveStageId} liveStageClasses={liveStageClasses} loading={settingsRead.loading} blocks={{settingsError, stagesError, recordsError, loadingStages:homeStagesPending, loadingRecords:homeRecordsPending, loadingLatest:latest.loading||homeStagesPending, latestError:(latest.failed&&<PublicReadError retry={latest.retry}>Не удалось загрузить последние результаты.</PublicReadError>), teamsError:teamsRead.failed&&<PublicReadError retry={teamsRead.retry}>Не удалось загрузить команды.</PublicReadError>, live, loadingTeams:homeTeamsPending}}/></main>:<main id="public-content" tabIndex={-1} className={"u-container public-page p-inner-page public-page-"+page} data-studio-view={studioView} data-studio-state={studioView?(studioReader.pending?'pending':studioReader.failed?'error':'ready'):undefined}>
+  {page==='home'?<main id="public-content" tabIndex={-1} className="p-home-main"><PremiumHome settings={settings} stages={stages} results={latest.data?.rows??EMPTY_ROWS} latestProtocolStageId={latest.data?.stageId??''} records={records} teams={listData(teamsRead.data?.teams??teamsRead.data)} participants={listData(peopleRead.data)} liveResults={livePublished?live.data??EMPTY_ROWS:EMPTY_ROWS} liveResultsStageId={liveStageId} liveActive={liveActive} liveArchived={livePublished&&!liveWindow} liveStageClasses={liveStageClasses} loading={settingsRead.loading&&settingsRead.data===undefined} blocks={{settingsError, stagesError, recordsError, loadingStages:homeStagesPending, loadingRecords:homeRecordsPending, loadingLatest:latest.loading||homeStagesPending, latestError:(latest.failed&&<PublicReadError retry={latest.retry}>Не удалось загрузить последние результаты.</PublicReadError>), teamsError:teamsRead.failed&&<PublicReadError retry={teamsRead.retry}>Не удалось загрузить команды.</PublicReadError>, live, loadingTeams:homeTeamsPending}}/></main>:<main id="public-content" tabIndex={-1} className={"u-container public-page p-inner-page public-page-"+page} data-studio-view={studioView} data-studio-state={studioView?(studioReader.pending?'pending':studioReader.failed?'error':'ready'):undefined}>
    {!studioWorkRoute(path)&&<div className="public-page-heading"><span className="public-page-kicker">USD · ОФИЦИАЛЬНЫЙ САЙТ</span>{!(/^\/(participants|news|cars|teams|documents)\/[^/]+$/.test(route)||(page==='equipment'&&Boolean(route.split('/')[2])&&settings?.features?.publicEquipment===true))&&<h1>{pageTitle}</h1>}{page==='records'&&<Button to="/hall-of-fame" quiet>Зал славы</Button>}</div>}
    {settingsError}{stagesError}{page==='stages'&&calendarFailed&&<PublicReadError retry={calendarRead.retry} stale={visibleCalendarStages.length>0}>Не удалось загрузить этапы.</PublicReadError>}{recordsError}{documentRead.failed&&<PublicReadError retry={documentRead.retry} stale={Boolean(documentRead.data)}>Не удалось загрузить документы.</PublicReadError>}
    <Suspense fallback={studioView?<StudioRouteShell view={studioView}/>:<PageSkeleton layout="cards" label="Загружаем раздел"/>}>
