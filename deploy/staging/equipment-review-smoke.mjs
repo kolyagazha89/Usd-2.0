@@ -64,11 +64,17 @@ const beforeStudio=(await request('GET','/site-settings',200,admin)).settings;
 const profile={city:'Synthetic City',services:['Synthetic installation'],verifiedOn:'2026-12-11',
  contactUrl:'https://example.invalid/contact',portfolioUrl:'https://example.invalid/portfolio',internal:'do not expose'};
 const studio={id:'isolated-pro-studio',name:'Synthetic studio',tier:'STUDIO',studioPlacement:'BOTH',isActive:true,isPublished:false,studioProfile:profile};
-const draftStudio=await request('PATCH','/site-settings',200,admin,{_partnersRevision:beforeStudio._partnersRevision,
- partners:[...(beforeStudio.partners??[]),studio]});
+// This historical fixture was seeded only in the isolated lab DB. A fresh
+// card must now be admitted through an owner application, never by CMS PATCH.
+assert.deepEqual(beforeStudio.partners.find(row=>row.id===studio.id),studio);
+await request('PATCH','/site-settings',400,admin,{_partnersRevision:beforeStudio._partnersRevision,
+ partners:[...beforeStudio.partners,{...studio,id:'isolated-unowned-new-studio',name:'Synthetic rejected studio'}]});
+const draftStudio=(await request('GET','/site-settings',200,admin)).settings;
+assert.deepEqual(draftStudio.partners,beforeStudio.partners);
+assert.equal(draftStudio._partnersRevision,beforeStudio._partnersRevision);
 assert.ok(!(await request('GET','/site-settings/public',200)).settings.partners.some(row=>row.id===studio.id));
-await request('PATCH','/site-settings',200,admin,{_partnersRevision:draftStudio.settings._partnersRevision,
- partners:[...(beforeStudio.partners??[]),{...studio,isPublished:true}]});
+await request('PATCH','/site-settings',200,admin,{_partnersRevision:draftStudio._partnersRevision,
+ partners:draftStudio.partners.map(row=>row.id===studio.id?{...row,isPublished:true}:row)});
 const publishedStudio=(await request('GET','/site-settings/public',200)).settings.partners.find(row=>row.id===studio.id);
 // A legacy mixed partner card retains its partner placement, not an anonymous studio.
 assert.ok(publishedStudio);assert.equal(publishedStudio.studioPlacement,'PARTNERS');
