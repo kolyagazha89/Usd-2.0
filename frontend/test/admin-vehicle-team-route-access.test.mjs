@@ -14,7 +14,7 @@ test('direct admin team and vehicle routes mirror existing API restrictions',asy
   for(const [key,value] of Object.entries({window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,history:dom.window.history,location:dom.window.location,localStorage:dom.window.localStorage,sessionStorage:dom.window.sessionStorage,requestAnimationFrame:fn=>setTimeout(fn,0),cancelAnimationFrame:clearTimeout,IS_REACT_ACT_ENVIRONMENT:true,__vehicleRoleGet:async endpoint=>{
    requested.push(endpoint);
    if(endpoint==='/cars')return [{id:'car1',brand:'Lada',model:'2107',configurations:[]}];
-   if(endpoint==='/cars/car1/configurations')return [{id:'cfg1',name:'Система',currentVersion:1,versions:[]}];
+   if(endpoint==='/cars/car1/configurations')return [{id:'cfg1',carId:'car1',name:'Система',currentVersion:1,versions:[]}];
    return [];
   }})){
    originals.set(key,Object.getOwnPropertyDescriptor(globalThis,key));Object.defineProperty(globalThis,key,{configurable:true,writable:true,value});
