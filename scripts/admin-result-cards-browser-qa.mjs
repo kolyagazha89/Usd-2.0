@@ -38,7 +38,7 @@ try{
  for(const width of [320,390,402,1024,1440]){
   const context=await browser.newContext({viewport:{width,height:960},reducedMotion:'reduce',serviceWorkers:'block'});
   const writes=[],errors=[],created=[],submitted=[];let paging=false,changedSpl=false,rejectedClassSave=false,rejectSingleOnce=false,omitSingleReceipt=false,failResultRead=false,failRoster=false;
-  let bulkScenario=false,bulkCommitted=false,failClassRead=false;
+  let bulkScenario=false,bulkCommitted=false,failClassRead=false,foreignRegistrationStage=false;
   const bulkDecision={id:'fixture-inspection',status:'PASSED',checkedByUserId:user.id};
   const pagingEntries=Array.from({length:27},(_,index)=>{const source=entries[index%entries.length],id=String(index+1);const participant={...source.registration.participant,id:'paging-person-'+id,lastName:'Тестовый '+id};const car={...source.registration.car,id:'paging-car-'+id,participant,participantId:participant.id};const registrationClass={...source.registrationClass,id:'paging-class-'+id,number:{number:index+1}};const registration={...source.registration,id:'paging-reg-'+id,participant,participantId:participant.id,car,carId:car.id,participantNumber:index+1,classes:[registrationClass],numbers:[{number:index+1}]};return {...source,id:'paging-result-'+id,registrationClassId:registrationClass.id,registrationClass,registration}});
   const changedClass={id:'changed-spl-class',name:'Новый класс SPL',unit:'DB',direction:{id:'spl',name:'SPL'}};
@@ -81,7 +81,11 @@ try{
    else if(p==='/registrations'&&bulkScenario)data=entries.slice(0,bulkCommitted?3:2).map((entry,index)=>({
     ...entry.registration,stageInspection:bulkCommitted&&index===0?bulkDecision:null,
    }));
-   else if(p==='/registrations')data=registrations();
+   else if(p==='/registrations'){
+    const requestedStage=url.searchParams.get('stageId');
+    // The real endpoint filters by stageId. Returning stage A rows on B now correctly fails closed.
+    data=registrations().map(row=>requestedStage===alternate.id&&!foreignRegistrationStage?{...row,id:'alternate-'+row.id,stageId:alternate.id,stage:alternate,participant:{...row.participant,lastName:'Другой этап '+row.participant.lastName}}:row);
+   }
    else if(p.startsWith('/stages/')&&p.endsWith('/classes'))data=[...entries.map(row=>({classId:row.registrationClass.classId,class:row.registrationClass.class})),...Array.from({length:3},(_,i)=>({classId:'pending-class-'+i,class:{id:'pending-class-'+i,name:'Свободный класс',direction:{id:i===2?'bfspl':'spl',name:i===2?'BFSPL':'SPL'}}})),{classId:changedClass.id,class:changedClass}];
    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
   });
@@ -139,10 +143,31 @@ try{
     for(let i=0;i<stageFields.length;i++)for(let j=i+1;j<stageFields.length;j++){const a=stageFields[i],b=stageFields[j];assert.ok(a.bottom<=b.top+1||b.bottom<=a.top+1||a.right<=b.left+1||b.right<=a.left+1,'stage fields never overlap: '+JSON.stringify(stageFields))}
     assert.equal(await stageDrawer.locator('select').first().isVisible(),true,'stage selector is available when expanded');
     for(const next of [alternate,stage]){
+     foreignRegistrationStage=desk==='registrations'&&width===390&&next.id===alternate.id;
      await stageDrawer.locator('select').first().selectOption(next.id);
      await page.waitForURL(url=>url.searchParams.get('stageId')===next.id);
      await page.waitForFunction(id=>document.querySelector('.event-ops-stage-drawer select')?.value===id,next.id);
+     if(foreignRegistrationStage){
+      await page.getByText('Получены регистрации другого этапа',{exact:true}).waitFor();
+      assert.equal(await list.count(),0,'foreign-stage rows are never rendered');
+      assert.equal(await page.getByRole('button',{name:'Регистрация на месте',exact:true}).isDisabled(),true,'unconfirmed stage cannot start registration');
+      assert.equal(await page.getByRole('button',{name:'Сканировать QR',exact:true}).isDisabled(),true,'unconfirmed stage cannot start scan');
+      await page.screenshot({path:path.join(output,engine+'-'+width+'-registrations-foreign-stage.png'),fullPage:true});
+      foreignRegistrationStage=false;
+      const actions=page.locator('.event-ops-actions-drawer');
+      const wasOpen=await actions.evaluate(element=>element.open);
+      if(!wasOpen)await actions.locator('summary').click();
+      await actions.getByRole('button',{name:'Обновить',exact:true}).click();
+      if(!wasOpen)await actions.locator('summary').click();
+     }
      await list.first().waitFor();
+     if(desk==='registrations'){
+      await page.waitForFunction(isAlternate=>{
+       const rows=[...document.querySelectorAll('table.data-table tbody tr.clickable-row')];
+       return rows.length===10&&rows.every(row=>row.textContent.includes('Другой этап')===isAlternate);
+      },next.id===alternate.id);
+      if(width===390&&next.id===alternate.id)await page.screenshot({path:path.join(output,engine+'-'+width+'-registrations-recovered-stage.png'),fullPage:true});
+     }
      assert.equal(await stageDrawer.locator('select').first().inputValue(),next.id,'select changes the working stage');
      assert.ok((await stageDrawer.locator('summary').innerText()).includes(next.name),'selected stage stays identifiable');
     }
