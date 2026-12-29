@@ -115,13 +115,19 @@ cat > "$WORK/bin/docker" <<'SH'
 #!/usr/bin/env bash
 echo "$*" >> "$USD_TEST_WORK/docker.log"
 if [[ "${1:-}" == ps ]]; then
-  if [[ "$*" == *service=api* ]]; then echo api-container; else echo frontend-container; fi
+  if [[ "$*" == *service=api* ]]; then echo api-container
+  elif [[ "$*" == *service=db* ]]; then echo db-container
+  else echo frontend-container; fi
 fi
 if [[ "${1:-}" == inspect ]]; then
   if [[ "$*" == *.Config.Image* ]]; then
     if [[ "$*" == *api-container* ]]; then service=api; else service=frontend; fi
     printf 'ghcr.io/kolyagazha89/usd-2.0-%s:%s\n' "$service" "${USD_TEST_RUNNING_SHA:-$USD_TEST_MAIN_SHA}"
+  elif [[ "$*" == *.State.Health.Status* ]]; then printf '%s\n' healthy
   elif [[ "$*" == *.Image* ]]; then [[ "${USD_TEST_FAIL_ID_INSPECT:-0}" != 1 ]] || exit 1; printf 'sha256:%064d\n' 1; fi
+fi
+if [[ "${1:-}" == exec && "${2:-}" == db-container && "$*" == *pg_database_size* ]]; then
+  printf '%s\n' "${USD_TEST_DB_SIZE_BYTES:-67108864}"
 fi
 if [[ "${1:-}" == image && "${2:-}" == inspect ]]; then
   if [[ "$*" == *.Id* ]]; then [[ "${USD_TEST_FAIL_ID_INSPECT:-0}" != 1 ]] || exit 1; printf 'sha256:%064d\n' 1; fi
@@ -139,7 +145,9 @@ fi
 SH
 cat > "$WORK/bin/df" <<'SH'
 #!/usr/bin/env bash
-if [[ "$*" == *"$USD_TEST_WORK/mount"* && "${USD_TEST_LOW_BACKUP_SPACE:-0}" == 1 ]]; then
+if [[ "$*" == *--output=avail* && "$*" == *"$USD_TEST_WORK/state"* ]]; then
+  if [[ "${USD_TEST_LOW_DUMP_SPACE:-0}" == 1 ]]; then printf 'Avail\n1024\n'; else printf 'Avail\n10000000000\n'; fi
+elif [[ "$*" == *"$USD_TEST_WORK/mount"* && "${USD_TEST_LOW_BACKUP_SPACE:-0}" == 1 ]]; then
   printf 'Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/mock 99999999 98765432 1234567 99%% /\n'
 else
   printf 'Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/mock 99999999 1 99999998 1%% /\n'
@@ -149,10 +157,21 @@ cat > "$WORK/bin/awk" <<'SH'
 #!/usr/bin/env bash
 if [[ "$*" == *MemAvailable* ]]; then echo "${USD_TEST_AVAILABLE_MB:-8192}"; else exec /usr/bin/awk "$@"; fi
 SH
+# The actual read-only capacity entrypoint runs against this isolated state
+# and mocked live database; only its fixed paths are replaced.
+sed "s@/run/lock/usd-home-deploy.lock@$WORK/lock@g;s@/var/lib/usd-deployer@$WORK/state@g" deploy/home-pc/release-approved.sh > "$WORK/capacity-actual"
+chmod 700 "$WORK/capacity-actual"
 cat > "$WORK/release" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 [[ "${1:-}" != --protocol-version ]] || { echo "${USD_TEST_RELEASE_PROTOCOL:-3}"; exit 0; }
+if [[ "${1:-}" == --dump-capacity-protocol-version ]]; then
+  [[ "${USD_TEST_OLD_CAPACITY_PROTOCOL:-0}" != 1 ]] || exit 2
+  exec "$USD_TEST_WORK/capacity-actual" "$@"
+fi
+if [[ "${1:-}" == --check-dump-capacity ]]; then
+  exec "$USD_TEST_WORK/capacity-actual" "$@"
+fi
 # The builder must not release its exclusive lock before invoking the helper.
 [[ "${USD_DEPLOY_LOCK_HELD:-0}" == 1 && "${USD_LOCAL_SECOND_DISK_APPROVED:-0}" == 1 ]]
 [[ "$(readlink /proc/self/fd/9)" == "$USD_TEST_WORK/lock" ]]
@@ -321,6 +340,19 @@ chmod 700 "$WORK/db-verify"
 if USD_TEST_LOW_BACKUP_SPACE=1 bash "$WORK/builder" > "$WORK/low-backup-space.log" 2>&1; then exit 1; fi
 assert_reason BACKUP_STORAGE_UNAVAILABLE
 [[ ! -e "$WORK/state/backup-copy-attempts" && ! -e "$WORK/media.log" ]]
+# A full HDD is distinct from a full SSD dump target. Exercise the real
+# helper before consuming any attempt/copy/approval or creating an archive.
+if USD_TEST_LOW_DUMP_SPACE=1 bash "$WORK/builder" > "$WORK/low-dump-space.log" 2>&1; then
+  echo 'Expected automatic release to refuse low SSD dump capacity' >&2; exit 1
+fi
+assert_reason BACKUP_STORAGE_UNAVAILABLE
+grep -q 'PostgreSQL backup capacity insufficient' "$WORK/low-dump-space.log"
+[[ ! -e "$WORK/state/backup-copy-attempts" && ! -e "$WORK/media.log" && ! -e "$WORK/releases.log" ]]
+[[ ! -e "$WORK/state/schema-approved-sha" && ! -e "$WORK/state/release-approved-sha" && ! -e "$WORK/state/backups" ]]
+! grep -q pg_dump "$WORK/docker.log"
+if USD_TEST_OLD_CAPACITY_PROTOCOL=1 bash "$WORK/builder" > "$WORK/old-capacity-helper.log" 2>&1; then exit 1; fi
+assert_reason HELPER_UPGRADE_REQUIRED
+[[ ! -e "$WORK/state/backup-copy-attempts" && ! -e "$WORK/media.log" && ! -e "$WORK/releases.log" ]]
 export USD_TEST_FAIL_MEDIA=1
 bash "$WORK/builder" > "$WORK/media-failure.log" 2>&1
 grep -q 'Second-disk media snapshot failed' "$WORK/media-failure.log"
