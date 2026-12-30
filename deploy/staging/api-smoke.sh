@@ -303,6 +303,15 @@ storefront_started=$(start_smoke_client storefront-client market-storefront-smok
 docker exec "$storefront_started" node /app/staging-smoke.mjs
 market_operator_started=$(start_smoke_client market-operator-client market-operator-journey-smoke.mjs)
 docker exec "$market_operator_started" node /app/staging-smoke.mjs
+# Synthetic historical ownerless card, created before the owner-admission
+# policy. Seed only in this isolated disposable DB: the current CMS deliberately
+# rejects this creation. The HTTP smoke still exercises legacy publication,
+# privacy projection, and a real owner application/approval immediately after.
+psql_in_lab <<'SQL' >/dev/null
+UPDATE "SiteSettings"
+SET partners=COALESCE(partners,'[]'::jsonb)||'[{"id":"isolated-pro-studio","name":"Synthetic studio","tier":"STUDIO","studioPlacement":"BOTH","isActive":true,"isPublished":false,"studioProfile":{"city":"Synthetic City","services":["Synthetic installation"],"verifiedOn":"2026-12-11","contactUrl":"https://example.invalid/contact","portfolioUrl":"https://example.invalid/portfolio","internal":"do not expose"}}]'::jsonb
+WHERE id='default';
+SQL
 equipment_started=$(start_smoke_client equipment-client equipment-review-smoke.mjs)
 docker exec "$equipment_started" node /app/staging-smoke.mjs
 community_started=$(start_smoke_client community-client community-follow-smoke.mjs)
