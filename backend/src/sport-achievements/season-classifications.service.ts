@@ -111,6 +111,7 @@ export class SeasonClassificationsService {
         LEFT JOIN "StageMetadata" meta ON meta."stageId"=g.id AND meta.kind='FINAL'
           AND meta."programPublishedAt"=g."resultsPublishedAt"
         JOIN "RegistrationClass" ec ON ec."registrationId"=e.id
+        JOIN "RegistrationNumber" n ON n.id=ec."numberId" AND n."registrationId"=e.id AND n."stageId"=g.id
         JOIN "Result" m ON m."registrationId"=e.id AND m."registrationClassId"=ec.id
         JOIN "Participant" p ON p.id=profile.id
         WHERE e."participantId"=profile.id AND car."isPublic" AND car."isActive" AND NULLIF(car."photoUrl",'') IS NOT NULL
@@ -189,8 +190,9 @@ export class SeasonClassificationsService {
     });
   }
 
-  async history(actor: Actor, id: string) {
+  async history(actor: Actor, id: string, scope?: unknown) {
     this.admin(actor);
+    requireRussianSportScope(scope);
     const classification = await this.db.seasonClassification.findUnique({where:{id:identifier(id),season:russianSeasonWhere()},select:{id:true}});
     if (!classification) throw new NotFoundException('Классификация не найдена');
     return this.db.auditLog.findMany({where:{entity:'SeasonClassification',entityId:classification.id},
@@ -198,12 +200,13 @@ export class SeasonClassificationsService {
       orderBy:[{createdAt:'desc'},{id:'desc'}],take:30});
   }
 
-  async preview(actor: Actor, raw: Fields) {
+  async preview(actor: Actor, raw: Fields, scope?: unknown) {
     this.admin(actor);
+    requireRussianSportScope(scope,sportScopeFromQuery(raw??{}));
     const year=readYear(raw?.year), classId=identifier(raw?.classId), protocolUrl=approvedProtocol(raw?.protocolUrl);
     const entries=readEntries(raw?.entries);
     return this.db.$transaction(async tx=>{
-      const season=await tx.season.findUnique({where:{year},select:{id:true}});
+      const season=await tx.season.findUnique({where:{year,AND:[russianSeasonWhere()]},select:{id:true}});
       if (!season || !await tx.class.count({where:{id:classId}})) throw new BadRequestException('Сезон или класс не найден');
       if (await tx.participant.count({where:{id:{in:entries.map(row=>row.participantId)}}})!==entries.length) {
         throw new BadRequestException('Указан неизвестный спортсмен');
@@ -217,38 +220,42 @@ export class SeasonClassificationsService {
     });
   }
 
-  async publish(actor: Actor, id: string, raw: Fields) {
+  async publish(actor: Actor, id: string, raw: Fields, scope?: unknown) {
     this.admin(actor);
+    requireRussianSportScope(scope,sportScopeFromQuery(raw??{}));
     if (raw?.confirmed !== true) throw new BadRequestException('Подтвердите сверку с утверждённым итоговым протоколом');
     const expected=raw.currentId === null ? null : identifier(raw.currentId);
     return this.db.$transaction(async tx=>{
-      const draft=await tx.seasonClassification.findUnique({where:{id:identifier(id)},include:editionDetails});
+      const initial=await tx.seasonClassification.findUnique({where:{id:identifier(id),season:russianSeasonWhere()},include:editionDetails});
+      if (!initial) throw new NotFoundException('Классификация не найдена');
+      await this.lock(tx,initial.seasonId,initial.classId);
+      const draft=await tx.seasonClassification.findUnique({where:{id:initial.id,seasonId:initial.seasonId,classId:initial.classId,season:russianSeasonWhere()},include:editionDetails});
       if (!draft) throw new NotFoundException('Классификация не найдена');
-      await this.lock(tx,draft.seasonId,draft.classId);
       const current=await this.current(tx,draft.seasonId,draft.classId);
       if (current?.id===draft.id) return {id:draft.id,publishedAt:current.publishedAt};
       if (draft.publishedAt || (current?.id??null)!==expected) throw new ConflictException('Публикация изменилась. Выполните предварительный просмотр снова');
       await this.assertEligible(tx,draft.id,draft.entries.length);
       const now=new Date();
       if (current) {
-        await tx.seasonClassification.update({where:{id:current.id},data:{closedAt:now}});
+        await tx.seasonClassification.update({where:{id:current.id,season:russianSeasonWhere()},data:{closedAt:now}});
         await this.audit(tx,actor,'SUPERSEDED',current.id,{replacementId:draft.id});
       }
-      await tx.seasonClassification.update({where:{id:draft.id},data:{publishedAt:now}});
+      await tx.seasonClassification.update({where:{id:draft.id,season:russianSeasonWhere()},data:{publishedAt:now}});
       await this.audit(tx,actor,'PUBLISHED',draft.id,{replacedId:current?.id??null,year:draft.season.year,classId:draft.classId});
       return {id:draft.id,publishedAt:now};
     });
   }
 
-  async withdraw(actor: Actor, id: string, raw: Fields) {
+  async withdraw(actor: Actor, id: string, raw: Fields, scope?: unknown) {
     this.admin(actor);
+    requireRussianSportScope(scope,sportScopeFromQuery(raw??{}));
     const reason=typeof raw?.reason==='string'?raw.reason.trim():'';
     if (!reason || reason.length>500) throw new BadRequestException('Укажите причину отзыва (до 500 символов)');
     return this.db.$transaction(async tx=>{
-      const edition=await tx.seasonClassification.findUnique({where:{id:identifier(id)}});
+      const edition=await tx.seasonClassification.findUnique({where:{id:identifier(id),season:russianSeasonWhere()}});
       if (!edition) throw new NotFoundException('Классификация не найдена');
       await this.lock(tx,edition.seasonId,edition.classId);
-      const changed=await tx.seasonClassification.updateMany({where:{id,publishedAt:{not:null},closedAt:null},data:{closedAt:new Date()}});
+      const changed=await tx.seasonClassification.updateMany({where:{id,seasonId:edition.seasonId,classId:edition.classId,season:russianSeasonWhere(),publishedAt:{not:null},closedAt:null},data:{closedAt:new Date()}});
       if (!changed.count) throw new ConflictException('Классификация уже снята с публикации');
       await this.audit(tx,actor,'WITHDRAWN',id,{reason});
       return {id};
@@ -261,7 +268,7 @@ export class SeasonClassificationsService {
   }
 
   private current(tx: Prisma.TransactionClient, seasonId: string, classId: string) {
-    return tx.seasonClassification.findFirst({where:{seasonId,classId,publishedAt:{not:null},closedAt:null},
+    return tx.seasonClassification.findFirst({where:{seasonId,classId,season:russianSeasonWhere(),publishedAt:{not:null},closedAt:null},
       select:{id:true,publishedAt:true}});
   }
 
@@ -272,9 +279,10 @@ export class SeasonClassificationsService {
   private async assertEligible(tx: Prisma.TransactionClient, id: string, expected: number) {
     const [row]=await tx.$queryRaw<Array<{count:number}>>`
       SELECT COUNT(*)::int AS count FROM "SeasonClassification" sc
+      JOIN "Season" s ON s.id=sc."seasonId"
       JOIN "SeasonClassificationEntry" e ON e."classificationId"=sc.id
       JOIN "Participant" p ON p.id=e."participantId"
-      WHERE sc.id=${id} AND ${verifiedSeasonParticipation()}
+      WHERE sc.id=${id} AND (s."seriesCode"='RU' OR s."seriesCode" IS NULL) AND ${verifiedSeasonParticipation()}
     `;
     if (!expected || row?.count!==expected) {
       throw new BadRequestException('Не у всех спортсменов есть подтверждённое выступление в этом сезоне и классе');

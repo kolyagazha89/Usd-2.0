@@ -289,6 +289,7 @@ export class SportAchievementsService {
         JOIN "Class" c ON c.id = ec."classId"
         JOIN "Direction" d ON d.id = c."directionId"
         JOIN "Stage" g ON g.id = e."stageId"
+        JOIN "RegistrationNumber" n ON n.id=ec."numberId" AND n."registrationId"=e.id AND n."stageId"=g.id
         JOIN "Season" s ON s.id = g."seasonId"
         JOIN "Participant" p ON p.id = e."participantId"
         ${historyCar}
