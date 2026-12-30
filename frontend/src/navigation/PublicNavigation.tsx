@@ -1,12 +1,15 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
-import {ArrowUpRight,ChevronDown,ChevronRight,Menu,X} from 'lucide-react';
+import {ArrowUpRight,ChevronDown,ChevronRight,Download,Menu,X} from 'lucide-react';
 import InternalLink from './InternalLink';
 import {publicNavigationActive,publicNavigationGroups} from '../public/navigation-model';
+import {requestManualInstall,useManualInstallAvailable} from '../pwa/use-install-availability';
 import './grouped-public-navigation.css';
 export default function PublicNavigation({items,route,go,accountPath='/login',accountLabel='Войти',adminPath}:{items:string[][];route:string;go:(path:string)=>void;accountPath?:string;accountLabel?:string;adminPath?:string}){
  const[open,setOpen]=useState(false);const id=useId();const nav=useRef<HTMLElement>(null);const toggle=useRef<HTMLButtonElement>(null);
  const close=()=>{setOpen(false);toggle.current?.focus()};
+ const manualInstall=useManualInstallAvailable(route);
+ const openInstall=()=>{close();requestAnimationFrame(()=>requestManualInstall(toggle.current));};
  const groups=publicNavigationGroups(items);
  const home=items.find(([href])=>href==='/');
  useEffect(()=>setOpen(false),[route]);
@@ -52,6 +55,7 @@ export default function PublicNavigation({items,route,go,accountPath='/login',ac
   </button>
   <div id={id} className="public-nav-links grouped-nav-panel" data-open={open} hidden={!open} inert={!open}>
    {home&&<InternalLink className="grouped-nav-mobile-home" href="/" go={go} onNavigate={()=>setOpen(false)} aria-current={selected('/')}>{home[1]}</InternalLink>}
+   {manualInstall&&<button type="button" className="grouped-nav-install" onClick={openInstall}>Установить приложение<Download size={17} aria-hidden="true"/></button>}
    <div className="grouped-nav-sections">
     {groups.map(group=><section className="grouped-nav-section" key={group.id} aria-label={group.label}>
      <h2>{group.label}</h2><ul>{group.items.map(([href,label])=><li key={href}><InternalLink href={href} go={go} onNavigate={()=>setOpen(false)} aria-current={selected(href)}>{label}<ChevronRight size={14} aria-hidden="true"/></InternalLink></li>)}</ul>
