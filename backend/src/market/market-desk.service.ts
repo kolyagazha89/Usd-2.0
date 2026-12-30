@@ -45,7 +45,11 @@ export class MarketDeskService{
    const [user,warehouse,stage]=await Promise.all([
     tx.user.findFirst({where:{email,isActive:true,role:'PARTICIPANT',emailVerifiedAt:{not:null}},select:{id:true}}),
     tx.marketWarehouse.findFirst({where:{id:warehouseId,isActive:true},select:{id:true}}),
-    eventRef?tx.stage.findFirst({where:{id:eventRef,...russianStageWhere(),isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},select:{id:true}}):true,
+    // eventRef is not a Stage FK. Serialize creation/renewal of a desk
+    // grant with host-country changes until the grant write commits.
+    eventRef?tx.$queryRaw<{id:string}[]>`SELECT g.id FROM "Stage" g JOIN "Season" s ON s.id=g."seasonId"
+      WHERE g.id=${eventRef} AND NOT g."isDeleted" AND g.status IN ('PUBLISHED','COMPLETED')
+      AND (s."seriesCode" IS NULL OR s."seriesCode"='RU') FOR SHARE OF g`.then(rows=>rows[0]??null):true,
    ]);
    if(!user||!warehouse||!stage)throw new NotFoundException('Проверьте подтверждённый аккаунт сотрудника, точку и тестовый этап.');
    const scope={userId:user.id,warehouseId,method:input.method,eventRef};

@@ -43,3 +43,15 @@ it('keeps published visibility, selected season, saved IDs and open-date filters
  expect(await service.findPublishedCalendar({season:'1999'})).toEqual({data:[],nextCursor:null,seasons:[2026,2025]});
  expect(findMany).toHaveBeenCalledTimes(4);
 });
+
+it('projects authoritative legacy or zoned schedule without changing calendar ranking or date',async()=>{
+ const old=Object.assign(fixture(1),{startTimeMsk:'00:30',hostCountryCode:'RU',eventTimeZone:null,startsAt:null});
+ const zoned=Object.assign(fixture(2),{startTimeMsk:'10:00',hostCountryCode:'RU',eventTimeZone:'Asia/Yekaterinburg',startsAt:new Date('2026-10-09T19:30Z')});
+ const {service,findMany}=setup([old,zoned]);
+ const result=await service.findPublishedCalendar({});
+ expect(result.data).toMatchObject([
+  {id:old.id,date:old.date,startTimeMsk:'00:30',schedule:{status:'LEGACY_MSK',calendarDate:'2026-10-10',startsAt:'2026-10-09T21:30:00.000Z'}},
+  {id:zoned.id,date:zoned.date,startTimeMsk:'10:00',schedule:{status:'ZONED',calendarDate:'2026-10-10',localTime:'00:30',startsAt:'2026-10-09T19:30:00.000Z'}},
+ ]);
+ expect(findMany.mock.calls[1][0]).toMatchObject({select:{startTimeMsk:true,hostCountryCode:true,eventTimeZone:true,startsAt:true}});
+});

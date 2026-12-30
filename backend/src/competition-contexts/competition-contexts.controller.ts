@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Header, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Header, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { Public } from '../auth/public.decorator';
 import { Roles } from '../auth/roles.decorator';
@@ -38,4 +38,17 @@ export class CompetitionContextsController {
   editDraft(@Req() req:AuthenticatedRequest,@Param('countryCode') countryCode:string,@Query() query:Record<string,unknown>,@Body() body:unknown){
    noQuery(query);return this.contexts.editDraft(req.user,countryCode,body);
   }
+  @Roles('ADMIN')
+  @Header('Cache-Control', 'no-store')
+  @Get('admin/stages/:stageId/host-country')
+  getStageHostCountry(@Req() req:AuthenticatedRequest,@Param('stageId') stageId:string,@Query() query:Record<string,unknown>){
+   noQuery(query);return this.contexts.getStageHostCountry(req.user,stageId);
+  }
+  @Roles('ADMIN')
+  @Header('Cache-Control', 'no-store')
+  @Put('admin/stages/:stageId/host-country')
+  setStageHostCountry(@Req() req:AuthenticatedRequest,@Param('stageId') stageId:string,@Query() query:Record<string,unknown>,@Body() body:unknown){
+   noQuery(query);return this.contexts.setStageHostCountry(req.user,stageId,body);
+  }
+
 }

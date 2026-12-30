@@ -12,6 +12,7 @@ import type { CreateStageDto, UpdateStageDto } from './dto/stage.dto';
 import { EmailNotificationsService } from '../mail/email-notifications.service';
 import { criticalStageChanges, criticalStageSnapshot, CRITICAL_STAGE_LABELS, type CriticalStageSnapshot } from './stage-critical-notice';
 
+import {resolveStageSchedule,type StageScheduleInput} from './stage-schedule';
 import { calendarNumbers, numberedStages, stageNumberSelect } from './stage-calendar-number';
 import {isBassRace,lockStageSeason,pendingBassRaceProgramme,publicStageKind,stageDetailRelations,stageKindOf,stageKindSelection,syncStageFinal} from './stage-final-state';
 
@@ -25,9 +26,9 @@ export class StagesService {
     @Optional() private readonly pushNotifications?: PushService,
   ) {}
 
-  private addCalendarNumbers<T extends {id:string;seasonId:string;date:Date;stageNumber:number;status:string;metadata?:{kind:string}|null;isDeleted?:boolean}>(stages:T[]){
+  private addCalendarNumbers<T extends {id:string;seasonId:string;date:Date;stageNumber:number;status:string;metadata?:{kind:string}|null;isDeleted?:boolean}&StageScheduleInput>(stages:T[]){
     const numbers=calendarNumbers(stages);
-    return stages.map(stage=>({...publicStageKind(stage),calendarNumber:numbers.get(stage.id)??null}));
+    return stages.map(stage=>({...publicStageKind(stage),calendarNumber:numbers.get(stage.id)??null,schedule:resolveStageSchedule(stage)}));
   }
 
   private async calendarNumberFor(stage:{id:string;seasonId:string;status:string;metadata?:{kind:string}|null},db:PrismaService|Prisma.TransactionClient=this.prisma){
@@ -96,8 +97,8 @@ export class StagesService {
     const pageSize = 12;
     const batchSize = terms.length ? 48 : pageSize+1;
     const select = {
-      id:true, stageNumber:true, metadata:stageKindSelection, name:true, city:true, date:true, description:true, venue:true, address:true,
-      status:true, registrationOpen:true, resultsPublishedAt:true, season:{select:{year:true}},
+      id:true, stageNumber:true, metadata:stageKindSelection, name:true, city:true, date:true, startTimeMsk:true,hostCountryCode:true,eventTimeZone:true,startsAt:true,description:true, venue:true, address:true,
+      status:true, registrationOpen:true, resultsPublishedAt:true, season:{select:{year:true,seriesCode:true}},
     } satisfies Prisma.StageSelect;
     const visible: Prisma.StageGetPayload<{select: typeof select}>[] = [];
     let cursor = typeof query.cursor === 'string' && /^[a-z0-9-]{1,64}$/i.test(query.cursor) ? query.cursor : undefined;
@@ -116,7 +117,7 @@ export class StagesService {
       cursor = rows.length === batchSize ? rows.at(-1)?.id : undefined;
     } while (cursor && visible.length <= pageSize);
     const data = visible.slice(0,pageSize);
-    return {data:data.map(stage=>({...publicStageKind(stage),calendarNumber:numbers.get(stage.id)??null})), nextCursor: visible.length > pageSize ? data.at(-1)?.id ?? null : null, seasons};
+    return {data:data.map(stage=>({...publicStageKind(stage),calendarNumber:numbers.get(stage.id)??null,schedule:resolveStageSchedule(stage)})), nextCursor: visible.length > pageSize ? data.at(-1)?.id ?? null : null, seasons};
   }
 
   async findPublishedOne(id: string, scope?: unknown) {
@@ -136,7 +137,7 @@ export class StagesService {
     if (!stage) throw new NotFoundException('Этап не найден или не опубликован');
     const { criticalNoticeBaseline: _noticeBaseline, criticalNoticeRevision: _noticeRevision,
       criticalNoticeState: _noticeState, criticalNoticeSentAt: _noticeSentAt, ...publicStage } = stage;
-    return {...publicStageKind(publicStage),calendarNumber:await this.calendarNumberFor(stage)};
+    return {...publicStageKind(publicStage),calendarNumber:await this.calendarNumberFor(stage),schedule:resolveStageSchedule(stage)};
   }
 
   async setResultsPublication(
@@ -229,7 +230,7 @@ export class StagesService {
     const pending=pendingBassRaceProgramme(stage);
     const {activeSeasonFinal:_pointer,...detail}=stage;
     return {
-      ...publicStageKind(detail),calendarNumber:await this.calendarNumberFor(stage,db),
+      ...publicStageKind(detail),calendarNumber:await this.calendarNumberFor(stage,db),schedule:resolveStageSchedule(stage),
       ...(pending?{pendingBassRaceProgramme:{classes:pending.classes,revision:pending.revision}}:{}),
     };
   }

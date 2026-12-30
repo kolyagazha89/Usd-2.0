@@ -1,3 +1,4 @@
+import StageHostCountryEditor from './StageHostCountryEditor';
 import {useEffect,useRef,useState,type FormEvent,type ComponentType} from 'react';
 import {Globe2,Plus,RefreshCw,History,Save,CalendarDays,Info} from 'lucide-react';
 import {apiGet,apiPost,apiPatch,apiPut} from '../api';
@@ -154,6 +155,7 @@ function StagePricePane(){
  {read.data?.pagination&&<div className="usd-fee-actions"><button className="secondary-button" disabled={page<=1} onClick={()=>{setPage(p=>p-1);setStageId('')}}>Назад</button><span>Страница {read.data.pagination.page} из {Math.max(1,read.data.pagination.pages)}</span><button className="secondary-button" disabled={page>=read.data.pagination.pages} onClick={()=>{setPage(p=>p+1);setStageId('')}}>Далее</button></div>}</section>
  {stageId&&<ReadState {...detail} retry={update}/>}
  {detail.data&&!detailValid&&<p className="usd-fee-error" role="alert">Неполная карточка этапа. Обновите данные.</p>}
+ {stageId&&<StageHostCountryEditor key={stageId} stageId={stageId} revision={refresh} onRefresh={update}/>}
  {endpoint&&target&&stage&&detail.data&&<>{!stageEditable&&<p className="usd-fee-note" role="status">Завершённый, отменённый или удалённый этап доступен только для просмотра тарифов.</p>}<TariffEditor key={stageId+':'+refresh+':'+target.currentId} endpoint={endpoint} target={target} initial={override??stage.inheritedCountryTariff??null} current={override} inherited={stage.inheritedCountryTariff} onRefresh={update}/><HistoryPane key={stageId+':history:'+refresh} endpoint={endpoint} history={detail.data.history}/></>}</>;
 }
 export default function CountryTariffAdminPage({PageFrame}:{PageFrame:ComponentType<any>}){

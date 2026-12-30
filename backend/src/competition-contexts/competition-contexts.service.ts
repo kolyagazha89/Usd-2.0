@@ -1,5 +1,5 @@
 import {isPrismaWriteConflict} from '../common/prisma-write-conflict';
-import { ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -33,6 +33,34 @@ async function lockGlobalAdmin(tx:Prisma.TransactionClient,actor:AdminActor){
 function translateConflict(error:unknown):never{
  if(isPrismaWriteConflict(error)||(typeof error==='object'&&error!==null&&'code' in error&&error.code==='P2002'))throw new ConflictException('Код страны или серии уже занят либо черновик изменился. Обновите каталог.');
  throw error;
+}
+
+type StageHostInput={expectedSeasonId:string;expectedSeriesCode:string;expectedHostCountryCode:string|null;hostCountryCode:string};
+const hostStageId=(value:unknown):value is string=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(value);
+function readStageHostInput(value:unknown):StageHostInput {
+ const keys=['expectedSeasonId','expectedSeriesCode','expectedHostCountryCode','hostCountryCode'];
+ if(!value||typeof value!=='object'||Array.isArray(value)||!([Object.prototype,null] as unknown[]).includes(Object.getPrototypeOf(value)))throw new BadRequestException('Некорректные данные страны проведения');
+ const row=value as Record<string,unknown>;
+ const own=(key:string)=>Object.prototype.hasOwnProperty.call(row,key);
+ if(Object.keys(row).length!==keys.length||keys.some(key=>!own(key))||!hostStageId(row.expectedSeasonId)||typeof row.expectedSeriesCode!=='string'||!/^[A-Z][A-Z0-9_-]{1,31}$/.test(row.expectedSeriesCode))throw new BadRequestException('Некорректный контекст этапа');
+ return {expectedSeasonId:row.expectedSeasonId,expectedSeriesCode:row.expectedSeriesCode,expectedHostCountryCode:row.expectedHostCountryCode===null?null:draftCountryCode(row.expectedHostCountryCode),hostCountryCode:draftCountryCode(row.hostCountryCode)};
+}
+type StageHostRow={id:string;seasonId:string;seriesCode:string;hostCountryCode:string|null;status:string;isDeleted:boolean;registrationOpen:boolean;resultsPublishedAt:Date|null};
+function hostConflict(code:string,message:string):never {throw new ConflictException({code,message});}
+
+type HostCountry={code:string;isEnabled:boolean};
+type HostSeries={code:string;kind:string;countryCode:string|null;isEnabled:boolean};
+function hostMatches(stage:StageHostRow,country:HostCountry|null|undefined,series:HostSeries|null|undefined){return !!country&&!!series&&series.code===stage.seriesCode&&series.kind==='NATIONAL'&&series.countryCode===country.code;}
+function stageHostChangeUnavailable(stage:StageHostRow,country:HostCountry,series:HostSeries){return stage.isDeleted||stage.registrationOpen||stage.resultsPublishedAt!==null||!['DRAFT','PUBLISHED'].includes(stage.status)||(stage.status==='PUBLISHED'&&(stage.seriesCode!=='RU'||!country.isEnabled||!series.isEnabled));}
+async function hasStageHostHistory(tx:Prisma.TransactionClient,stageId:string){
+ const history=await tx.stage.findUnique({where:{id:stageId},select:{_count:{select:{registrations:true,registrationNumbers:true,participantInspections:true,records:true,imports:true,disqualifications:true,entryFeeParticipationCycles:true,entryFeeTariffVersions:true,entryFeeTariffCurrents:true,entryFeeTariffOperations:true,venueSyncAuthorizations:true,marketOfflineBatches:true}}}});
+ const [sandboxOrders,commercialOrders,pickupProofs,sandboxCheckouts,commercialProofs,issueGrants]=await Promise.all([
+  tx.marketOrder.count({where:{receivingStageId:stageId}}),tx.marketCommercialOrder.count({where:{stageId}}),tx.marketEventPickupProof.count({where:{stageId}}),
+  // The simulator may choose EVENT after a warehouse-only reservation;
+  // checkout.eventId and both kinds of proof/grant have independent links.
+  tx.marketSandboxCheckout.count({where:{eventId:stageId}}),tx.marketCommercialPickupProof.count({where:{stageId}}),tx.marketIssueGrant.count({where:{method:'EVENT',eventRef:stageId}}),
+ ]);
+ return !history||Object.values(history._count).some(value=>value!==0)||[sandboxOrders,commercialOrders,pickupProofs,sandboxCheckouts,commercialProofs,issueGrants].some(value=>value!==0);
 }
 
 @Injectable()
@@ -128,4 +156,60 @@ export class CompetitionContextsService {
     return after;
    },{isolationLevel:'Serializable'});}catch(error){return translateConflict(error);}
   }
+
+  /** Informational, consistent eligibility. PUT always repeats the full policy
+   * under the stage mutex; a GET response never grants write authority. */
+  async getStageHostCountry(actor:AdminActor,stageId:unknown){
+   assertGlobalAdmin(actor);
+   if(!hostStageId(stageId))throw new BadRequestException('Некорректный ID этапа');
+   return this.prisma.$transaction(async tx=>{
+    await lockGlobalAdmin(tx,actor);
+    const [stage]=await tx.$queryRaw<StageHostRow[]>`SELECT st.id,st."seasonId",COALESCE(se."seriesCode",'RU') AS "seriesCode",st."hostCountryCode",st.status::text AS status,st."isDeleted",st."registrationOpen",st."resultsPublishedAt" FROM "Stage" st JOIN "Season" se ON se.id=st."seasonId" WHERE st.id=${stageId}`;
+    if(!stage)throw new NotFoundException('Этап не найден');
+    const series=await tx.competitionSeries.findUnique({where:{code:stage.seriesCode},select:{code:true,kind:true,countryCode:true,isEnabled:true,country:{select:{code:true,name:true,isEnabled:true}}}});
+    const ctx={stageId,seasonId:stage.seasonId,seriesCode:stage.seriesCode,hostCountryCode:stage.hostCountryCode};
+    const country=series?.country;
+    if(!country||!series||!hostMatches(stage,country,series))return {...ctx,eligibleCountry:null,canChange:false,reasonCode:'STAGE_HOST_COUNTRY_UNAPPROVED'};
+    const base={...ctx,eligibleCountry:country};
+    if(stage.hostCountryCode===country.code)return {...base,canChange:false,reasonCode:'STAGE_HOST_ALREADY_CONFIGURED'};
+    if(stageHostChangeUnavailable(stage,country,series))return {...base,canChange:false,reasonCode:'STAGE_HOST_CHANGE_UNAVAILABLE'};
+    if(await hasStageHostHistory(tx,stageId))return {...base,canChange:false,reasonCode:'STAGE_HOST_HISTORY_PROTECTED'};
+    return {...base,canChange:true,reasonCode:null};
+   },{isolationLevel:'RepeatableRead'});
+  }
+
+  /** Explicit host-country metadata, not series activation or athlete nationality.
+   * For this phase national stages may only use their canonical national country.
+   * INT eligibility is draft-only and does not authorize hosting; refuse until an
+   * approved host policy exists. No inferred backfill of historic locations. */
+  async setStageHostCountry(actor:AdminActor,stageId:unknown,body:unknown){
+   assertGlobalAdmin(actor);
+   if(!hostStageId(stageId))throw new BadRequestException('Некорректный ID этапа');
+   const input=readStageHostInput(body);
+   return this.prisma.$transaction(async tx=>{
+    const pre=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id=${actor.sub} AND role='ADMIN' AND "sportAuthorityMode"='LEGACY_RU' AND "isActive"=true AND "emailVerifiedAt" IS NOT NULL`;
+    if(pre.length!==1||pre[0].id!==actor.sub)throw new ForbiddenException('Управление странами доступно только центральному ADMIN');
+    // Same stage -> stage/season rows -> country -> series -> actor order as
+    // admission, tariff editing and country/series catalog mutation. Export
+    // takes the same stage mutex; registration/tariff references cannot race.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${stageId}))`;
+    const [stage]=await tx.$queryRaw<StageHostRow[]>`SELECT st.id,st."seasonId",COALESCE(se."seriesCode",'RU') AS "seriesCode",st."hostCountryCode",st.status::text AS status,st."isDeleted",st."registrationOpen",st."resultsPublishedAt" FROM "Stage" st JOIN "Season" se ON se.id=st."seasonId" WHERE st.id=${stageId} FOR UPDATE OF st FOR SHARE OF se`;
+    if(!stage)throw new NotFoundException('Этап не найден');
+    if(stage.seasonId!==input.expectedSeasonId||stage.seriesCode!==input.expectedSeriesCode||stage.hostCountryCode!==input.expectedHostCountryCode)hostConflict('STAGE_HOST_CONTEXT_CHANGED','Контекст этапа изменился. Обновите данные.');
+    const [country]=await tx.$queryRaw<{code:string;isEnabled:boolean}[]>`SELECT code,"isEnabled" FROM "Country" WHERE code=${input.hostCountryCode} FOR SHARE`;
+    const [series]=await tx.$queryRaw<{code:string;kind:string;countryCode:string|null;isEnabled:boolean}[]>`SELECT code,kind::text AS kind,"countryCode","isEnabled" FROM "CompetitionSeries" WHERE code=${stage.seriesCode} FOR SHARE`;
+    await lockGlobalAdmin(tx,actor);
+    if(!country||!series||!hostMatches(stage,country,series)||country.code!==input.hostCountryCode)hostConflict('STAGE_HOST_COUNTRY_UNAPPROVED','Страна проведения не соответствует утверждённой национальной серии. Международная политика проведения пока не активирована.');
+    const receipt={stageId,seasonId:stage.seasonId,seriesCode:stage.seriesCode,hostCountryCode:country.code};
+    // An exact unchanged assertion may read back, but never changes historical rows.
+    if(stage.hostCountryCode===country.code)return receipt;
+    if(stageHostChangeUnavailable(stage,country,series))hostConflict('STAGE_HOST_CHANGE_UNAVAILABLE','Страну проведения можно задать только для черновика или незатронутого опубликованного этапа России с закрытой регистрацией.');
+    if(await hasStageHostHistory(tx,stageId))hostConflict('STAGE_HOST_HISTORY_PROTECTED','У этапа есть связанные регистрации, данные соревнований, тарифы, допуски или заказы. Требуется отдельная сверка.');
+    const updated=await tx.stage.updateMany({where:{id:stageId,seasonId:stage.seasonId,hostCountryCode:input.expectedHostCountryCode,isDeleted:false,registrationOpen:false,resultsPublishedAt:null,status:{in:['DRAFT','PUBLISHED']}},data:{hostCountryCode:country.code}});
+    if(updated.count!==1)hostConflict('STAGE_HOST_CONTEXT_CHANGED','Контекст этапа изменился. Обновите данные.');
+    await tx.auditLog.create({data:{userId:actor.sub,action:'STAGE_HOST_COUNTRY_CONFIGURED',entity:'Stage',entityId:stageId,metadata:{before:{stageId,seasonId:stage.seasonId,seriesCode:stage.seriesCode,hostCountryCode:stage.hostCountryCode},after:receipt}}});
+    return receipt;
+   },{isolationLevel:'ReadCommitted'});
+  }
+
 }

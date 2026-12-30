@@ -8,13 +8,24 @@ import {pickupStageStatus,type MarketStorefront} from './market-storefront-polic
 // path must instead have an explicit, current CMS stage × warehouse assignment.
 export async function sandboxPickupEvent(
  tx:Prisma.TransactionClient,storefront:MarketStorefront,warehouseId:string,
- mode:'simulation'|'provider-preview'|'provider-write',
+ mode:'simulation'|'simulation-write'|'provider-preview'|'provider-write',
 ){
  const pickup=storefront.eventPickup;
- if(pickup===null||(!pickup&&mode!=='simulation')||(pickup&&pickup.warehouseId!==warehouseId))return null;
+ if(pickup===null||(!pickup&&mode!=='simulation'&&mode!=='simulation-write')||(pickup&&pickup.warehouseId!==warehouseId))return null;
  const id=pickup?.stageId??process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID;
  if(!sandboxStageAvailable(id))return null;
  const stageId=marketKey(id);
+ if(mode==='simulation-write'){
+  // The checkout's independent eventId is not a Stage FK. Keep the actual
+  // eligible stage locked through the plan write. Preserve the environment-
+  // only legacy COMPLETED fallback; a CMS assignment still needs PUBLISHED.
+  const [event]=await tx.$queryRaw<{id:string;name:string}[]>`
+   SELECT g.id,g.name FROM "Stage" g JOIN "Season" s ON s.id=g."seasonId"
+   WHERE g.id=${stageId} AND NOT g."isDeleted"
+   AND (g.status='PUBLISHED' OR (${!pickup} AND g.status='COMPLETED'))
+   AND (s."seriesCode" IS NULL OR s."seriesCode"='RU') FOR SHARE OF g`;
+  return event??null;
+ }
  if(mode==='provider-write'){
   // CMS is already locked; keep warehouse and stage eligible through local
   // attempt creation, without keeping any DB transaction open over HTTP.

@@ -78,14 +78,20 @@ export class MarketSandboxService{
    const storefront=await lockMarketStorefront(tx);
    await requireMarketPilot(tx);
    requireMarketStorefrontOpen(storefront);
+   // An EVENT plan can be attached to a warehouse-only order. Identify the
+   // buyer's warehouse, lock the actual stage before the order (as pickup
+   // scope writers do), then re-read the buyer/order before persisting.
+   const preflight=input.method==='EVENT'?await this.order(tx,actor,id):null;
+   const event=preflight?await sandboxPickupEvent(tx,storefront,preflight.warehouse.id,'simulation-write'):null;
    if(!(await this.lock(tx,actor,id)).length)throw new NotFoundException('Тестовый заказ не найден');
    const order=await this.order(tx,actor,id);
+   if(preflight&&order.warehouse.id!==preflight.warehouse.id)throw new ConflictException('Точка выдачи изменилась. Выберите способ получения заново.');
    if(order.state!=='HELD'||order.expiresAt.getTime()<=Date.now()||order.warehouse.isActive===false){
     throw new ConflictException('Тестовый резерв истёк или больше недоступен');
    }
    if(input.method==='COURIER'&&process.env.USD_CDEK_ORDER_PREVIEW==='true')throw new ConflictException('Сначала подтвердите актуальный расчёт СДЭК.');
    const quote=makeSandboxQuote({goodsMinor:order.totalMinor,warehouse:order.warehouse,
-    event:input.method==='EVENT'?await sandboxPickupEvent(tx,storefront,order.warehouse.id,'simulation'):null},input.method,input.destination);
+    event},input.method,input.destination);
    if(quote.totalMinor!==input.expectedTotalMinor)throw new ConflictException('Тестовая сумма изменилась. Выберите способ получения заново.');
    if(input.expectedEventId!==undefined&&quote.eventId!==input.expectedEventId)
     throw new ConflictException('Этап выдачи изменился. Подтвердите новый способ получения.');

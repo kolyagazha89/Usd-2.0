@@ -353,9 +353,26 @@ jobs:
           USD_VENUE_FEE_GUARD_TEST: '1'
         run: |
           node --test scripts/venue-sync/venue-fee-stage-guard.test.mjs
+          node --test scripts/venue-sync/venue-fee-manifest-v2.test.mjs
           createdb -T usd_market_template usd_venue_fee_guard_test
           trap 'dropdb --if-exists usd_venue_fee_guard_test' EXIT
           npm run test:e2e -- --runInBand --runTestsByPath test/venue-fee-readiness.e2e-spec.ts
+      - name: Verify explicit stage host configuration and history protection on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          trap 'dropdb --if-exists usd_country_scope_test' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/stage-host-country.e2e-spec.ts
+      - name: Verify actual season-year preflight index structure on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          trap 'dropdb --if-exists usd_country_scope_test' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/season-year-preflight-index.e2e-spec.ts
       - name: Build the exact real Nest routes for authenticated HTTP fixtures
         run: npx --no-install nest build
       - name: Exercise isolated commercial stores on the exact production database major

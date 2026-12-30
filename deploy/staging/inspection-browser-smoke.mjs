@@ -34,6 +34,10 @@ const racer=await json('POST','/registrations/on-site/profile',201,bearer,{
  registrationNumber:'А557ВС77',privacyConsent:true,termsAccepted:true,
 });
 assert.equal((await json('GET','/stages',200,bearer)).find(stage=>stage.id===inspectionStage)?.registrationOpen,false);
+const feeQuotePath='/registrations/on-site/fee-quote';
+const quoteInput={stageId:inspectionStage,participantId:racer.participantId,carId:racer.carId,classIds:[inspectionClass]};
+// The real scoped quote API must work while central entry fees are disabled.
+assert.deepEqual(await json('POST',feeQuotePath,200,bearer,quoteInput),{status:'DISABLED'});
 const protocolPath='/results/admin/stage/'+inspectionStage;
 const rosterPath='/registrations?stageId='+inspectionStage+'&status=ACTIVE';
 assert.deepEqual(await json('GET',rosterPath,200,bearer),[],'fixture starts with no registration');
@@ -46,13 +50,13 @@ try{
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'ru-RU',serviceWorkers:'block'});
  const external=new Set(), errors=[];
  let writes=0,readbacks=0,classWrites=0,classReadbacks=0,skippedRead=false,committedId='';
- let intakeWrites=0,intakeReadbacks=0;
+ let intakeWrites=0,intakeReadbacks=0,quoteReads=0;
  let scoreWrites=0,scoreReadbacks=0,scoreClassId='',scoreId='';
  await context.route('**/*',async route=>{
   const req=route.request(), url=new URL(req.url());
   if(url.origin!==origin){external.add(url.origin);return route.abort('blockedbyclient')}
   const method=req.method();
-  const scopedWrite=method==='POST'&&['/__staging_api/registrations','/__staging_api/inspections','/__staging_api/results'].includes(url.pathname)
+  const scopedWrite=method==='POST'&&['/__staging_api/registrations','/__staging_api/inspections','/__staging_api/results','/__staging_api'+feeQuotePath].includes(url.pathname)
     ||method==='PATCH'&&url.pathname==='/__staging_api'+classPath();
   const body=scopedWrite?req.postDataJSON():undefined;
   const target=inspectionBrowserRoute(method,url,registration?.id??'',body,scoreClassId,racer);
@@ -69,6 +73,13 @@ try{
    const authorization=(await req.allHeaders()).authorization;
    if(!authorization)throw new Error('browser did not use an authenticated session');
    const response=await request(method,target,authorization,body);
+   if(method==='POST'&&target===feeQuotePath){
+    assert.equal(response.status,200,'real judge fee quote API did not accept synthetic scope');
+    const quote=await response.json();
+    assert.deepEqual(quote,{status:'DISABLED'},'this legacy fixture requires explicit disabled fee response');
+    quoteReads++;
+    return route.fulfill({status:200,json:quote});
+   }
    if(method==='POST'&&target==='/registrations'){
     assert.equal(response.status,201,'real API did not accept the on-site registration');
     registration=await response.json();
@@ -132,7 +143,12 @@ try{
  assert.equal(await consents.count(),4);
  for(const box of await consents.all())await box.check();
  await intake.getByRole('button',{name:'Продолжить',exact:true}).click();
+ const quoteResponse=page.waitForResponse(response=>response.url()===origin+'/__staging_api'+feeQuotePath&&response.request().method()==='POST');
  await intake.locator('#walk-in-classes').getByRole('checkbox',{name:/Synthetic live class/}).check();
+ const quoted=await quoteResponse;
+ assert.equal(quoted.status(),200,'browser fee quote must reach real staging API, not fallback gateway');
+ assert.deepEqual(await quoted.json(),{status:'DISABLED'});
+ assert.ok(quoteReads>=1);
  await intake.getByRole('button',{name:'Зарегистрировать и к инспекции',exact:true}).click();
  await intake.getByText('Сервер подтвердил вашу регистрацию, состав классов и номер.',{exact:false}).waitFor();
  assert.equal(intakeWrites,1);

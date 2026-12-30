@@ -14,6 +14,10 @@ export function inspectionBrowserRoute(method,url,id,body,scoreClassId,fixture){
  const fixtureIds=fixture&&[fixture.participantId,fixture.carId].every(value=>typeof value==='string'&&/^[a-zA-Z0-9_-]+$/.test(value));
  if(fixtureIds&&!url.search){
   if(method==='GET'&&['/participants/lookup','/participants/'+fixture.participantId+'/cars'].includes(path))return path;
+  // Quote is read-only, but still POST: exact synthetic participant/car/class only.
+  if(method==='POST'&&path==='/registrations/on-site/fee-quote'&&body&&!Array.isArray(body)&&Object.keys(body).length===4
+     &&body.stageId===inspectionStage&&body.participantId===fixture.participantId&&body.carId===fixture.carId
+     &&Array.isArray(body.classIds)&&body.classIds.length===1&&body.classIds[0]===inspectionClass)return path;
   const consent=['rulesAccepted','privacyConsent','termsAccepted','protocolConsent'];
   if(method==='POST'&&path==='/registrations'&&body&&Object.keys(body).length===9
      &&body.stageId===inspectionStage&&body.participantId===fixture.participantId&&body.carId===fixture.carId&&body.source==='ON_SITE'
