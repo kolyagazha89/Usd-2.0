@@ -67,7 +67,7 @@ async function main(){
  const intStages=await listScopedStages(db,actor,{seriesCode:'INT',seasonId:int.id,page:1});
  assert.deepEqual(kzStages.items.map(row=>[row.stageNumber,row.seriesCode,row.hostCountryCode,row.schedule.status]),[[8,'KZ','KZ','UNAVAILABLE'],[9,'KZ','KZ','UNAVAILABLE']]);
  assert.deepEqual(intStages.items.map(row=>[row.stageNumber,row.seriesCode,row.hostCountryCode,row.kind,row.isActiveFinal,row.schedule.status]),[[8,'INT','KZ','FINAL',false,'ZONED']]);
- assert.deepEqual(intStages.items[0].schedule,{status:'ZONED',calendarDate:'2196-02-29',timeZone:'Asia/Almaty',localTime:'10:00',startsAt:'2196-02-29T05:00:00.000Z'});
+ assert.deepEqual(intStages.items[0].schedule,{status:'ZONED',calendarDate:'2196-02-29',timeZone:'Asia/Almaty',localTime:'10:00',startsAt:'2196-02-29T05:00:00.000Z',utcOffsetSeconds:18000});
  await assert.rejects(listScopedStages(db,actor,{seriesCode:'KZ',seasonId:int.id,page:1}),e=>(e as any).status===404);
  assert.equal((await listScopedStages(db,actor,{seriesCode:'USD_BY',seasonId:bySeason.id,page:1})).pagination.total,0);
  await db.seasonActiveFinal.create({data:{seasonId:int.id,stageId:'synthetic-int-host-stage'}});

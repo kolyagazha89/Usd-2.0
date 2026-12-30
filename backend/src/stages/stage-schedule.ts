@@ -93,3 +93,16 @@ export function resolveStageSchedule(stage:StageScheduleInput):StageSchedule{
  if(!Number.isFinite(instant.getTime()))return unavailable('INVALID_LEGACY_TIME');
  return {status:'LEGACY_MSK',calendarDate,timeZone:'Europe/Moscow',localTime:time,startsAt:instant.toISOString()};
 }
+
+/** Scoped read-only schedules additionally carry the authoritative offset
+ * resolved by this server's tzdb. Legacy/public RU transports stay on the
+ * unchanged StageSchedule contract. Old clients may ignore this additive proof. */
+export type ScopedStageSchedule=Extract<StageSchedule,{status:'UNAVAILABLE'}>|{status:'LEGACY_MSK';calendarDate:string;timeZone:string;localTime:string;startsAt:string}|{status:'ZONED';calendarDate:string;timeZone:string;localTime:string;startsAt:string;utcOffsetSeconds:number};
+export function resolveScopedStageSchedule(stage:StageScheduleInput):ScopedStageSchedule{
+ const value=resolveStageSchedule(stage);
+ if(value.status==='UNAVAILABLE')return value;
+ if(value.status==='LEGACY_MSK')return {...value,status:'LEGACY_MSK'};
+ const utcOffsetSeconds=(Date.parse(value.calendarDate+'T'+value.localTime+(value.localTime.length===5?':00':'')+'Z')-Date.parse(value.startsAt))/1000;
+ if(!Number.isSafeInteger(utcOffsetSeconds)||Math.abs(utcOffsetSeconds)>14*3600||utcOffsetSeconds%60!==0)return {status:'UNAVAILABLE',calendarDate:value.calendarDate,timeZone:null,localTime:null,startsAt:null,reason:'INVALID_EXPLICIT_SCHEDULE'};
+ return {...value,status:'ZONED',utcOffsetSeconds};
+}

@@ -3,7 +3,7 @@ import {BadRequestException,ConflictException,NotFoundException} from '@nestjs/c
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import type {PrismaService} from '../prisma/prisma.service';
 import {russianSeasonWhere} from '../common/sporting-scope';
-import {resolveStageSchedule} from '../stages/stage-schedule';
+import {resolveScopedStageSchedule,resolveStageSchedule} from '../stages/stage-schedule';
 import {assertScopedCatalogAdmin,assertFreshScopedCatalogAdmin,readScopedCatalogSeries} from './scoped-season-catalog-read';
 type Actor=AuthenticatedRequest['user'];
 type Db=Pick<PrismaService,'$transaction'>;
@@ -42,7 +42,7 @@ export async function listScopedStages(db:Db,actor:Actor,input:unknown){
   const items=rows.map(row=>{
    const kind=row.metadata?.kind??null,final=row.activeSeasonFinal;
    if(row.seasonId!==seasonId||row.isDeleted!==false||!Number.isSafeInteger(row.stageNumber)||row.stageNumber<1||(kind!==null&&!['OPENING','REGULAR','FINAL','WINTER_CUP'].includes(kind))||(final&&(kind!=='FINAL'||final.seasonId!==seasonId||final.stageId!==row.id||!['PUBLISHED','COMPLETED'].includes(row.status))))throw conflict();
-   return {id:row.id,seasonId,seriesCode,stageNumber:row.stageNumber,name:row.name,city:row.city,date:row.date.toISOString(),hostCountryCode:row.hostCountryCode,status:row.status,registrationOpen:row.registrationOpen,kind,isActiveFinal:!!final,schedule:resolveStageSchedule({...row,startsAt:byId.get(row.id),season:{seriesCode}})};
+   return {id:row.id,seasonId,seriesCode,stageNumber:row.stageNumber,name:row.name,city:row.city,date:row.date.toISOString(),hostCountryCode:row.hostCountryCode,status:row.status,registrationOpen:row.registrationOpen,kind,isActiveFinal:!!final,schedule:(seriesCode==='RU'?resolveStageSchedule:resolveScopedStageSchedule)({...row,startsAt:byId.get(row.id),season:{seriesCode}})};
   });
   return {version:1,capability:'READ_ONLY_STAGE_CATALOG' as const,readOnly:true as const,series,season:{...season,seriesCode},items,pagination:{page,limit,total,pages:Math.ceil(total/limit)}};
  },{isolationLevel:'RepeatableRead'});

@@ -50,7 +50,7 @@ describe('default-off scoped public-read ADMIN preview',()=>{
   const {db,tx}=make();
   const result=await previewPublicCalendar(db,admin,{seriesCode:'USD_BY',seasonId:'season-by'});
   expect(tx.$executeRaw.mock.calls[0][0].join('')).toContain('READ ONLY');
-  expect(result).toMatchObject({series:{code:'USD_BY',kind:'NATIONAL',countryCode:'BY'},season:{id:'season-by',seriesCode:'USD_BY'},readOnly:true,publicActivationAuthorized:false,registrationAuthorized:false,items:[{id:'stage-by',hostCountryCode:'BY',schedule:{status:'ZONED',startsAt:'2091-02-01T09:00:00.000Z'}}]});
+  expect(result).toMatchObject({series:{code:'USD_BY',kind:'NATIONAL',countryCode:'BY'},season:{id:'season-by',seriesCode:'USD_BY'},readOnly:true,publicActivationAuthorized:false,registrationAuthorized:false,items:[{id:'stage-by',hostCountryCode:'BY',schedule:{status:'ZONED',startsAt:'2091-02-01T09:00:00.000Z',utcOffsetSeconds:10800}}]});
   expect(JSON.stringify(result)).not.toContain('fixture-secret');
   expect(JSON.stringify(tx.stage.findMany.mock.calls[0][0].where)).toContain('"seriesCode":"USD_BY"');
   expect(JSON.stringify(tx.stage.findMany.mock.calls[0][0].where)).not.toContain('"seriesCode":"RU"');
@@ -112,6 +112,14 @@ describe('future anonymous calendar-only adapter, not full sporting release',()=
   expect(JSON.stringify(stages)).not.toMatch(/fixture-secret|registrationOpen|participant|qualificationRules|rulesSnapshot/);
   expect(tx.user.findUnique).not.toHaveBeenCalled();expect(tx.$executeRaw.mock.calls[0][0].join('')).toContain('READ ONLY');
   await expect(previewPublicSeasons(db,admin,{seriesCode:'USD_BY'})).rejects.toMatchObject({status:404});
+ });
+ it('projects authoritative Almaty offset and local day for the distinct international series',async()=>{
+  const {db,tx}=make();process.env[publicGate]=exactPublicGate;process.env[publicSeries]='INT';
+  tx.competitionSeries.findUnique.mockResolvedValueOnce({code:'INT',kind:'INTERNATIONAL',isEnabled:true,countryCode:null,country:null});
+  tx.season.findFirst.mockResolvedValueOnce({...season,seriesCode:'INT'});
+  tx.stage.findMany.mockResolvedValueOnce([{...stage,date:new Date('2027-06-05T12:00:00Z'),hostCountryCode:'KZ',hostCountry:{code:'KZ',isEnabled:true},eventTimeZone:'Asia/Almaty'}]);
+  tx.$queryRaw.mockResolvedValueOnce([{id:stage.id,startsAt:'2027-06-05T05:00:00.000Z'}]);
+  expect((await publicCalendarStages(db,{seriesCode:'INT',seasonId:season.id})).items[0].schedule).toEqual({status:'ZONED',calendarDate:'2027-06-05',timeZone:'Asia/Almaty',localTime:'10:00',startsAt:'2027-06-05T05:00:00.000Z',utcOffsetSeconds:18000});
  });
  it('allowlist cannot override disabled DB series/country or create fallback',async()=>{
   const {db,tx}=make();process.env[publicGate]=exactPublicGate;process.env[publicSeries]='USD_BY';

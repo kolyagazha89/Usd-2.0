@@ -8,7 +8,7 @@ const op1='11111111-1111-4111-8111-111111111111',op2='22222222-2222-4222-8222-22
 const input=(patch:Record<string,unknown>={})=>({operationId:op1,expectedCurrentVersionId:null,mode:'SET',currencyCode:'KZT',currencyExponent:2,enabled:true,baseMinor:'500000',additionalClassMinor:'100000',...patch});
 const stageInput=(patch:Record<string,unknown>={})=>input({expectedHostCountryCode:'KZ',expectedSeasonId:'season',expectedSeriesCode:'INT',...patch});
 function fixture(){
- const state={country:{code:'KZ',name:'Казахстан',currencyCode:'KZT',currencyExponent:null as number|null,isEnabled:false}, stage:{id:'stage',seasonId:'season',seriesCode:'INT',hostCountryCode:'KZ',status:'DRAFT',isDeleted:false},current:null as any,override:null as any,versions:new Map<string,any>(),stageVersions:new Map<string,any>(),operations:new Map<string,any>(),audits:[] as any[],admin:true,order:[] as string[]};
+ const state={country:{code:'KZ',name:'Казахстан',currencyCode:'KZT',currencyExponent:null as number|null,isEnabled:false}, stage:{id:'stage',seasonId:'season',seriesCode:'INT',hostCountryCode:'KZ',status:'DRAFT',isDeleted:false},current:null as any,override:null as any,versions:new Map<string,any>(),stageVersions:new Map<string,any>(),operations:new Map<string,any>(),audits:[] as any[],admin:true,order:[] as string[],scheduleRows:[] as unknown[]};
  const tariff=(map:Map<string,any>)=>({
    findUnique:jest.fn(async({where}:any)=>map.get(where.id)??null),
    aggregate:jest.fn(async()=>({_max:{revision:Math.max(0,...[...map.values()].map(v=>v.revision))||null}})),
@@ -19,6 +19,7 @@ function fixture(){
   $queryRaw:jest.fn(async(parts:TemplateStringsArray,...values:unknown[])=>{
     const sql=parts.join('?');
     if(sql.includes('"User"'))return state.admin?[{id:values[0]}]:[];
+    if(sql.includes('AT TIME ZONE'))return state.scheduleRows;
     if(sql.includes('"Stage"')){state.order.push('stage');return [state.stage];}
     if(sql.includes('"Country"')){state.order.push('country');return [{...state.country}];}
     throw new Error(sql);
@@ -36,15 +37,23 @@ function fixture(){
 }
 describe('entry fee admin exact contract',()=>{
  it.each([
-  [{hostCountryCode:'KZ',season:{seriesCode:'INT'},date:new Date('2027-01-02T12:00:00Z'),eventTimeZone:'Asia/Almaty',startsAt:new Date('2027-01-01T19:30:00Z'),startTimeMsk:null},{status:'ZONED',calendarDate:'2027-01-02',localTime:'00:30',timeZone:'Asia/Almaty'}],
-  [{hostCountryCode:'KZ',season:{seriesCode:'INT'},date:new Date('2027-01-02T12:00:00Z'),eventTimeZone:null,startsAt:null,startTimeMsk:'10:00'},{status:'UNAVAILABLE',calendarDate:'2027-01-02',reason:'ZONE_REQUIRED'}],
-  [{hostCountryCode:'RU',season:{seriesCode:'RU'},date:new Date('2027-01-02T12:00:00Z'),eventTimeZone:null,startsAt:null,startTimeMsk:'11:15'},{status:'LEGACY_MSK',calendarDate:'2027-01-02',localTime:'11:15',timeZone:'Europe/Moscow'}],
- ])('returns authoritative schedule in selected stage detail without writing or assuming timezone: %j',async(row,expected)=>{
+  [{hostCountryCode:'KZ',season:{seriesCode:'INT'},date:new Date('2027-01-02T12:00:00Z'),eventTimeZone:'Asia/Almaty',startsAt:new Date('2027-01-01T20:30:00Z'),startTimeMsk:null},[{id:'stage',startsAt:'2027-01-01T19:30:00.000Z'}],{status:'ZONED',calendarDate:'2027-01-02',localTime:'00:30',timeZone:'Asia/Almaty',startsAt:'2027-01-01T19:30:00.000Z',utcOffsetSeconds:18000}],
+  [{hostCountryCode:'KZ',season:{seriesCode:'INT'},date:new Date('2027-01-02T12:00:00Z'),eventTimeZone:null,startsAt:null,startTimeMsk:'10:00'},[{id:'stage',startsAt:null}],{status:'UNAVAILABLE',calendarDate:'2027-01-02',reason:'ZONE_REQUIRED'}],
+  [{hostCountryCode:'RU',season:{seriesCode:'RU'},date:new Date('2027-01-02T12:00:00Z'),eventTimeZone:null,startsAt:null,startTimeMsk:'11:15'},[],{status:'LEGACY_MSK',calendarDate:'2027-01-02',localTime:'11:15',timeZone:'Europe/Moscow'}],
+  [{hostCountryCode:'KZ',season:{seriesCode:null},date:new Date('2027-01-02T12:00:00Z'),eventTimeZone:'Asia/Almaty',startsAt:null,startTimeMsk:null},[{id:'stage',startsAt:'2027-01-01T19:30:00.000Z'}],{status:'ZONED',calendarDate:'2027-01-02',localTime:'00:30',utcOffsetSeconds:18000}],
+ ])('returns authoritative schedule in selected stage detail without writing or assuming timezone: %j',async(row,raw,expected)=>{
   const {service,tx,state}=fixture();const actual={id:'stage',name:'Synthetic',stageNumber:1,status:'DRAFT',isDeleted:false,hostCountry:null,entryFeeTariffCurrents:[],...row};
-  tx.stage={findUnique:jest.fn(async()=>actual)};tx.stageEntryFeeTariffVersion.findMany=jest.fn(async()=>[]);
+  tx.stage={findUnique:jest.fn(async()=>actual)};tx.stageEntryFeeTariffVersion.findMany=jest.fn(async()=>[]);state.scheduleRows=raw;
   const result=await service.stage(actor,'stage');expect(result.stage).toMatchObject({date:row.date.toISOString(),schedule:expected});
-  expect(tx.stage.findUnique).toHaveBeenCalledWith(expect.objectContaining({select:expect.objectContaining({date:true,eventTimeZone:true,startsAt:true,startTimeMsk:true})}));
+  expect(tx.stage.findUnique).toHaveBeenCalledWith(expect.objectContaining({select:expect.objectContaining({date:true,eventTimeZone:true,startTimeMsk:true})}));
+  const reads=tx.$queryRaw.mock.calls.filter(([parts]:[TemplateStringsArray])=>parts.join('?').includes('AT TIME ZONE'));
+  if(raw.length){expect(reads).toHaveLength(1);expect(tx.stage.findUnique).toHaveBeenCalledTimes(1);expect(tx.stage.findUnique.mock.calls[0][0].select).not.toHaveProperty('startsAt');}
+  else{expect(reads).toHaveLength(0);expect(tx.stage.findUnique).toHaveBeenCalledWith({where:{id:'stage'},select:{id:true,startsAt:true}});expect(result.stage.schedule).not.toHaveProperty('utcOffsetSeconds');}
   expect(state.audits).toHaveLength(0);expect(state.operations.size).toBe(0);
+ });
+ it.each([[],[{id:'other',startsAt:'2027-01-01T19:30:00.000Z'}],[{id:'stage',startsAt:'INVALID'}],[{id:'stage',startsAt:'2027-01-02T00:30:00+05:00'}],[{id:'stage',startsAt:'2027-01-01T19:30:00Z'}],[{id:'stage',startsAt:'2027-01-01T19:30:00.000Z'},{id:'stage',startsAt:'2027-01-01T19:30:00.000Z'}]].map(raw=>[raw]))('regional stage never guesses from malformed or missing raw UTC proof %j',async(raw)=>{
+  const {service,tx,state}=fixture();tx.stage={findUnique:jest.fn(async()=>({id:'stage',name:'Synthetic',stageNumber:1,status:'DRAFT',isDeleted:false,hostCountry:null,entryFeeTariffCurrents:[],hostCountryCode:'KZ',season:{seriesCode:'INT'},date:new Date('2027-01-02T12:00:00Z'),eventTimeZone:'Asia/Almaty',startsAt:new Date('2027-01-01T19:30:00Z'),startTimeMsk:'10:00'}))};tx.stageEntryFeeTariffVersion.findMany=jest.fn(async()=>[]);state.scheduleRows=raw;
+  expect((await service.stage(actor,'stage')).stage.schedule).toEqual({status:'UNAVAILABLE',calendarDate:'2027-01-02',timeZone:null,localTime:null,startsAt:null,reason:'INVALID_EXPLICIT_SCHEDULE'});
  });
  it('uses the official ISO published exponents, no Intl or default fallback',()=>{
    expect(['RUB','KZT','BYN','MGA','IQD','JPY','CLF','XXX','ZZZ'].map(isoCurrencyExponent)).toEqual([2,2,2,2,3,0,4,null,null]);

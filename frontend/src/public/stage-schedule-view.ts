@@ -15,8 +15,9 @@ function validTimestamp(value:unknown):number|null{
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d\.\d{3}Z$/.test(value))return null;
  const timestamp=Date.parse(value);return Number.isFinite(timestamp)&&new Date(timestamp).toISOString()===value?timestamp:null;
 }
+const zoneSyntax=(zone:string)=>zone.length<=64&&(zone==='UTC'||/^[A-Za-z][A-Za-z0-9._+-]*(?:\/[A-Za-z0-9._+-]+){1,2}$/.test(zone));
 function zonedParts(timestamp:number,timeZone:string){
- if(timeZone.length>64||!(timeZone==='UTC'||/^[A-Za-z][A-Za-z0-9._+-]*(?:\/[A-Za-z0-9._+-]+){1,2}$/.test(timeZone)))return null;
+ if(!zoneSyntax(timeZone))return null;
  try{
   const instant=new Date(timestamp);
   const fields=new Intl.DateTimeFormat('en-GB-u-nu-latn',{timeZone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(instant);
@@ -27,7 +28,11 @@ function zonedParts(timestamp:number,timeZone:string){
  }catch{return null}
 }
 export function scheduleLocalCalendarDay(timestamp:number,timeZone:string):string|null{return zonedParts(timestamp,timeZone)?.date??null;}
-export function stageScheduleView(stage:StageScheduleFields|null|undefined):ScheduleView{
+export function stageScheduleView(stage:StageScheduleFields|null|undefined):ScheduleView{return scheduleView(stage,false);}
+/** Regional calendar V1's server validates the named zone and supplies its
+ * exact offset at the event instant. Never ask browser tzdb to reinterpret it. */
+export function regionalStageScheduleView(stage:StageScheduleFields|null|undefined):ScheduleView{return scheduleView(stage,true);}
+function scheduleView(stage:StageScheduleFields|null|undefined,regional:boolean):ScheduleView{
  if(!stage||!Object.hasOwn(stage,'schedule'))return {kind:'absent'};
  const value=stage.schedule;
  // A known civil day is useful even if the time is invalid. If the projection
@@ -38,11 +43,16 @@ export function stageScheduleView(stage:StageScheduleFields|null|undefined):Sche
  const unavailable:ScheduleView={kind:'unavailable',calendarDate:corroboratedDay};
  // Only a fully validated zoned instant may establish the civil day by itself.
  // An incomplete projection is never evidence of a date without Stage.date.
- const calendarDate=corroboratedDay??(stage.date===undefined&&obj(value)&&value.status==='ZONED'?projectedDay:null);
+ const calendarDate=corroboratedDay??(!regional&&stage.date===undefined&&obj(value)&&value.status==='ZONED'?projectedDay:null);
  if(!obj(value)||!calendarDate||(value.status!=='LEGACY_MSK'&&value.status!=='ZONED')||typeof value.localTime!=='string'||typeof value.timeZone!=='string')return unavailable;
  const timestamp=validTimestamp(value.startsAt);if(timestamp===null)return unavailable;
  if(value.status==='LEGACY_MSK'){
+  if(regional)return unavailable;
   if(value.timeZone!=='Europe/Moscow'||!hm.test(value.localTime)||(stage.startTimeMsk!=null&&stage.startTimeMsk!==value.localTime)||timestamp!==Date.parse(calendarDate+'T'+value.localTime+':00+03:00')||(stage.hostCountryCode!=null&&stage.hostCountryCode!=='RU')||(stage.season?.seriesCode!=null&&stage.season.seriesCode!=='RU'))return unavailable;
+ }else if(regional){
+  if(!zoneSyntax(value.timeZone)||!/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{3})?)?$/.test(value.localTime)||typeof value.utcOffsetSeconds!=='number'||!Number.isSafeInteger(value.utcOffsetSeconds)||Math.abs(value.utcOffsetSeconds)>14*3600||value.utcOffsetSeconds%60!==0)return unavailable;
+  const wall=Date.parse(calendarDate+'T'+value.localTime+(value.localTime.length===5?':00':'')+'Z');
+  if(wall-timestamp!==value.utcOffsetSeconds*1000)return unavailable;
  }else{
   const local=zonedParts(timestamp,value.timeZone);if(!local||local.date!==calendarDate||local.time!==value.localTime)return unavailable;
  }

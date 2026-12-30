@@ -107,7 +107,7 @@ suite('native PostgreSQL18 central-only public projection preview',()=>{
   process.env[gate]=exactGate;
   const first=(await get('/calendar?seriesCode=USD_BY&seasonId=by-main').expect(200)).body;
   expect(first.items.map((row:any)=>row.id)).toEqual(Array.from({length:12},(_,i)=>'calendar-'+String(i+1).padStart(2,'0')));
-  expect(first.items[0].schedule).toMatchObject({status:'ZONED',startsAt:'2092-01-30T09:00:00.000Z'});
+  expect(first.items[0].schedule).toMatchObject({status:'ZONED',startsAt:'2092-01-30T09:00:00.000Z',utcOffsetSeconds:10800});
   expect(JSON.stringify(first)).not.toContain('fixture-secret');
   expect(first.items.every((row:any)=>row.seriesCode==='USD_BY'&&row.status==='PUBLISHED'&&row.hostCountryCode==='BY')).toBe(true);
   expect(first.nextCursor).toBeTruthy();
@@ -136,7 +136,7 @@ suite('native PostgreSQL18 central-only public projection preview',()=>{
    expect(first.items).toHaveLength(30);expect((await ask('/seasons?seriesCode=USD_BY&cursor='+first.nextCursor).expect(200)).body.items).toHaveLength(3);
    await ask('/seasons?seriesCode=RU').expect(404);await ask('/seasons?seriesCode=KZ').expect(404);await ask('/seasons?seriesCode=USD_BY&seriesCode=INT').expect(400);
    const response=await ask('/stages?seriesCode=USD_BY&seasonId=by-main').expect(200),page=response.body;
-   expect(response.headers['cache-control']).toBe('no-store');expect(page.items).toHaveLength(12);expect(page.items[0].schedule).toMatchObject({startsAt:'2092-01-30T09:00:00.000Z'});
+   expect(response.headers['cache-control']).toBe('no-store');expect(page.items).toHaveLength(12);expect(page.items[0].schedule).toMatchObject({startsAt:'2092-01-30T09:00:00.000Z',utcOffsetSeconds:10800});
    expect(JSON.stringify(page)).not.toMatch(/fixture-secret|registrationOpen|participant|qualificationRules|rulesSnapshot/);
    expect((await ask('/stages?seriesCode=USD_BY&seasonId=by-main&cursor='+page.nextCursor).expect(200)).body.items[0].id).toBe('calendar-13');
    await ask('/stages?seriesCode=INT&seasonId=by-main').expect(404);await ask('/stages?seriesCode=USD_BY&seasonId=ru-legacy').expect(404);

@@ -4,7 +4,7 @@ import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import type {Prisma} from '../generated/prisma/client';
 import type {PrismaService} from '../prisma/prisma.service';
 import {russianSeasonWhere} from '../common/sporting-scope';
-import {resolveStageSchedule} from '../stages/stage-schedule';
+import {resolveScopedStageSchedule,resolveStageSchedule} from '../stages/stage-schedule';
 import {assertScopedCatalogAdmin,assertFreshScopedCatalogAdmin} from './scoped-season-catalog-read';
 import {draftCountryCode,registeredIsoCountryCodes} from './draft-catalog-validation';
 
@@ -185,8 +185,9 @@ function stageProjection(row:StageRow,seriesCode:string,seasonId:string,startsAt
    (kind!==null&&!['OPENING','REGULAR','FINAL','WINTER_CUP'].includes(kind))||
    (row.hostCountryCode===null?seriesCode!=='RU'||row.hostCountry!==null:!isCountry(row.hostCountryCode)||row.hostCountry?.code!==row.hostCountryCode||row.hostCountry.isEnabled!==true)||
    !(row.date instanceof Date)||!Number.isFinite(row.date.getTime())||!isDateText(row.date.toISOString()))throw inconsistent();
+ const schedule=(seriesCode==='RU'?resolveStageSchedule:resolveScopedStageSchedule)({date:row.date,startTimeMsk:row.startTimeMsk,hostCountryCode:row.hostCountryCode,eventTimeZone:row.eventTimeZone,startsAt,season:{seriesCode}});
  return {id:row.id,seasonId,seriesCode,stageNumber:row.stageNumber,name:row.name,city:row.city,date:row.date.toISOString(),hostCountryCode:row.hostCountryCode,status:row.status,kind,
-   schedule:resolveStageSchedule({date:row.date,startTimeMsk:row.startTimeMsk,hostCountryCode:row.hostCountryCode,eventTimeZone:row.eventTimeZone,startsAt,season:{seriesCode}})};
+   schedule};
 }
 export async function previewPublicCalendar(db:Db,actor:Actor,raw:unknown){
  assertPreview(actor);

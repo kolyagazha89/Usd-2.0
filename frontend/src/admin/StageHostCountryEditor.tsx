@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {Clock3,Globe2,RefreshCw,Save} from 'lucide-react';
-import {stageScheduleAdminView} from './stage-schedule-admin-view';
+import {tariffStageScheduleAdminView} from './stage-schedule-admin-view';
 import type {StageScheduleFields} from '../public/stage-schedule-view';
 import {apiGet,apiPut} from '../api';
 import {hostCountryReason,hostCountryReceiptMatches,hostCountryWriteBody,parseHostCountry,type HostCountryRead} from './stage-host-country-model';
@@ -8,7 +8,7 @@ const endpoint=(id:string)=>'/competition-contexts/admin/stages/'+encodeURICompo
 const contextError='Не удалось подтвердить доступность изменения страны проведения.';
 function errorCode(error:unknown):unknown{const e=error as {responseBody?:{code?:unknown;message?:unknown};message?:unknown}|null;return e?.responseBody?.code??e?.responseBody?.message??e?.message;}
 function ScheduleReadback({stage}:{stage:StageScheduleFields}){
- const view=stageScheduleAdminView(stage);
+ const view=tariffStageScheduleAdminView(stage);
  return <div className="usd-fee-schedule" aria-label="Расписание этапа"><Clock3 size={20} aria-hidden="true"/><div><h3>{view.title}</h3>{view.time&&view.instant?<time dateTime={view.instant}><span>{view.date}</span><strong>{view.time}</strong></time>:view.date?<p>{view.date}</p>:null}{view.zone&&<p className="usd-fee-muted usd-fee-zone">{view.zone}</p>}<p className="usd-fee-muted">{view.description}</p></div></div>;
 }
 export default function StageHostCountryEditor({stageId,revision,onRefresh,scheduleStage}:{stageId:string;revision:number;onRefresh:()=>void;scheduleStage:StageScheduleFields|null}){

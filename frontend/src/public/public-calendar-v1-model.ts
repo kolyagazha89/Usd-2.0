@@ -1,4 +1,4 @@
-import {stageScheduleView} from './stage-schedule-view.ts';
+import {regionalStageScheduleView} from './stage-schedule-view.ts';
 
 const scopePattern=/^[A-Z][A-Z0-9_-]{1,31}$/;
 const idPattern=/^[A-Za-z0-9_-]{1,128}$/;
@@ -72,14 +72,14 @@ export function parseCalendarStages(raw:unknown,expected:CalendarSeries,seasonId
  for(const item of raw.items){
   if(!object(item)||!id(item.id)||item.seriesCode!==expected.code||item.seasonId!==seasonId||!Number.isSafeInteger(item.stageNumber)||Number(item.stageNumber)<1||!label(item.name)||(item.city!==null&&!label(item.city))||!date(item.date)||(item.hostCountryCode===null?expected.code!=='RU':!country(item.hostCountryCode))||(item.status!=='PUBLISHED'&&item.status!=='COMPLETED')||!(item.kind===null||item.kind==='OPENING'||item.kind==='REGULAR'||item.kind==='FINAL'||item.kind==='WINTER_CUP')||!object(item.schedule))return null;
   const row:CalendarStage={id:item.id,seasonId,seriesCode:expected.code,stageNumber:item.stageNumber as number,name:item.name,city:item.city as string|null,date:item.date,hostCountryCode:item.hostCountryCode as string|null,status:item.status,kind:item.kind,schedule:item.schedule};
-  const schedule=stageScheduleView({...row,season:{seriesCode:expected.code}});
+  const schedule=regionalStageScheduleView({...row,season:{seriesCode:expected.code}});
   // Preserve a corroborated civil day even if explicit time is unavailable;
   // never infer Moscow or manufacture schedule values from malformed payloads.
   if(schedule.kind==='absent'||!schedule.calendarDate)return null;
   // Rebuild the transport allowlist rather than retaining unexpected nested
   // fields. A malformed but corroborated time is explicitly unavailable.
   row.schedule=schedule.kind==='unavailable'?{status:'UNAVAILABLE',calendarDate:schedule.calendarDate,timeZone:null,localTime:null,startsAt:null}:
-   {status:schedule.kind==='legacy'?'LEGACY_MSK':'ZONED',calendarDate:schedule.calendarDate,timeZone:schedule.timeZone,localTime:schedule.localTime,startsAt:schedule.startsAt};
+   {status:schedule.kind==='legacy'?'LEGACY_MSK':'ZONED',calendarDate:schedule.calendarDate,timeZone:schedule.timeZone,localTime:schedule.localTime,startsAt:schedule.startsAt,utcOffsetSeconds:item.schedule.utcOffsetSeconds};
   rows.push(row);
  }
  if(!unique(rows))return null;return {items:rows,nextCursor:raw.nextCursor,season:s};

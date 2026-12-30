@@ -1,10 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {regionalStageScheduleView,stageScheduleView,scheduleUtcOffsetLabel} from '../src/public/stage-schedule-view.ts';
 import {publicCalendarEnabled,readPublicCalendarRoute,publicCalendarHref,parseCalendarCatalog,parseCalendarSeasons,parseCalendarStages,appendCalendarPage,calendarPagePath} from '../src/public/public-calendar-v1-model.ts';
 const flags={version:1,capability:'PUBLIC_CALENDAR_ONLY_V1',readOnly:true,calendarAuthorized:true,publicActivationAuthorized:false,registrationAuthorized:false};
 const by={code:'USD_BY',kind:'NATIONAL',countryCode:'BY'},intl={code:'INT',kind:'INTERNATIONAL',countryCode:null};
 const fixtureSeason={id:'season-by',year:2027,name:'Сезон',seriesCode:'USD_BY',status:'ACTIVE'};
-const fixtureStage={id:'stage-by',seasonId:'season-by',seriesCode:'USD_BY',stageNumber:1,name:'Этап',city:'Минск',date:'2027-01-30T12:00:00.000Z',hostCountryCode:'BY',status:'PUBLISHED',kind:'REGULAR',schedule:{status:'ZONED',calendarDate:'2027-01-30',timeZone:'Europe/Minsk',localTime:'12:00',startsAt:'2027-01-30T09:00:00.000Z'}};
+const fixtureStage={id:'stage-by',seasonId:'season-by',seriesCode:'USD_BY',stageNumber:1,name:'Этап',city:'Минск',date:'2027-01-30T12:00:00.000Z',hostCountryCode:'BY',status:'PUBLISHED',kind:'REGULAR',schedule:{status:'ZONED',calendarDate:'2027-01-30',timeZone:'Europe/Minsk',localTime:'12:00',startsAt:'2027-01-30T09:00:00.000Z',utcOffsetSeconds:10800}};
 test('exact build gate, LAN deny and no legacy fallback for a calendar-specific link',()=>{
  assert.equal(publicCalendarEnabled('true',false),false);assert.equal(publicCalendarEnabled('ISOLATED_PUBLIC_CALENDAR_READ_V1',true),false);assert.equal(publicCalendarEnabled('ISOLATED_PUBLIC_CALENDAR_READ_V1',false),true);
  assert.equal(readPublicCalendarRoute('/stages',true),null);assert.equal(readPublicCalendarRoute('/stages?scope=RU',true),null);assert.equal(readPublicCalendarRoute('/results?scope=USD_BY',true),null);assert.equal(readPublicCalendarRoute('/stages/old?scope=USD_BY',true),null);
@@ -26,4 +27,28 @@ test('seasons/stages parse explicit context and reject accidental RU/foreign or 
 test('pagination refuses overlap, reused cursor, no implicit continuation',()=>{
  const previous={items:[{id:'one'}],nextCursor:'c1'},next={items:[{id:'two'}],nextCursor:'c2'};assert.deepEqual(appendCalendarPage(previous,next,new Set(['c1'])),{items:[{id:'one'},{id:'two'}],nextCursor:'c2'});
  for(const invalid of [{items:[{id:'one'}],nextCursor:null},{...next,nextCursor:'c1'},{...next,nextCursor:'c0'}])assert.equal(appendCalendarPage(previous,invalid,new Set(['c0','c1'])),null);
+});
+
+test('Almaty 2027 uses exact server offset even with old browser timezone data, and rejects malformed proof',()=>{
+ const season={...fixtureSeason,seriesCode:'INT',id:'season-int'};
+ const schedule={status:'ZONED',calendarDate:'2027-06-05',timeZone:'Asia/Almaty',localTime:'10:00',startsAt:'2027-06-05T05:00:00.000Z',utcOffsetSeconds:18000};
+ const stage={...fixtureStage,date:'2027-06-05T12:00:00.000Z',hostCountryCode:'KZ',seriesCode:'INT',seasonId:season.id,schedule};
+ const envelope={...flags,series:intl,season,items:[stage],limit:12,nextCursor:null};
+ // Emulate pre-March-2024 Almaty tzdata: UTC+6, not current UTC+5.
+ const original=Intl.DateTimeFormat;
+ Intl.DateTimeFormat=function(locales,options){return new original(locales,options?.timeZone==='Asia/Almaty'?{...options,timeZone:'Etc/GMT-6'}:options);};
+ try{
+  assert.equal(stageScheduleView(stage).kind,'unavailable');
+  const parsed=parseCalendarStages(envelope,intl,season.id);assert.ok(parsed);
+  assert.deepEqual(parsed.items[0].schedule,schedule);
+  const view=regionalStageScheduleView(parsed.items[0]);assert.equal(view.kind,'zoned');
+  assert.equal(view.localTime,'10:00');assert.equal(scheduleUtcOffsetLabel(view.calendarDate,view.localTime,view.timestamp),'UTC+5');
+ }finally{Intl.DateTimeFormat=original;}
+ for(const malformed of [{...schedule,utcOffsetSeconds:undefined},{...schedule,utcOffsetSeconds:21600},{...schedule,utcOffsetSeconds:'18000'},{...schedule,utcOffsetSeconds:18000.1},{...schedule,utcOffsetSeconds:86400},{...schedule,localTime:'11:00'},{...schedule,timeZone:'+05:00'},{...schedule,startsAt:'2027-06-05T06:00:00.000Z'},{...schedule,status:'LEGACY_MSK'}]){
+  const parsed=parseCalendarStages({...envelope,items:[{...stage,schedule:malformed}]},intl,season.id);assert.ok(parsed);assert.deepEqual(parsed.items[0].schedule,{status:'UNAVAILABLE',calendarDate:'2027-06-05',timeZone:null,localTime:null,startsAt:null});
+ }
+ assert.equal(parseCalendarStages({...envelope,items:[{...stage,schedule:{...schedule,calendarDate:'2027-06-06'}}]},intl,season.id),null);
+ assert.deepEqual(regionalStageScheduleView({...stage,date:undefined}),{kind:'unavailable',calendarDate:null});
+ // Consistent but impossible modern offset must also fail.
+ assert.equal(regionalStageScheduleView({...stage,schedule:{...schedule,localTime:'20:00',utcOffsetSeconds:54000}}).kind,'unavailable');
 });

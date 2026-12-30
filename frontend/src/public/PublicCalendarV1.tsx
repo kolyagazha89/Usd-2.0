@@ -6,7 +6,7 @@ import {PremiumHeader,PremiumProvider} from './PremiumShell';
 import {Link,PublicReadError,EmptyState,Eyebrow} from './PremiumUI';
 import {publicHeaderNavigationItems} from './navigation-model';
 import {getPublicMediaApiBase} from './public-entity-photo-url';
-import {stageScheduleView,scheduleUtcOffsetLabel} from './stage-schedule-view';
+import {regionalStageScheduleView,scheduleUtcOffsetLabel} from './stage-schedule-view';
 import {appendCalendarPage,calendarApiRoot,calendarPagePath,publicCalendarEnabled,parseCalendarCatalog,parseCalendarSeasons,parseCalendarStages,publicCalendarHref,type CalendarRoute,type CalendarChoice,type CalendarPage,type CalendarSeason,type CalendarStage} from './public-calendar-v1-model';
 import {publicPerformanceEnabled,publicPerformanceHref} from './public-performance-v1-model';
 import {isVenueLan} from '../venue-runtime';
@@ -74,7 +74,7 @@ function ReadFailure({kind,retry,children}:{kind:Failure;retry:()=>void;children
  return <PublicReadError retry={retry}>{kind==='unavailable'?'Календарь этой серии или сезона недоступен. Данные другой страны не подставляются.':children}</PublicReadError>;
 }
 function StageCard({row,season,performanceLinks}:{row:CalendarStage;season:CalendarSeason;performanceLinks:boolean}){
- const schedule=stageScheduleView({...row,season:{seriesCode:season.seriesCode}});
+ const schedule=regionalStageScheduleView({...row,season:{seriesCode:season.seriesCode}});
  const time=schedule.kind==='legacy'||schedule.kind==='zoned'?`${schedule.localTime} · ${scheduleUtcOffsetLabel(schedule.calendarDate,schedule.localTime,schedule.timestamp)??schedule.timeZone}`:'Время уточняется';
  const civil=schedule.kind!=='absent'&&schedule.calendarDate?schedule.calendarDate:row.date.slice(0,10);
  return <article className="usd-regional-calendar-card">

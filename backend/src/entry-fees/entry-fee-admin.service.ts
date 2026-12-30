@@ -6,7 +6,7 @@ import { Prisma, type CountryEntryFeeTariffVersion, type StageEntryFeeTariffVers
 import { PrismaService } from '../prisma/prisma.service';
 import { parseTariffEdit, parsePage, validCountry, validRef, validSeries, type ScopeKind, type TariffEdit, type StageTariffEdit } from './entry-fee-admin-input';
 import { isoCurrencyExponent } from './iso-currency-exponent';
-import {resolveStageSchedule} from '../stages/stage-schedule';
+import {resolveScopedStageSchedule,resolveStageSchedule,type StageSchedule,type ScopedStageSchedule} from '../stages/stage-schedule';
 
 type Actor = AuthenticatedRequest['user'];
 type Tx = Prisma.TransactionClient;
@@ -121,11 +121,28 @@ export class EntryFeeAdminService {
     const before=parsePage(beforeRevision,2147483647,2147483647);
     return this.db.$transaction(async tx=>{
       await freshAdmin(tx,actor,true);
-      const row=await tx.stage.findUnique({where:{id},select:{...stageSelect,date:true,startTimeMsk:true,eventTimeZone:true,startsAt:true}});
+      const row=await tx.stage.findUnique({where:{id},select:{...stageSelect,date:true,startTimeMsk:true,eventTimeZone:true}});
       if(!row)throw missing();
       const versions=await tx.stageEntryFeeTariffVersion.findMany({where:{stageId:id,...(beforeRevision!==undefined?{revision:{lt:before}}:{})},orderBy:{revision:'desc'},take:historyLimit+1});
-      const {date,startTimeMsk,eventTimeZone,startsAt,...details}=row;
-      const schedule=resolveStageSchedule({date,startTimeMsk,eventTimeZone,startsAt,hostCountryCode:row.hostCountryCode,season:row.season});
+      const {date,startTimeMsk,eventTimeZone,...details}=row;
+      const regional=(row.season.seriesCode!=null&&row.season.seriesCode!=='RU')||(row.hostCountryCode!=null&&row.hostCountryCode!=='RU');
+      const scheduleContext={date,startTimeMsk,eventTimeZone,hostCountryCode:row.hostCountryCode,season:row.season};
+      // Both reads use this same RepeatableRead snapshot. A regional instant
+      // must arrive as canonical UTC text from PostgreSQL, never as the
+      // PrismaPg session-zone-sensitive Date. Missing/invalid proof fails
+      // closed, without falling back to Moscow or a browser interpretation.
+      let schedule:StageSchedule|ScopedStageSchedule;
+      if(regional){
+        const raw=await tx.$queryRaw<{id:string;startsAt:string|null}[]>`SELECT id, CASE WHEN "startsAt" IS NULL THEN NULL WHEN isfinite("startsAt") AND "startsAt">='0001-01-01T00:00:00Z'::timestamptz AND "startsAt"<'10000-01-01T00:00:00Z'::timestamptz THEN to_char("startsAt" AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') ELSE 'INVALID' END AS "startsAt" FROM public."Stage" WHERE id=${row.id}`;
+        const value=raw.length===1&&raw[0]?.id===row.id?raw[0].startsAt:undefined;
+        const instant=value===null?null:typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value?value:'INVALID';
+        schedule=resolveScopedStageSchedule({...scheduleContext,startsAt:instant});
+      }else{
+        // Preserve the existing legacy/RU projection contract and its Date
+        // read; do not attach scoped proof to this branch.
+        const legacy=await tx.stage.findUnique({where:{id:row.id},select:{id:true,startsAt:true}});
+        schedule=resolveStageSchedule({...scheduleContext,startsAt:legacy?.id===row.id?legacy.startsAt:'INVALID'});
+      }
       return {stage:{...stageDetail(details),date:Number.isFinite(date.getTime())?date.toISOString():null,schedule},history:history(versions)};
     },readTx);
   }

@@ -46,8 +46,16 @@ suite('entry fee admin against actual PostgreSQL 18, all fixtures rolled back',(
       expect((await service.stage(actor,'entry-fee-native-stage')).stage).toMatchObject({
         override:null,effective:{id:op1,enabled:true},
       });
-      await tx.stage.update({where:{id:'entry-fee-native-stage'},data:{eventTimeZone:'Asia/Almaty',startsAt:new Date('2198-01-01T04:30:00Z')}});
-      expect((await service.stage(actor,'entry-fee-native-stage')).stage.schedule).toMatchObject({status:'ZONED',calendarDate:'2198-01-01',localTime:'09:30',timeZone:'Asia/Almaty'});
+      // Explicit physical instant, not the adapter's session-zone Date codec.
+      await tx.$executeRaw`UPDATE public."Stage" SET "eventTimeZone"='Asia/Almaty',"startsAt"='2198-01-01T04:30:00Z'::timestamptz WHERE id='entry-fee-native-stage'`;
+      const expected={status:'ZONED',calendarDate:'2198-01-01',localTime:'09:30',timeZone:'Asia/Almaty',startsAt:'2198-01-01T04:30:00.000Z',utcOffsetSeconds:18000};
+      expect((await service.stage(actor,'entry-fee-native-stage')).stage.schedule).toEqual(expected);
+      await tx.$executeRaw`SET LOCAL TIME ZONE 'Europe/Paris'`;
+      expect((await service.stage(actor,'entry-fee-native-stage')).stage.schedule).toEqual(expected);
+      await tx.$executeRaw`UPDATE public."Stage" SET "startsAt"='infinity'::timestamptz WHERE id='entry-fee-native-stage'`;
+      expect((await service.stage(actor,'entry-fee-native-stage')).stage.schedule).toMatchObject({status:'UNAVAILABLE',calendarDate:'2198-01-01',reason:'INVALID_EXPLICIT_SCHEDULE'});
+      await tx.$executeRaw`UPDATE public."Stage" SET "startsAt"='2198-01-01T04:30:00Z'::timestamptz WHERE id='entry-fee-native-stage'`;
+      await tx.$executeRaw`SET LOCAL TIME ZONE 'UTC'`;
       expect(await service.editStage(actor,'entry-fee-native-stage',stageBody)).toMatchObject({resultVersionId:op2});
       expect((await service.stage(actor,'entry-fee-native-stage')).stage.override).toBeNull();
       await expect(service.editStage(actor,'entry-fee-native-stage',{...inherit,operationId:'44444444-4444-4444-8444-444444444444'})).rejects.toMatchObject({status:409});

@@ -7,7 +7,7 @@ import {PremiumProvider} from './PremiumShell';
 import {EmptyState,Eyebrow,Link,PublicReadError} from './PremiumUI';
 import {getPublicMediaApiBase} from './public-entity-photo-url';
 import {appendCalendarPage,calendarApiRoot,calendarPagePath,parseCalendarCatalog,parseCalendarSeasons,parseCalendarStages,publicCalendarHref,type CalendarChoice,type CalendarPage,type CalendarSeason,type CalendarStage} from './public-calendar-v1-model';
-import {stageScheduleView} from './stage-schedule-view';
+import {regionalStageScheduleView} from './stage-schedule-view';
 import {parsePerformancePage,performanceMaxPage,performancePagePath,provenPerformanceTarget,publicPerformanceHref,type PerformanceKind,type PerformancePage,type PerformanceRoute,type PerformanceRow,type PerformanceSelection} from './public-performance-v1-model';
 import './public-performance-v1.css';
 
@@ -111,7 +111,7 @@ function PerformancePane({initial,stage,season}:{initial:PerformanceSelection;st
   return()=>{window.removeEventListener('pagehide',onHide);window.removeEventListener('pageshow',onShow);document.removeEventListener('visibilitychange',onVisibility)};
  },[]);
  const kindName=initial.kind==='RESULTS'?'Результаты':'Рекорды';
- const schedule=stageScheduleView({...stage,season:{seriesCode:season.seriesCode}});
+ const schedule=regionalStageScheduleView({...stage,season:{seriesCode:season.seriesCode}});
  const day=schedule.kind!=='absent'&&schedule.calendarDate?civilFormat.format(new Date(schedule.calendarDate+'T12:00:00Z')):'Дата уточняется';
  return <section className="usd-perf-stage" aria-labelledby="usd-perf-stage-title">
   <header className="usd-perf-stage-heading"><div><Eyebrow>{season.year} · Этап {stage.stageNumber}</Eyebrow><h2 id="usd-perf-stage-title">{stage.name}</h2><p>{day} · {stage.city?stage.city+' · ':''}{stage.status==='COMPLETED'?'Завершён':'Опубликован'}</p><p>Страна проведения: {hostName(stage.hostCountryCode)}</p></div><div className="usd-perf-stage-actions"><div className="usd-perf-tabs" aria-label="Вид витрины">
