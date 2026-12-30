@@ -549,6 +549,52 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  candidate-regional-staff-calendar:
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+    timeout-minutes: 25
+    env:
+      USD_BROWSER_TOOLING: /tmp/usd-browser-tooling
+      USD_QA_WIDTHS: '375,390,430,768,1024,1440,1920'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install isolated tooling and normal default-off candidate
+        run: |
+          npm install --prefix "$USD_BROWSER_TOOLING" --no-save --no-package-lock playwright@1.64.1
+          npm ci --ignore-scripts --prefix frontend
+          npm run build --prefix frontend
+          node scripts/public-entry-budget.mjs
+      - name: Verify disabled UI and historical revocation on both engines
+        run: |
+          for engine in chromium webkit; do
+            USD_BROWSER_ENGINE="$engine" USD_QA_OUT="candidate-regional-staff/off-$engine" node scripts/regional-calendar-authority-browser-qa.mjs
+          done
+      - name: Build separately gated synthetic candidate
+        env:
+          VITE_USD_REGIONAL_STAFF_ACTIVE_READ_RELEASE: active-readonly-v1
+        run: |
+          npm run build --prefix frontend
+          node scripts/public-entry-budget.mjs
+      - name: Verify actual scoped calendar UI, authority transitions and isolated recipient on both engines
+        env:
+          USD_QA_REGIONAL_READ_UI: '1'
+        run: |
+          for engine in chromium webkit; do
+            USD_BROWSER_ENGINE="$engine" USD_QA_OUT="candidate-regional-staff/on-$engine" node scripts/regional-calendar-authority-browser-qa.mjs
+          done
+      - name: Save synthetic regional staff acceptance screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-regional-staff-calendar
+          path: candidate-regional-staff/
+          if-no-files-found: warn
+          retention-days: 7
+
   candidate-market-commercial:
     name: candidate-market-commercial (${{ matrix.engine }})
     runs-on: ubuntu-latest

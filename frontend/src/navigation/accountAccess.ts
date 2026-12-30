@@ -5,7 +5,9 @@ import {studioCabinetPath,studioWorkPath,studioWorkRoute} from '../studios/studi
 const publicStudioWorkId=/^(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|project-[1-8])$/;
 
 /** UI permissions intentionally remain narrower than the backend permission envelope. */
+const legacyMode=(user:User|null|undefined)=>user?.sportAuthorityMode===undefined||user.sportAuthorityMode==='LEGACY_RU';
 export function hasAdminView(user:User|null|undefined,module:string):boolean{
+ if(!legacyMode(user))return false;
  if(user?.role==='ADMIN')return true;
  const actions=user?.customRoleId?user.customRole?.permissions?.[module]:undefined;
  return Array.isArray(actions)&&(actions.includes('view')||actions.includes('*'));
@@ -24,6 +26,7 @@ export function canAccessAdminConfigurations(user:User|null|undefined):boolean{
 // teams administration is ADMIN-only and configurations require a car to open.
 const adminDestinations:Array<[string,string]>=[['stages','/admin/stages'],['registrations','/admin/registrations'],['inspections','/admin/inspections'],['results','/admin/results'],['participants','/admin/participants'],['statistics','/admin/statistics'],['records','/admin/records'],['disqualifications','/admin/disqualifications'],['imports','/admin/import'],['historicalResults','/admin/historical-results'],['siteSettings','/admin/site-settings'],['classes','/admin/classes'],['seasons','/admin/seasons'],['media','/admin/media'],['notifications','/admin/notifications']];
 export function adminLandingPath(user:User|null|undefined):string|null{
+ if(!legacyMode(user))return null;
  if(user?.role==='ADMIN')return '/admin';
  return adminDestinations.find(([module])=>hasAdminView(user,module))?.[1]??null;
 }
@@ -35,6 +38,7 @@ export function hasAdminPanelAccess(user:User|null|undefined):boolean{
 
 /** Explicit denials for known ADMIN-only and multi-module car workflows. */
 export function adminVehicleTeamRouteDenial(user:User|null|undefined,path:string):string|null{
+ if(!legacyMode(user))return 'Региональный аккаунт не имеет доступа к глобальной админ-панели.';
  if(user?.role==='ADMIN')return null;
  const pathname=path.split(/[?#]/,1)[0].replace(/\/$/,'');
  const matches=(root:string)=>pathname===root||pathname.startsWith(root+'/');

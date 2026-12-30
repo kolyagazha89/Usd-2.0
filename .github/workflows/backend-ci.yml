@@ -305,6 +305,14 @@ jobs:
           createdb -T usd_market_template usd_regional_staff_hold
           trap 'dropdb --if-exists usd_regional_staff_hold' EXIT
           npm run test:e2e -- --runInBand --runTestsByPath test/regional-staff-activation-hold.e2e-spec.ts
+      - name: Verify real scoped regional calendar activation and terminal revocation on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_regional_staff_active_read
+          USD_REGIONAL_STAFF_ACTIVE_READ_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_regional_staff_active_read
+          trap 'dropdb --if-exists usd_regional_staff_active_read' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/regional-staff-active-read.e2e-spec.ts
       - name: Verify real inspection and result race isolation on PostgreSQL 18
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_inspection_result_race

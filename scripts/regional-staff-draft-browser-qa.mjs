@@ -60,6 +60,7 @@ async function testWidth(width){
   if(p==='/auth/admin/users'){const c=assignment&&countries.find(x=>x.countryCode===assignment.countryCode);return json([{...target,regionalStaffDraft:assignment&&c?{role:assignment.role,countryCode:assignment.countryCode,seriesCode:assignment.seriesCode,stageId:assignment.stageId,series:{code:c.seriesCode,kind:'NATIONAL',countryCode:c.countryCode,country:{code:c.countryCode,name:c.countryName}},stage:assignment.stageId?{id:assignment.stageId,isDeleted:false,status:currentStage(c.seriesCode).status,season:{seriesCode:c.seriesCode}}:null}:null}]);}
   if(p==='/auth/admin/roles')return json([]);
   if(p===path&&method==='GET')return json(projection());
+  if(p===path+'/calendar-authority')return json({message:'Not found'},404);
   if(p===holdPath){
    assert.equal(u.search,'');
    if(holdMode==='disabled')return json({code:'REGIONAL_STAFF_DURABLE_HOLD_DISABLED',message:'Подготовка отключена'},503);

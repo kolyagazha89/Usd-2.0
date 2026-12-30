@@ -1,3 +1,6 @@
+import RegionalStaffCalendarAuthorityPanel,{type AuthorityState} from './RegionalStaffCalendarAuthorityPanel';
+import {regionalCalendarUiAvailable} from '../regional-calendar/regional-calendar-gate';
+import {isVenueLan} from '../venue-runtime';
 import RegionalStaffHoldPanel from './RegionalStaffHoldPanel';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {Globe2,ShieldCheck,CalendarDays,RefreshCw,Save,Trash2} from 'lucide-react';
@@ -49,11 +52,22 @@ function StageChooser({country,proof,onChange,disabled,onDenied}:{country:Region
  </div>;
 }
 
-export default function RegionalStaffDraftPanel({userId,actorId,onBusyChange}:{userId:string;actorId?:string;onBusyChange?:(busy:boolean)=>void}){
+export default function RegionalStaffDraftPanel({userId,actorId,targetMode,onBusyChange}:{userId:string;actorId?:string;targetMode?:string;onBusyChange?:(busy:boolean)=>void}){
  const path=base+'/regional-staff/users/'+encodeURIComponent(userId);
  const [data,setData]=useState<RegionalStaffProjection|null>(null),[form,setForm]=useState<RegionalStaffSelection>(()=>initialRegionalSelection(null));
- const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[holdBusy,setHoldBusy]=useState(false),[needsRead,setNeedsRead]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[confirmWithdraw,setConfirmWithdraw]=useState(false),[chooserVersion,setChooserVersion]=useState(0);
+ const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[holdBusy,setHoldBusy]=useState(false),[authorityBusy,setAuthorityBusy]=useState(false),[authorityState,setAuthorityState]=useState<AuthorityState>('unknown'),[authorityRefresh,setAuthorityRefresh]=useState(0),[holdEpoch,setHoldEpoch]=useState(0),[needsRead,setNeedsRead]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[confirmWithdraw,setConfirmWithdraw]=useState(false),[chooserVersion,setChooserVersion]=useState(0);
  const mounted=useRef(false),requestRef=useRef(0),lock=useRef(false),accessDenied=useRef(false);
+ const authorityEligible=typeof actorId==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(actorId)&&actorId!==userId&&!isVenueLan();
+ const lastKnownAuthority=useRef<AuthorityState>('unknown');
+ function authorityChanged(state:AuthorityState){
+  setAuthorityState(state);
+  if((state==='active'||state==='revoked')&&lastKnownAuthority.current!==state)setHoldEpoch(n=>n+1);
+  if(state!=='unknown')lastKnownAuthority.current=state;
+ }
+ // Real activation history must be resolved before editing or cancelling the
+ // lower preparation. A SCOPED account never silently regains old controls.
+ const lowerBlocked=targetMode==='SCOPED'||(authorityEligible&&!['none','absent'].includes(authorityState));
+
  useEffect(()=>{mounted.current=true;void load();return()=>{mounted.current=false;requestRef.current++;onBusyChange?.(false)}},[path]);
  function denyAccess(){
   if(!mounted.current)return;
@@ -62,7 +76,7 @@ export default function RegionalStaffDraftPanel({userId,actorId,onBusyChange}:{u
   accessDenied.current=true;requestRef.current++;setLoading(false);setData(null);setForm(initialRegionalSelection(null));setNeedsRead(true);setConfirmWithdraw(false);setNotice('');setError('Недостаточно прав для региональных назначений.');
  }
  function apply(next:RegionalStaffProjection){
-  accessDenied.current=false;setData(next);setForm(initialRegionalSelection(next.assignment));setChooserVersion(n=>n+1);setNeedsRead(false);setConfirmWithdraw(false);
+  accessDenied.current=false;if(authorityEligible)authorityChanged('unknown');setData(next);setForm(initialRegionalSelection(next.assignment));setChooserVersion(n=>n+1);setNeedsRead(false);setConfirmWithdraw(false);
  }
  async function load(){
   const request=++requestRef.current;setLoading(true);setError('');setNotice('');setConfirmWithdraw(false);
@@ -75,12 +89,12 @@ export default function RegionalStaffDraftPanel({userId,actorId,onBusyChange}:{u
  }
  const country=data?.countries.find(row=>row.countryCode===form.countryCode),template=data?.roles.find(row=>row.role===form.role);
  const body=data?regionalStaffWriteBody(data,form):null;
- const locked=loading||busy||holdBusy||needsRead||confirmWithdraw;
+ const locked=loading||busy||holdBusy||authorityBusy||lowerBlocked||needsRead||confirmWithdraw;
  const editDisabled=locked||!data?.editable;
  const stored=data?.assignment;
  const savedCountry=stored&&data?.countries.find(row=>row.countryCode===stored.countryCode&&row.seriesCode===stored.seriesCode);
  const savedRole=stored&&data?.roles.find(row=>row.role===stored.role);
- function begin(){if(lock.current||loading||holdBusy||needsRead||accessDenied.current)return false;lock.current=true;setBusy(true);onBusyChange?.(true);setError('');setNotice('');setConfirmWithdraw(false);return true;}
+ function begin(){if(lock.current||loading||holdBusy||authorityBusy||lowerBlocked||needsRead||accessDenied.current)return false;lock.current=true;setBusy(true);onBusyChange?.(true);setError('');setNotice('');setConfirmWithdraw(false);return true;}
  function end(){lock.current=false;if(mounted.current){setBusy(false);onBusyChange?.(false);}}
  function afterError(error:unknown){
   if(!mounted.current)return;
@@ -106,16 +120,17 @@ export default function RegionalStaffDraftPanel({userId,actorId,onBusyChange}:{u
    if(mounted.current&&!accessDenied.current){apply(next);setNotice('Черновик отозван. Действующие права не изменены.');}
   }catch(error){afterError(error)}finally{end()}
  }
- return <section className="regional-staff-panel" aria-label="Региональное назначение" aria-busy={loading||busy||holdBusy}>
-  <header className="regional-staff-heading"><div><span className="eyebrow"><Globe2 size={15} aria-hidden="true"/> СТРАНЫ · ПОЛНОМОЧИЯ</span><h3>Региональное назначение</h3></div><span className="regional-staff-draft-badge">Черновик · не активирован</span></header>
+ return <section className="regional-staff-panel" aria-label="Региональное назначение" aria-busy={loading||busy||holdBusy||authorityBusy}>
+  <header className="regional-staff-heading"><div><span className="eyebrow"><Globe2 size={15} aria-hidden="true"/> СТРАНЫ · ПОЛНОМОЧИЯ</span><h3>Региональное назначение</h3></div><span className="regional-staff-draft-badge">{authorityState==='active'?'Календарь · только чтение':authorityState==='revoked'?'Календарь · доступ отозван':lowerBlocked?'Сверка полномочий':'Черновик · не активирован'}</span></header>
   <div className="regional-staff-note"><ShieldCheck size={18} aria-hidden="true"/><p>Планирование доступа представителя страны или судьи. Сохранение черновика <strong>не выдаёт права</strong>, не меняет системную роль и не открывает доступ к другим странам. Активация производится отдельно.</p></div>
   {loading?<p role="status">Загрузка регионального назначения…</p>:busy?<p role="status">Сохраняем черновик. Дождитесь подтверждения сервера.</p>:null}
   {error&&<div role="alert" className="regional-staff-error">{error}</div>}
   {notice&&<p role="status" className="regional-staff-success">{notice}</p>}
-  {!loading&&(needsRead||!data)&&<button type="button" className="secondary-button" disabled={busy||holdBusy} onClick={()=>void load()}><RefreshCw size={15}/>Сверить с сервером</button>}
+  {!loading&&(needsRead||!data)&&<button type="button" className="secondary-button" disabled={busy||holdBusy||authorityBusy} onClick={()=>void load()}><RefreshCw size={15}/>Сверить с сервером</button>}
   {!loading&&data&&<>
    <div className="regional-staff-current"><span className="regional-staff-caption">Сохранённый черновик</span>{stored?<><strong>{savedRole?.label??stored.role} · {savedCountry?.countryName??stored.countryCode}</strong><span>Серия: {stored.seriesCode}</span><span>{stored.stageId?<><CalendarDays size={14} aria-hidden="true"/> Только этап · ID: <code>{stored.stageId}</code></>:<>Вся национальная серия</>}</span></>:<span>Назначение пока не создано.</span>}</div>
-   {typeof actorId==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(actorId)&&actorId!==userId&&<RegionalStaffHoldPanel key={userId+':'+chooserVersion} userId={userId} assignment={stored??null} countries={data.countries} roles={data.roles} disabled={loading||busy||needsRead||confirmWithdraw} onBusyChange={value=>{setHoldBusy(value);onBusyChange?.(value)}} onDraftRefresh={()=>void load()} onDenied={denyAccess}/>}
+   {authorityEligible&&<RegionalStaffHoldPanel key={userId+':'+chooserVersion+':'+holdEpoch} userId={userId} assignment={stored??null} countries={data.countries} roles={data.roles} disabled={loading||busy||authorityBusy||needsRead||confirmWithdraw||lowerBlocked} authorityLocked={lowerBlocked} onBusyChange={value=>{setHoldBusy(value);onBusyChange?.(value)}} onDraftRefresh={()=>void load()} onDenied={denyAccess} onDurableChange={()=>{authorityChanged('unknown');setAuthorityRefresh(n=>n+1)}}/>}
+   {lowerBlocked&&<p className="regional-staff-muted">{authorityState==='active'?'Назначение используется для действующего полномочия календаря. Для его прекращения используйте отдельный отзыв.':authorityState==='revoked'||targetMode==='SCOPED'?'Учётная запись в ограниченном режиме SCOPED; прежние действия по назначению недоступны.':'Сначала сервер должен подтвердить состояние действующего полномочия.'}</p>}
    {!data.editable&&<p className="regional-staff-muted">Новый черновик для этой учётной записи недоступен. Действующие права не изменяются.</p>}
    {data.editable&&<form onSubmit={save} className="regional-staff-form">
     <fieldset disabled={editDisabled}>
@@ -129,9 +144,10 @@ export default function RegionalStaffDraftPanel({userId,actorId,onBusyChange}:{u
       {form.scope==='country'&&<p className="regional-staff-muted">Запланированный охват распространяется на все этапы выбранной национальной серии.</p>}
      </div>}
     </fieldset>
-    <div className="regional-staff-actions"><button type="submit" className="primary-button" disabled={editDisabled||!body}><Save size={16}/>{busy?'Сохранение…':'Сохранить черновик'}</button><button type="button" className="secondary-button" disabled={busy||holdBusy||loading||needsRead||confirmWithdraw} onClick={()=>{setForm(initialRegionalSelection(stored??null));setChooserVersion(n=>n+1);setNotice('')}}>Сбросить изменения</button></div>
+    <div className="regional-staff-actions"><button type="submit" className="primary-button" disabled={editDisabled||!body}><Save size={16}/>{busy?'Сохранение…':'Сохранить черновик'}</button><button type="button" className="secondary-button" disabled={busy||holdBusy||authorityBusy||lowerBlocked||loading||needsRead||confirmWithdraw} onClick={()=>{setForm(initialRegionalSelection(stored??null));setChooserVersion(n=>n+1);setNotice('')}}>Сбросить изменения</button></div>
    </form>}
-   {stored&&<div className="regional-staff-withdraw">{confirmWithdraw?<div role="alert"><p><strong>Отозвать черновик назначения?</strong> Планируемая роль и привязка будут сняты. Действующие права пользователя останутся прежними.</p><div className="regional-staff-actions"><button className="danger-button" type="button" disabled={busy||holdBusy||loading||needsRead} onClick={()=>void withdraw()}>Подтвердить отзыв</button><button className="secondary-button" type="button" disabled={busy} onClick={()=>setConfirmWithdraw(false)}>Отмена</button></div></div>:<button className="secondary-button" type="button" disabled={locked} onClick={()=>setConfirmWithdraw(true)}><Trash2 size={15}/>Отозвать черновик</button>}</div>}
+   {stored&&<div className="regional-staff-withdraw">{confirmWithdraw?<div role="alert"><p><strong>Отозвать черновик назначения?</strong> Планируемая роль и привязка будут сняты. Действующие права пользователя останутся прежними.</p><div className="regional-staff-actions"><button className="danger-button" type="button" disabled={busy||holdBusy||authorityBusy||lowerBlocked||loading||needsRead} onClick={()=>void withdraw()}>Подтвердить отзыв</button><button className="secondary-button" type="button" disabled={busy} onClick={()=>setConfirmWithdraw(false)}>Отмена</button></div></div>:<button className="secondary-button" type="button" disabled={locked} onClick={()=>setConfirmWithdraw(true)}><Trash2 size={15}/>Отозвать черновик</button>}</div>}
   </>}
+  {authorityEligible&&!accessDenied.current&&<RegionalStaffCalendarAuthorityPanel key={userId+':authority'} userId={userId} assignment={stored??null} targetScoped={targetMode==='SCOPED'} activateUiEnabled={regionalCalendarUiAvailable()} canActivate={!!data?.editable&&!loading&&!needsRead} disabled={busy||holdBusy||confirmWithdraw} refreshSerial={chooserVersion+authorityRefresh} onStateChange={authorityChanged} onBusyChange={value=>{setAuthorityBusy(value);onBusyChange?.(value)}} onDenied={denyAccess}/>}
  </section>;
 }

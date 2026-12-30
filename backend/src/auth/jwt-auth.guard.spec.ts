@@ -68,6 +68,8 @@ describe('access token family revocation', () => {
       select: { id: true },
     });
     expect(request.user).toMatchObject({ sub: user.id, role: user.role });
+    expect((request as typeof request & {authenticatedSessionFamilyId?:string}).authenticatedSessionFamilyId).toBe('family-1');
+    expect((request as typeof request & {authenticatedAccessExpiresAt?:number}).authenticatedAccessExpiresAt).toBeGreaterThan(Date.now());
   });
 
   it.each(['SCOPED','unknown',null,undefined])('masks global staff authority in the fresh principal for %s',async(mode)=>{

@@ -3,6 +3,9 @@ import type { Request } from 'express';
 export interface AuthenticatedRequest extends Request {
   /** Guard grants self-service fallback without conferring operational RBAC rights. */
   personalAccountAccess?: boolean;
+  /** Guard-only verified access-token family/expiry, for transaction-bound authority checks. */
+  authenticatedSessionFamilyId?: string;
+  authenticatedAccessExpiresAt?: number;
   user: {
     sub: string;
     email?: string;

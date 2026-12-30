@@ -13,6 +13,7 @@ type Candidate={
 
 type FirstLoginOnboardingProps={
  accountIdentity?:ReactNode;
+ regionalCalendarAccess?:ReactNode;
  email:string;
  portalLogo:string;
  canAccessAdmin:boolean;
@@ -45,7 +46,7 @@ const readableCar=(car:NonNullable<Candidate['cars']>[number])=>
  [car.brand,car.model].filter(Boolean).join(' ')+(car.registrationNumber?' · '+car.registrationNumber:'');
 
 export default function FirstLoginOnboarding({
- accountIdentity,email,portalLogo,canAccessAdmin,searchName,candidates,loading,hasSearchedProfiles,
+ accountIdentity,regionalCalendarAccess,email,portalLogo,canAccessAdmin,searchName,candidates,loading,hasSearchedProfiles,
  confirmNewProfile,newLastName,newFirstName,newMiddleName,error,
  onGoSite,onGoAdmin,onLogout,onSearchNameChange,onSearch,onLink,onRequestLink,linkRequests,onCreate,onCancelCreate,
  onNewLastNameChange,onNewFirstNameChange,onNewMiddleNameChange,
@@ -72,6 +73,7 @@ export default function FirstLoginOnboarding({
     </div>
    </header>
    <main className="profile-match-main" id="profile-match-main">
+    {regionalCalendarAccess}
     <section className="profile-match-hero" aria-labelledby="profile-match-title">
      <div className="profile-match-hero-copy">
       <div className="profile-match-kicker"><span className="profile-match-kicker-dot" aria-hidden="true"/> USD · НАЧАЛО ВАШЕЙ ИСТОРИИ</div>

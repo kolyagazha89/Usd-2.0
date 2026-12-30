@@ -3,11 +3,11 @@ import {ClipboardCheck,ShieldCheck,RefreshCw,History} from 'lucide-react';
 import {apiGet,apiPostOnce} from '../api';
 import {confirmsHoldReadback,confirmsHoldWrite,holdActionAvailable,holdRequest,isHoldUnavailable,matchesHoldScope,parseHoldProjection,type HoldKind,type HoldProjection} from './regional-staff-hold-model';
 import type {RegionalStaffAssignment,RegionalStaffCountry,RegionalStaffTemplate} from './regional-staff-draft-model';
-type Props={userId:string;assignment:RegionalStaffAssignment|null;countries:RegionalStaffCountry[];roles:RegionalStaffTemplate[];disabled:boolean;onBusyChange:(busy:boolean)=>void;onDraftRefresh:()=>void;onDenied:()=>void};
+type Props={userId:string;assignment:RegionalStaffAssignment|null;countries:RegionalStaffCountry[];roles:RegionalStaffTemplate[];disabled:boolean;onBusyChange:(busy:boolean)=>void;onDraftRefresh:()=>void;onDenied:()=>void;authorityLocked?:boolean;onDurableChange?:()=>void};
 const statusText={NONE:'Подготовка не записана',PREPARED_HOLD:'Подготовка записана · права не выданы',STALE_HOLD:'Подготовка устарела · права не выданы',CANCELLED_HOLD:'Подготовка отменена · права не выданы'} as const;
 const statusOf=(e:unknown)=>(e as {status?:number}|null)?.status;
 
-export default function RegionalStaffHoldPanel({userId,assignment,countries,roles,disabled,onBusyChange,onDraftRefresh,onDenied}:Props){
+export default function RegionalStaffHoldPanel({userId,assignment,countries,roles,disabled,onBusyChange,onDraftRefresh,onDenied,authorityLocked=false,onDurableChange}:Props){
  const endpoint='/competition-contexts/admin/regional-staff/users/'+encodeURIComponent(userId)+'/activation-hold';
  const [data,setData]=useState<HoldProjection|null>(null),[hidden,setHidden]=useState(false),[seen,setSeen]=useState(false),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[confirm,setConfirm]=useState<HoldKind|null>(null);
  const mounted=useRef(false),serial=useRef(0),lock=useRef(false),accessDenied=useRef(false),busyRef=useRef(onBusyChange);busyRef.current=onBusyChange;
@@ -34,7 +34,7 @@ export default function RegionalStaffHoldPanel({userId,assignment,countries,role
   }finally{if(current(n))setLoading(false)}
  }
  async function write(kind:HoldKind){
-  if(disabled||loading||lock.current||accessDenied.current||confirm!==kind||!data)return;
+  if(disabled||authorityLocked||loading||lock.current||accessDenied.current||confirm!==kind||!data)return;
   let body:ReturnType<typeof holdRequest>;
   try{body=holdRequest(data,assignment,kind,crypto.randomUUID())}catch{setError('Не удалось создать безопасный идентификатор операции.');setConfirm(null);return;}
   if(!body)return;
@@ -59,6 +59,7 @@ export default function RegionalStaffHoldPanel({userId,assignment,countries,role
      setNotice(latest.status==='STALE_HOLD'?'Запись найдена, но подготовка уже устарела. Действующие права не изменены.':latest.status==='CANCELLED_HOLD'?'Отмена записана. Действующие права и сеансы не изменены.':'Подготовка записана. Действующие права и сеансы не изменены.');
     }else if(latest)setNotice(confirmed?'Запись была подтверждена, но текущая версия журнала уже изменилась. Показаны актуальные данные.':'Состояние сверено с сервером. Проверьте текущий журнал перед новым действием.');
     else setNotice('Результат не подтверждён. Сначала обновите журнал; повторной записи не было.');
+    onDurableChange?.();
    }
   }finally{lock.current=false;if(mounted.current){setBusy(false);busyRef.current(false)}}
  }
@@ -67,8 +68,8 @@ export default function RegionalStaffHoldPanel({userId,assignment,countries,role
  const candidate=data?.preparationCandidate;
  const candidateMismatch=!!candidate&&!matchesHoldScope(candidate,assignment);
  const historicalMismatch=!!data&&data.status!=='NONE'&&!matchesHoldScope(data,assignment);
- const canPrepare=holdActionAvailable(data,assignment,'PREPARED_HOLD');
- const canCancel=holdActionAvailable(data,assignment,'CANCELLED_HOLD');
+ const canPrepare=!authorityLocked&&holdActionAvailable(data,assignment,'PREPARED_HOLD');
+ const canCancel=!authorityLocked&&holdActionAvailable(data,assignment,'CANCELLED_HOLD');
  const controlsLocked=disabled||loading||busy;
  const role=scope&&roles.find(x=>x.role===scope.role);
  const country=scope&&countries.find(x=>x.countryCode===scope.countryCode&&x.seriesCode===scope.seriesCode);
@@ -83,13 +84,13 @@ export default function RegionalStaffHoldPanel({userId,assignment,countries,role
    <strong>{statusText[data.status]}</strong>
    {scope&&<><span>{role?.label??(scope.role==='JUDGE'?'Судья':'Партнёр')} · {country?.countryName??scope.countryCode} ({scope.countryCode})</span><span>Серия: {scope.seriesCode}</span><span>{scope.stageId?<>Только этап · ID: <code>{scope.stageId}</code></>:'Вся национальная серия'}</span></>}
    {data.status!=='NONE'&&<><span>Версия записи: {data.generation} · <time dateTime={data.createdAt}>{new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short'}).format(new Date(data.createdAt))}</time></span><span>Зафиксировано при подготовке: сеансов {data.observedSessionCount}, групп сеансов {data.observedFamilyCount}. Ни один не отозван.</span></>}
-   {data.status==='STALE_HOLD'&&<p className="regional-staff-muted">Назначение, область доступа или состояние сеансов изменились. Старую подготовку можно только отменить.</p>}
+   {data.status==='STALE_HOLD'&&<p className="regional-staff-muted">Назначение, область доступа или состояние сеансов изменились. {authorityLocked?'Подготовка связана с журналом полномочий; используйте отдельное управление доступом.':'Старую подготовку можно только отменить.'}</p>}
    {historicalMismatch&&<p className="regional-staff-muted">Запись относится к прежнему черновику назначения. История сохранена.</p>}
    {data.status==='NONE'&&!candidate&&<p className="regional-staff-muted">Сервер не подтвердил готовность текущего черновика к подготовке.</p>}
    {data.status==='CANCELLED_HOLD'&&candidate&&<p className="regional-staff-muted">Новая подготовка возможна для текущего черновика: {candidate.role==='JUDGE'?'судья':'партнёр'}, {candidate.countryCode} · {candidate.seriesCode}{candidate.stageId?' · этап '+candidate.stageId:' · вся серия'}.</p>}
   </div>}
   {candidateMismatch&&<p className="regional-staff-muted" role="status">Сохранённое назначение отличается от последней серверной проверки. <button type="button" className="secondary-button compact" disabled={controlsLocked} onClick={onDraftRefresh}>Сверить назначение</button></p>}
-  {confirm&&<div className="regional-staff-hold-confirm" role="alert"><p><strong>{confirm==='PREPARED_HOLD'?'Записать подготовку для этого черновика?':'Отменить последнюю подготовку?'}</strong> Действующие полномочия пользователя и его сеансы останутся без изменений.</p><div className="regional-staff-actions"><button type="button" className="primary-button" disabled={controlsLocked} onClick={()=>void write(confirm)}>{confirm==='PREPARED_HOLD'?'Подтвердить подготовку':'Подтвердить отмену подготовки'}</button><button type="button" className="secondary-button" disabled={controlsLocked} onClick={()=>setConfirm(null)}>Вернуться</button></div></div>}
+  {confirm&&!authorityLocked&&<div className="regional-staff-hold-confirm" role="alert"><p><strong>{confirm==='PREPARED_HOLD'?'Записать подготовку для этого черновика?':'Отменить последнюю подготовку?'}</strong> Действующие полномочия пользователя и его сеансы останутся без изменений.</p><div className="regional-staff-actions"><button type="button" className="primary-button" disabled={controlsLocked} onClick={()=>void write(confirm)}>{confirm==='PREPARED_HOLD'?'Подтвердить подготовку':'Подтвердить отмену подготовки'}</button><button type="button" className="secondary-button" disabled={controlsLocked} onClick={()=>setConfirm(null)}>Вернуться</button></div></div>}
   {!confirm&&data&&(canPrepare||canCancel)&&<div className="regional-staff-actions">{canPrepare&&<button type="button" className="primary-button" disabled={controlsLocked} onClick={()=>setConfirm('PREPARED_HOLD')}>Записать подготовку</button>}{canCancel&&<button type="button" className="secondary-button" disabled={controlsLocked} onClick={()=>setConfirm('CANCELLED_HOLD')}>Отменить подготовку</button>}</div>}
  </section>;
 }

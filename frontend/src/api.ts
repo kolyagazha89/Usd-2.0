@@ -25,7 +25,7 @@ function purgeLegacyRefreshToken(){try{window.localStorage.removeItem('usd_refre
 
 export type Role = 'ADMIN' | 'PARTICIPANT';
 export type CustomRoleInfo = { id:string; key:string; name:string; permissions:Record<string,string[]> };
-export type User = { id:string; email:string; name?:string|null; role:Role; emailVerifiedAt?:string|null; participantId?:string|null; customRoleId?:string|null; customRole?:CustomRoleInfo|null };
+export type User = { id:string; email:string; sportAuthorityMode?:'LEGACY_RU'|'SCOPED'; name?:string|null; role:Role; emailVerifiedAt?:string|null; participantId?:string|null; customRoleId?:string|null; customRole?:CustomRoleInfo|null };
 export type AuthResponse = { success?:boolean; accessToken:string; user:User };
 export type DashboardStage = {
   id:string;stageNumber:number;calendarNumber?:number|null;stageKind?:string;

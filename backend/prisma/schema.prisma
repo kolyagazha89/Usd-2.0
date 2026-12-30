@@ -39,6 +39,9 @@ model User {
   regionalStaffDraft       RegionalStaffAssignmentDraft?
   regionalStaffActivationHolds RegionalStaffActivationHold[] @relation("RegionalStaffHoldTarget")
   regionalStaffActivationActs RegionalStaffActivationHold[] @relation("RegionalStaffHoldActor")
+  regionalReadAuthorityRevision String? @db.Uuid
+  regionalStaffReadAuthorityReceipts RegionalStaffReadAuthority[] @relation("RegionalStaffReadTarget")
+  regionalStaffReadAuthorityActs RegionalStaffReadAuthority[] @relation("RegionalStaffReadActor")
   isActive                 Boolean                  @default(true)
   createdAt                DateTime                 @default(now()) @db.Timestamptz(3)
   updatedAt                DateTime                 @updatedAt @db.Timestamptz(3)
@@ -1894,6 +1897,40 @@ model RegionalStaffActivationHold {
   createdAt DateTime @db.Timestamptz(3)
   user User @relation("RegionalStaffHoldTarget", fields:[userId], references:[id], onDelete:Cascade, onUpdate:Restrict)
   actor User? @relation("RegionalStaffHoldActor", fields:[actorId], references:[id], onDelete:SetNull, onUpdate:Restrict)
+
+  @@unique([userId,generation])
+  @@index([actorId])
+}
+
+// Exact active calendar-read receipt, never global Role or write authority.
+enum RegionalStaffReadAuthorityKind {
+  ACTIVE_READ_ONLY
+  REVOKED_READ_ONLY
+}
+
+model RegionalStaffReadAuthority {
+  operationId String @id @db.Uuid
+  userId String
+  actorId String?
+  generation Int
+  kind RegionalStaffReadAuthorityKind
+  previousOperationId String? @db.Uuid
+  previousReceiptDigest String? @db.Char(64)
+  holdOperationId String @db.Uuid
+  holdReceiptDigest String @db.Char(64)
+  role RegionalStaffDraftRole
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  stageId String?
+  draftRevision String @db.Uuid
+  readPolicyDigest String @db.Char(64)
+  activationReleaseSha String @db.Char(40)
+  requestDigest String @db.Char(64)
+  revokedSessionCount Int
+  receiptDigest String @db.Char(64)
+  createdAt DateTime @db.Timestamptz(3)
+  user User @relation("RegionalStaffReadTarget", fields:[userId], references:[id], onDelete:Cascade, onUpdate:Restrict)
+  actor User? @relation("RegionalStaffReadActor", fields:[actorId], references:[id], onDelete:SetNull, onUpdate:Restrict)
 
   @@unique([userId,generation])
   @@index([actorId])

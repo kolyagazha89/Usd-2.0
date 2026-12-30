@@ -148,3 +148,12 @@ export function readCurrentRegionalStaffActivationHold(db:Db,actor:Actor,userId:
   return {...project(current,false),preparationCandidate:current.kind==='CANCELLED_HOLD'?await preparationCandidate(tx,userId):null};
  });
 }
+
+/** Internal exact prepared receipt reader for the separately gated calendar
+ * authority release. Not an entitlement; caller holds canonical User lock. */
+export async function currentPreparedRegionalStaffHold(tx:Tx,userId:string,requireOriginalTarget:boolean){
+ const current=await head(tx,userId);
+ if(!current||current.kind!=='PREPARED_HOLD')throw stale();
+ if(requireOriginalTarget){await requireCurrentDraftAndScope(tx,userId,current);if(!sameObservation(current,await observeSessions(tx,userId)))throw stale();}
+ return {operationId:current.operationId,receiptDigest:current.receiptDigest,role:current.role,countryCode:current.countryCode,seriesCode:current.seriesCode,stageId:current.stageId,draftRevision:current.draftRevision,policyDigest:current.policyDigest};
+}

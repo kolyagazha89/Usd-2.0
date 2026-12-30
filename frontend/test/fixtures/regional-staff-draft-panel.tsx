@@ -16,7 +16,7 @@ export async function runRegionalPlanner(){
  const readbacks:any[]=[],writes:any[]=[];let assignment:any=null,editable=true,mode='ok';
  const projection=()=>({version:1,capability:'REGIONAL_STAFF_DRAFT_ONLY',activationAuthorized:false,userId:'u1',editable,assignment,roles,countries});
  testGlobal.__regionalRequest=async(method:string,p:string,body:any)=>{
-  if(method==='GET'){readbacks.push(p);if(p.endsWith('/activation-hold'))throw Object.assign(Error('hold disabled'),{status:503,responseBody:{code:'REGIONAL_STAFF_DURABLE_HOLD_DISABLED'}});if(p===path)return projection();if((mode==='deny-season'&&p.includes('/seasons/catalog'))||(mode==='deny-stage'&&p.includes('/stages/catalog')))throw Object.assign(Error('forbidden'),{status:mode==='deny-season'?403:401});if(p.includes('/seasons/catalog'))return {version:1,capability:'READ_ONLY_SEASON_CATALOG',readOnly:true,series,items:[season],pagination:{page:1,limit:30,total:1,pages:1}};return {version:1,capability:'READ_ONLY_STAGE_CATALOG',readOnly:true,series,season,items:[stage],pagination:{page:1,limit:30,total:1,pages:1}}}
+  if(method==='GET'){readbacks.push(p);if(p.endsWith('/calendar-authority'))throw Object.assign(Error('authority route absent'),{status:404});if(p.endsWith('/activation-hold'))throw Object.assign(Error('hold disabled'),{status:503,responseBody:{code:'REGIONAL_STAFF_DURABLE_HOLD_DISABLED'}});if(p===path)return projection();if((mode==='deny-season'&&p.includes('/seasons/catalog'))||(mode==='deny-stage'&&p.includes('/stages/catalog')))throw Object.assign(Error('forbidden'),{status:mode==='deny-season'?403:401});if(p.includes('/seasons/catalog'))return {version:1,capability:'READ_ONLY_SEASON_CATALOG',readOnly:true,series,items:[season],pagination:{page:1,limit:30,total:1,pages:1}};return {version:1,capability:'READ_ONLY_STAGE_CATALOG',readOnly:true,series,season,items:[stage],pagination:{page:1,limit:30,total:1,pages:1}}}
   writes.push({method,p,body});assert.equal(body.expectedRevision,assignment?.revision??null);
   if(mode==='deny')throw Object.assign(Error('forbidden'),{status:403});
   if(method==='POST'){assignment=null;return projection()}
@@ -57,6 +57,7 @@ export async function runRegionalHoldDenial(){
  let mode='ok',releaseLate:((value:unknown)=>void)|undefined;
  testGlobal.__regionalRequest=async(method:string,p:string)=>{
   requests.push({method,p});
+  if(p===path+'/calendar-authority')throw Object.assign(Error('authority route absent'),{status:404});
   if(p===path+'/activation-hold'){
    if(method==='POST'){
     assert.equal(mode,'deny-post');throw Object.assign(Error('forbidden'),{status:401});
@@ -86,5 +87,39 @@ export async function runRegionalHoldDenial(){
   await act(async()=>releaseLate!(hold));await flush();assertPurged();
   mode='ok';const holdReads=requests.filter(r=>r.p.endsWith('/activation-hold')).length;await render('self','u1');
   assert.match(host.textContent!,/stage-by/);assert.equal(host.querySelector('[aria-label="Журнал подготовки регионального назначения"]'),null);assert.equal(requests.filter(r=>r.p.endsWith('/activation-hold')).length,holdReads);
+ }finally{await act(async()=>root.unmount());host.remove();delete testGlobal.__regionalRequest}
+}
+
+export async function runActiveAuthorityParent(){
+ const host=document.createElement('div');document.body.appendChild(host);const root=createRoot(host);
+ const registered={role:'JUDGE',countryCode:'BY',seriesCode:'USD_BY',stageId:'stage-by',revision};
+ const operation='00112233-4455-4677-8899-aabbccddee11',holdId='00112233-4455-4677-8899-aabbccddee12';
+ const scope={role:'JUDGE',countryCode:'BY',seriesCode:'USD_BY',stageId:'stage-by',draftRevision:revision};
+ const hold={...scope,status:'STALE_HOLD',operationId:holdId,userId:'u1',generation:1,previousOperationId:null,previousReceiptDigest:null,policyDigest:'a'.repeat(64),receiptDigest:'b'.repeat(64),createdAt:'2026-12-30T21:40:00.000Z',observedSessionCount:1,observedFamilyCount:1,sessionObservationDigest:'c'.repeat(64),replayed:false,blocker:'EFFECTIVE_ACTIVATION_NOT_INSTALLED',preparationCandidate:null,activationAuthorized:false,readAuthorized:false,writeAuthorized:false,sessionRevocationPerformed:false};
+ const active={...scope,status:'ACTIVE_READ_ONLY',operationId:operation,generation:1,previousOperationId:null,previousReceiptDigest:null,holdOperationId:holdId,holdReceiptDigest:hold.receiptDigest,readPolicyDigest:'d'.repeat(64),activationReleaseSha:'e'.repeat(40),receiptDigest:'f'.repeat(64),createdAt:'2026-12-30T21:40:00.000Z',revokedSessionCount:1,replayed:false,capability:'NATIONAL_CALENDAR_READ_ONLY_V1',preparation:null,currentReadAuthority:'DISABLED',releaseEnabled:false,writeAuthorized:false,globalAuthority:false};
+ let current:any=active,mode='ok';const writes:any[]=[];
+ testGlobal.__regionalRequest=async(method:string,p:string,body:any)=>{
+  if(p===path+'/calendar-authority'){
+   if(method==='GET'){if(mode==='deny')throw Object.assign(Error('forbidden'),{status:403});return current;}
+   assert.equal(method,'POST');writes.push(body);assert.deepEqual(body,{kind:'REVOKED_READ_ONLY',operationId:body.operationId,expectedGeneration:1,previousOperationId:operation,previousReceiptDigest:active.receiptDigest,holdOperationId:holdId,holdReceiptDigest:hold.receiptDigest,draftRevision:revision,readPolicyDigest:active.readPolicyDigest});
+   current={...active,status:'REVOKED_READ_ONLY',generation:2,operationId:body.operationId,previousOperationId:operation,previousReceiptDigest:active.receiptDigest,receiptDigest:'9'.repeat(64),currentReadAuthority:'REVOKED'};
+   const {preparation,...receipt}=current;return {...receipt,currentReadAuthority:'NOT_EVALUATED'};
+  }
+  if(p===path+'/activation-hold'&&method==='GET')return hold;
+  if(p===path&&method==='GET')return {version:1,capability:'REGIONAL_STAFF_DRAFT_ONLY',activationAuthorized:false,userId:'u1',editable:true,roles,countries,assignment:registered};
+  if(p.includes('/seasons/catalog')&&method==='GET')return {version:1,capability:'READ_ONLY_SEASON_CATALOG',readOnly:true,series,items:[season],pagination:{page:1,limit:30,total:1,pages:1}};
+  throw Error('Unexpected request '+method+' '+p);
+ };
+ const button=(name:string)=>[...host.querySelectorAll('button')].find(row=>row.textContent?.trim()===name) as HTMLButtonElement|undefined;
+ const click=async(name:string)=>{const item=button(name);assert.ok(item,name);assert.equal(item.disabled,false);await act(async()=>item.click());await flush()};
+ try{
+  // Build flag defaults off in this fixture; revocation still works. Target
+  // mode is deliberately stale LEGACY_RU to prove server ledger controls UI.
+  await act(async()=>root.render(<RegionalStaffDraftPanel userId="u1" actorId="central" targetMode="LEGACY_RU"/>));await flush();
+  assert.match(host.textContent!,/Серверный выпуск выключен/);
+  assert.equal(button('Сохранить черновик')?.disabled,true);assert.equal(button('Отозвать черновик')?.disabled,true);assert.equal(button('Отменить подготовку'),undefined);
+  assert.equal(button('Включить календарь (только просмотр)'),undefined);
+  await click('Отозвать доступ к календарю');assert.equal(writes.length,0);await click('Подтвердить отзыв и завершение сеансов');assert.equal(writes.length,1);assert.match(host.textContent!,/Учётная запись остаётся SCOPED/);assert.equal(button('Отозвать доступ к календарю'),undefined);assert.equal(button('Включить календарь (только просмотр)'),undefined);assert.equal(button('Отозвать черновик')?.disabled,true);
+  mode='deny';await click('Обновить полномочие');assert.match(host.textContent!,/Недостаточно прав/);assert.doesNotMatch(host.textContent!,/stage-by|Беларусь/);assert.equal(host.querySelector('select[aria-label="Региональная роль"]'),null);assert.equal(button('Отозвать черновик'),undefined);
  }finally{await act(async()=>root.unmount());host.remove();delete testGlobal.__regionalRequest}
 }

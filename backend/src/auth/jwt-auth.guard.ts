@@ -83,6 +83,8 @@ export class JwtAuthGuard implements CanActivate {
       });
       if (!activeSession) throw new UnauthorizedException('Сеанс завершён');
 
+      request.authenticatedSessionFamilyId=payload.fid;
+      request.authenticatedAccessExpiresAt=payload.exp! * 1000;
       const authority=sessionAuthority(user);
       request.user = {
         sub: user.id,

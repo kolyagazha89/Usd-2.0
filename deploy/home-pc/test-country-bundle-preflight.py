@@ -19,19 +19,53 @@ class CountryBundleTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         source = Path(os.environ.get("USD_COUNTRY_CANDIDATE_MIGRATIONS", HERE.parent.parent / "backend/prisma/migrations"))
-        cls.source = source
-        cls.rows, cls.lock = m.filesystem_snapshot(source)
-        cls.old = cls.rows[:m.PREDECESSOR_COUNT]
-        cls.new = cls.rows
+        rows, cls.lock = m.filesystem_snapshot(source)
+        cls.old = rows[:m.PREDECESSOR_COUNT]
+        expected_count = m.PREDECESSOR_COUNT + len(m.PINS)
+        cls.full_active_rows = None
         cls.work = tempfile.TemporaryDirectory()
+        if len(rows) == expected_count:
+            # Earlier nine-file source export/checkout: still validate all bytes.
+            m.classify(cls.old, rows, cls.lock, cls.lock)
+            cls.source, cls.new = source, rows
+        else:
+            # The later 164-migration checkout must first match the dedicated
+            # immutable tenth-file profile in its entirety. Do not silently
+            # slice unknown appended SQL or pass the full tree to the old gate.
+            active_path = HERE / "country-active-read-bundle-preflight.py"
+            spec = importlib.util.spec_from_file_location("active_review_for_prefix_fixture",active_path)
+            active = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(active)
+            active.classify(cls.old,rows,cls.lock,cls.lock)
+            try:
+                m.classify(cls.old,rows,cls.lock,cls.lock)
+            except m.Refused:
+                pass
+            else:
+                raise AssertionError("Nine-file verifier accepted the full 164-file tree")
+            cls.full_active_rows = rows
+            prefix = Path(cls.work.name) / "exact-163-prefix-fixture"
+            prefix.mkdir()
+            shutil.copyfile(source / "migration_lock.toml", prefix / "migration_lock.toml")
+            (prefix / "migration_lock.toml").chmod(0o644)
+            for name, *_ in rows[:expected_count]:
+                d = prefix / name
+                d.mkdir()
+                shutil.copyfile(source / name / "migration.sql", d / "migration.sql")
+                (d / "migration.sql").chmod(0o644)
+            cls.source = prefix
+            cls.new, prefix_lock = m.filesystem_snapshot(prefix)
+            if prefix_lock != cls.lock or cls.new != rows[:expected_count]:
+                raise AssertionError("Exact nine-file prefix fixture changed during copy")
+            m.classify(cls.old,cls.new,cls.lock,cls.lock)
         cls.base = Path(cls.work.name) / "baseline"
         cls.base.mkdir()
-        shutil.copyfile(source / "migration_lock.toml", cls.base / "migration_lock.toml")
+        shutil.copyfile(cls.source / "migration_lock.toml", cls.base / "migration_lock.toml")
         (cls.base / "migration_lock.toml").chmod(0o644)
         for name, *_ in cls.old:
             d = cls.base / name
             d.mkdir()
-            shutil.copyfile(source / name / "migration.sql", d / "migration.sql")
+            shutil.copyfile(cls.source / name / "migration.sql", d / "migration.sql")
             (d / "migration.sql").chmod(0o644)
 
     @classmethod
@@ -55,6 +89,15 @@ class CountryBundleTest(unittest.TestCase):
         for key in ("live_apply", "admit_release", "feature_activation", "production_history_verified",
                     "restored_backup_rehearsed"):
             self.assertIs(report[key], False)
+
+    def test_full_active_tree_never_admitted_by_nine_file_verifier(self):
+        if self.full_active_rows is None:
+            self.skipTest("Exact earlier 163-file source export; no tenth SQL")
+        self.assertEqual(len(self.full_active_rows),164)
+        self.assertEqual(len(self.new),163)
+        with self.assertRaisesRegex(m.Refused,"UNREVIEWED_SUFFIX"):
+            self.classify(new=self.full_active_rows)
+        self.assertFalse(self.classify()["admit_release"])
 
     def test_historical_both_modified_refused(self):
         mutated = list(self.old)

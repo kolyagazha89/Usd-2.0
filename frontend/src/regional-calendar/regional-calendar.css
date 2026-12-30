@@ -1,0 +1,36 @@
+.regional-calendar-entry{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.regional-calendar-entry .eyebrow,.regional-calendar-intro .eyebrow{display:flex;align-items:center;gap:7px}
+.regional-calendar-entry h2{margin:8px 0 4px;font-size:clamp(20px,3vw,28px)}
+.regional-calendar-entry p{margin:0;line-height:1.45}
+.regional-calendar-entry .primary-button{max-width:100%;white-space:normal;text-decoration:none}
+.regional-calendar-header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.regional-calendar-header strong{font-size:13px;letter-spacing:.045em}
+.regional-calendar-content{display:grid;gap:12px;min-width:0}
+.regional-calendar-intro h1,.regional-calendar-season h2{overflow-wrap:anywhere}
+.regional-calendar-stage-list{display:grid;gap:10px}
+.regional-calendar-stage{display:grid;grid-template-columns:42px minmax(0,1fr) max-content;gap:12px;align-items:start;padding:14px 0;border-top:1px solid rgba(125,132,147,.28);min-width:0;overflow-wrap:anywhere}
+.regional-calendar-stage-number{font-variant-numeric:tabular-nums;font-size:22px;font-weight:700;line-height:1.2}
+.regional-calendar-stage h3{margin:0 0 6px;font-size:17px}
+.regional-calendar-stage>div:nth-child(2){display:grid;gap:5px}
+.regional-calendar-stage>div:nth-child(2)>span{display:flex;gap:7px;align-items:center;font-size:13px;line-height:1.45}
+.regional-calendar-stage svg{flex-shrink:0}
+.regional-calendar-status{font-size:12px;font-weight:600;line-height:1.4;padding:5px 8px;border:1px solid rgba(125,132,147,.4);border-radius:8px}
+.regional-calendar-scope{font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.regional-calendar-authority .regional-staff-hold-confirm .regional-staff-actions>button{max-width:100%;white-space:normal}
+@media(max-width:600px){.regional-calendar-entry{align-items:flex-start}.regional-calendar-entry .primary-button{width:100%;justify-content:center}.regional-calendar-header strong{order:3;flex:0 0 100%;text-align:center}.regional-calendar-stage{grid-template-columns:32px minmax(0,1fr);gap:8px}.regional-calendar-status{grid-column:2;justify-self:start}}
+
+/* Only the regional recipient workspace: maintain the member panel rhythm,
+   without the general cabinet's double section margins and dark article inset. */
+body .regional-calendar-workspace.usd-member .regional-calendar-content>.participant-section{margin:0;padding:20px!important}
+body .regional-calendar-workspace.usd-member .regional-calendar-content .participant-section-head{margin-bottom:12px!important;gap:10px}
+body .regional-calendar-workspace.usd-member .regional-calendar-intro .participant-section-head h1{font-size:clamp(28px,3vw,40px)!important;margin:5px 0}
+body .regional-calendar-workspace.usd-member .regional-calendar-intro .participant-section-head .eyebrow{display:flex;margin-bottom:6px}
+body .regional-calendar-workspace.usd-member .regional-calendar-intro p{margin:0;line-height:1.5}
+body .regional-calendar-workspace.usd-member .regional-calendar-stage{background:transparent!important;padding:12px 0 0}
+body .regional-calendar-workspace.usd-member .regional-calendar-content>.regional-calendar-scope{margin:2px 4px;color:#a6afbb}
+@media(max-width:600px){
+ body .regional-calendar-workspace.usd-member .regional-calendar-content>.participant-section{padding:16px!important}
+ body .regional-calendar-workspace.usd-member .regional-calendar-intro .participant-section-head{align-items:flex-start}
+ body .regional-calendar-workspace.usd-member .regional-calendar-intro .participant-section-head>div{flex:1 1 158px;min-width:0}
+ body .regional-calendar-workspace.usd-member .regional-calendar-intro .participant-section-head h1{font-size:26px!important}
+}
