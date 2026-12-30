@@ -151,4 +151,33 @@ describe('SecurityMiddleware', () => {
     middleware.use(createRequest('203.0.113.14', '/auth/reset-password'), response, next);
     expect(response.status).toHaveBeenCalledWith(429);
   });
+  it('shares a bounded lower quota across public performance routes, not other reads', () => {
+    const middleware=new SecurityMiddleware();
+    const next=jest.fn(),ip='203.0.113.31';
+    for(let i=0;i<30;i++){
+      const path=i%2?'/Competition-Contexts/Public/Performance-V1/Records/':'/competition-contexts/public/performance-v1/results';
+      const response=createResponse();middleware.use(createRequest(ip,path),response,next);
+      expect(response.headers.get('X-RateLimit-Limit')).toBe(30);
+      expect(response.headers.get('Cache-Control')).toContain('no-store');
+    }
+    const limited=createResponse();middleware.use(createRequest(ip,'/competition-contexts/public/performance-v1/records'),limited,next);
+    expect(limited.status).toHaveBeenCalledWith(429);
+    expect(limited.headers.get('Retry-After')).toBeGreaterThan(0);
+    const ordinary=createResponse();middleware.use(createRequest(ip,'/records/current'),ordinary,next);
+    expect(ordinary.headers.get('X-RateLimit-Limit')).toBe(180);
+    const other=createResponse();middleware.use(createRequest('203.0.113.32','/competition-contexts/public/performance-v1/records'),other,next);
+    expect(other.headers.get('X-RateLimit-Remaining')).toBe(29);
+    expect(next).toHaveBeenCalledTimes(32);
+  });
+
+  it('gives the new calendar its own bounded quota without consuming performance budget',()=>{
+    const middleware=new SecurityMiddleware(),next=jest.fn(),ip='203.0.113.33';
+    for(let i=0;i<60;i++)middleware.use(createRequest(ip,i%2?'/competition-contexts/public/calendar-v1/catalog':'/Competition-Contexts/Public/Calendar-V1/Stages/'),createResponse(),next);
+    const limited=createResponse();middleware.use(createRequest(ip,'/competition-contexts/public/calendar-v1/seasons'),limited,next);
+    expect(limited.status).toHaveBeenCalledWith(429);
+    const performance=createResponse();middleware.use(createRequest(ip,'/competition-contexts/public/performance-v1/results'),performance,next);
+    expect(performance.headers.get('X-RateLimit-Limit')).toBe(30);
+    expect(next).toHaveBeenCalledTimes(61);
+  });
+
 });

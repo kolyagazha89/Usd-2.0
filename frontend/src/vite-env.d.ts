@@ -2,6 +2,8 @@
 
 interface ImportMetaEnv {
   readonly VITE_API_URL?: string
+  readonly VITE_USD_PUBLIC_CALENDAR_RELEASE?: string
+  readonly VITE_USD_PUBLIC_PERFORMANCE_RELEASE?: string
 }
 
 interface ImportMeta {

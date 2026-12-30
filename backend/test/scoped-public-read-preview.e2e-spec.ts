@@ -7,6 +7,7 @@ import request from 'supertest';
 import {PrismaService} from '../src/prisma/prisma.service';
 import {JwtAuthGuard} from '../src/auth/jwt-auth.guard';
 import {RolesGuard} from '../src/auth/roles.guard';
+import {PublicCalendarV1Controller} from '../src/competition-contexts/public-calendar-v1.controller';
 import {ScopedPublicReadPreviewController} from '../src/competition-contexts/scoped-public-read-preview.controller';
 import {CompetitionContextsController} from '../src/competition-contexts/competition-contexts.controller';
 import {CompetitionContextsService} from '../src/competition-contexts/competition-contexts.service';
@@ -15,6 +16,7 @@ jest.setTimeout(30000);
 const suite=process.env.USD_PUBLIC_SCOPE_PREVIEW_NATIVE==='1'?describe:describe.skip;
 const gate='USD_PUBLIC_SCOPE_PREVIEW_RELEASE',exactGate='ISOLATED_PUBLIC_PROJECTION_PREVIEW_V1';
 const savedGate=process.env[gate],savedLan=process.env.USD_VENUE_LAN_MODE;
+const publicGate='USD_PUBLIC_CALENDAR_RELEASE',publicSeries='USD_PUBLIC_CALENDAR_SERIES_CODES',savedPublicGate=process.env[publicGate],savedPublicSeries=process.env[publicSeries];
 const restore=(key:string,value:string|undefined)=>{if(value===undefined)delete process.env[key];else process.env[key]=value;};
 suite('native PostgreSQL18 central-only public projection preview',()=>{
  let db:PrismaService,app:INestApplication;
@@ -27,7 +29,7 @@ suite('native PostgreSQL18 central-only public projection preview',()=>{
  beforeAll(async()=>{
   const url=new URL(process.env.DATABASE_URL??'postgresql://invalid');
   if(!['postgresql:','postgres:'].includes(url.protocol)||!['127.0.0.1','localhost'].includes(url.hostname)||url.pathname!=='/usd_public_scope_preview'||url.search||url.hash||process.env.USD_VENUE_LAN_MODE==='true')throw Error('Use an empty disposable central loopback database');
-  delete process.env[gate];
+  delete process.env[gate];delete process.env[publicGate];delete process.env[publicSeries];
   db=new PrismaService();
   const [server]=await db.$queryRaw<{database:string;version:number}[]>`SELECT current_database() AS database,current_setting('server_version_num')::int AS version`;
   if(server.database!=='usd_public_scope_preview'||server.version<180000||server.version>=190000||await db.user.count()||await db.stage.count()||await db.season.count()||await db.country.count({where:{code:'BY'}}))throw Error('Verify dedicated empty PostgreSQL18 database');
@@ -57,7 +59,7 @@ suite('native PostgreSQL18 central-only public projection preview',()=>{
   await addStage('int-stage','int-season',1,{hostCountryCode:'BY'});
   await db.season.create({data:{id:'kz-season',year:2097,seriesCode:'KZ',name:'KZ',status:'ACTIVE',isActive:true}});
   await addStage('kz-stage','kz-season',1,{hostCountryCode:'KZ'});
-  const mod=await Test.createTestingModule({controllers:[ScopedPublicReadPreviewController,CompetitionContextsController],providers:[CompetitionContextsService,{provide:PrismaService,useValue:db}]}).compile();
+  const mod=await Test.createTestingModule({controllers:[ScopedPublicReadPreviewController,CompetitionContextsController,PublicCalendarV1Controller],providers:[CompetitionContextsService,{provide:PrismaService,useValue:db}]}).compile();
   app=mod.createNestApplication();
   const jwt=new JwtService({secret:'disposable-public-preview-fixture'}),reflector=mod.get(Reflector);
   app.useGlobalGuards(new JwtAuthGuard(jwt,reflector,db),new RolesGuard(reflector,db));
@@ -71,7 +73,7 @@ suite('native PostgreSQL18 central-only public projection preview',()=>{
    token[id]='Bearer '+jwt.sign({sub:id,fid},{issuer:process.env.JWT_ISSUER??'usd-2.0-api',audience:process.env.JWT_AUDIENCE??'usd-2.0-client',expiresIn:'15m'});
   }
  });
- afterAll(async()=>{restore(gate,savedGate);restore('USD_VENUE_LAN_MODE',savedLan);if(app)await app.close();else if(db)await db.$disconnect();});
+ afterAll(async()=>{restore(gate,savedGate);restore('USD_VENUE_LAN_MODE',savedLan);restore(publicGate,savedPublicGate);restore(publicSeries,savedPublicSeries);if(app)await app.close();else if(db)await db.$disconnect();});
  it('default OFF isolates public switch; enabled preview is still central ADMIN-only',async()=>{
   await req().get(root+'/seasons?seriesCode=USD_BY').expect(401);
   await get('/seasons?seriesCode=USD_BY').expect(404);
@@ -120,5 +122,30 @@ suite('native PostgreSQL18 central-only public projection preview',()=>{
   const ru=(await get('/calendar?seriesCode=RU&seasonId=ru-legacy').expect(200)).body;
   expect(ru.items[0]).toMatchObject({id:'ru-legacy-stage',seriesCode:'RU',hostCountryCode:null,schedule:{status:'LEGACY_MSK'}});
   await get('/calendar?seriesCode=USD_BY&seasonId=ru-legacy').expect(404);
+ });
+ it('anonymous calendar-only path needs independent exact release, explicit allowlist and enabled registry; legacy remains unchanged',async()=>{
+  const route='/competition-contexts/public/calendar-v1',ask=(suffix:string)=>req().get(route+suffix);
+  process.env[gate]=exactGate;delete process.env[publicGate];process.env[publicSeries]='USD_BY';
+  await ask('/catalog').expect(404);await ask('/seasons?seriesCode=USD_BY').expect(404);process.env[publicGate]='true';await ask('/seasons?seriesCode=USD_BY').expect(404);
+  process.env[publicGate]='ISOLATED_PUBLIC_CALENDAR_READ_V1';delete process.env[publicSeries];await ask('/seasons?seriesCode=USD_BY').expect(404);process.env[publicSeries]='USD_BY,RU';await ask('/catalog').expect(404);await ask('/seasons?seriesCode=RU').expect(404);
+  try{
+   process.env[publicSeries]='USD_BY,INT,KZ';delete process.env[gate];
+   const choices=(await ask('/catalog').expect(200)).body;expect(choices).toMatchObject({capability:'PUBLIC_CALENDAR_ONLY_V1',calendarAuthorized:true,registrationAuthorized:false,publicActivationAuthorized:false});expect(choices.items.map((row:any)=>row.code)).toEqual(['INT','USD_BY']);expect(choices.items[1]).toMatchObject({code:'USD_BY',countryCode:'BY',label:'USD Беларусь'});await ask('/catalog?scope=RU').expect(400);
+   const first=(await ask('/seasons?seriesCode=USD_BY').expect(200)).body;
+   expect(first).toMatchObject({capability:'PUBLIC_CALENDAR_ONLY_V1',calendarAuthorized:true,publicActivationAuthorized:false,registrationAuthorized:false,readOnly:true});
+   expect(first.items).toHaveLength(30);expect((await ask('/seasons?seriesCode=USD_BY&cursor='+first.nextCursor).expect(200)).body.items).toHaveLength(3);
+   await ask('/seasons?seriesCode=RU').expect(404);await ask('/seasons?seriesCode=KZ').expect(404);await ask('/seasons?seriesCode=USD_BY&seriesCode=INT').expect(400);
+   const response=await ask('/stages?seriesCode=USD_BY&seasonId=by-main').expect(200),page=response.body;
+   expect(response.headers['cache-control']).toBe('no-store');expect(page.items).toHaveLength(12);expect(page.items[0].schedule).toMatchObject({startsAt:'2092-01-30T09:00:00.000Z'});
+   expect(JSON.stringify(page)).not.toMatch(/fixture-secret|registrationOpen|participant|qualificationRules|rulesSnapshot/);
+   expect((await ask('/stages?seriesCode=USD_BY&seasonId=by-main&cursor='+page.nextCursor).expect(200)).body.items[0].id).toBe('calendar-13');
+   await ask('/stages?seriesCode=INT&seasonId=by-main').expect(404);await ask('/stages?seriesCode=USD_BY&seasonId=ru-legacy').expect(404);
+   expect((await ask('/stages?seriesCode=INT&seasonId=int-season').expect(200)).body.items[0].seriesCode).toBe('INT');
+   await db.country.update({where:{code:'BY'},data:{isEnabled:false}});try{await ask('/seasons?seriesCode=USD_BY').expect(404);expect((await ask('/catalog').expect(200)).body.items.map((row:any)=>row.code)).toEqual(['INT']);}finally{await db.country.update({where:{code:'BY'},data:{isEnabled:true}});}
+   await get('/seasons?seriesCode=USD_BY').expect(404); // public release does not open ADMIN preview
+   expect(JSON.stringify((await req().get('/competition-contexts/public').expect(200)).body)).not.toMatch(/USD_BY|INT/);
+   await req().post(route+'/stages?seriesCode=USD_BY&seasonId=by-main').expect(status=>{if(![401,404,405].includes(status.status))throw Error('Unexpected public write route');});
+   process.env.USD_VENUE_LAN_MODE='true';try{await ask('/seasons?seriesCode=USD_BY').expect(404);}finally{delete process.env.USD_VENUE_LAN_MODE;}
+  }finally{delete process.env[publicGate];delete process.env[publicSeries];process.env[gate]=exactGate;}
  });
 });

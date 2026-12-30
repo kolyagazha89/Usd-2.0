@@ -1,0 +1,40 @@
+.usd-regional-calendar{padding-block:clamp(24px,5vw,68px) 52px;min-height:75vh;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:20px}
+.usd-regional-calendar-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap}
+.usd-regional-calendar-heading>div{max-width:740px;min-width:0}
+.usd-regional-calendar-heading h1{font-size:clamp(32px,5vw,64px);line-height:1.04;letter-spacing:-.045em;margin:10px 0 12px;overflow-wrap:anywhere}
+.usd-regional-calendar-heading p,.usd-regional-calendar-control-heading p,.usd-regional-calendar-footnote{font-size:14px;line-height:1.6;color:var(--usd-muted,#b0b8c4);margin:0}
+.usd-regional-calendar-controls,.usd-regional-season-area{display:grid;gap:15px;min-width:0;padding:clamp(16px,3vw,26px);border:1px solid var(--usd-panel-stroke,rgba(201,214,230,.19));border-radius:16px;background:var(--usd-panel-surface,#171f2a)}
+.usd-regional-calendar-control-heading{display:flex;gap:13px;align-items:center;min-width:0}
+.usd-regional-calendar-control-heading svg{flex:none;color:var(--usd-brand-bright,#ff5160)}
+.usd-regional-calendar-control-heading h2{margin:0 0 4px;font-size:19px;line-height:1.25}
+.usd-regional-calendar-controls select,.usd-regional-season-area select{width:100%;min-width:0;min-height:46px;color:inherit;background:var(--usd-control-bg,#141c25);border:1px solid var(--usd-panel-stroke,rgba(201,214,230,.19));border-radius:10px;padding:10px 12px;font:inherit;color-scheme:dark}
+.usd-regional-calendar-controls label,.usd-regional-season-area label{display:grid;gap:8px;max-width:100%;min-width:0;font-size:13px;font-weight:650}
+.usd-regional-stage-area{display:grid;gap:18px;min-width:0}
+.usd-regional-stage-heading{display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:14px}
+.usd-regional-stage-heading h2{font-size:clamp(22px,3.8vw,38px);letter-spacing:-.025em;line-height:1.15;margin:7px 0;overflow-wrap:anywhere}
+.usd-regional-stage-heading>span{font-size:13px;color:var(--usd-muted,#b0b8c4)}
+.usd-regional-stage-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:14px}
+.usd-regional-calendar-card{min-width:0;display:grid;align-content:start;gap:13px;border:1px solid rgba(255,255,255,.12);border-radius:15px;padding:clamp(18px,2.4vw,25px);background:rgba(255,255,255,.045);transition:border-color .18s ease,background .18s ease}
+.usd-regional-calendar-card:hover{border-color:rgba(255,255,255,.25);background:rgba(255,255,255,.06)}
+.usd-regional-card-kicker{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;color:var(--usd-muted,#b0b8c4);font-size:12px}
+.usd-regional-card-status{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;border-radius:20px;padding:5px 9px;background:rgba(201,232,114,.1);color:#c9e872}
+.usd-regional-card-status[data-complete=true]{color:#b6b9c9;background:rgba(182,185,201,.09)}
+.usd-regional-calendar-card h2{font-size:clamp(20px,2.1vw,26px);line-height:1.2;overflow-wrap:anywhere;margin:1px 0 5px}
+.usd-regional-calendar-card p{display:flex;align-items:center;gap:9px;min-width:0;line-height:1.4;font-size:13px;color:var(--usd-muted,#b0b8c4);margin:0;overflow-wrap:anywhere}
+.usd-regional-calendar-card p svg{flex:none}
+.usd-regional-calendar-card .usd-regional-card-date{font-weight:650;color:inherit;font-size:15px}
+.usd-regional-calendar-footnote{border-top:1px solid rgba(255,255,255,.1);padding-top:16px}
+@media (max-width:600px){.usd-regional-calendar{gap:18px}.usd-regional-calendar-heading .u-btn{width:100%;justify-content:center}.usd-regional-calendar-controls,.usd-regional-season-area{border-radius:12px}.usd-regional-stage-grid{gap:10px}}
+@media (prefers-reduced-motion:reduce){.usd-regional-calendar-card{transition:none}}
+
+.usd-regional-calendar-heading,.usd-regional-stage-area,.usd-regional-calendar-footnote,.usd-regional-calendar>.p-empty{grid-column:1/-1}
+.usd-regional-calendar:not(:has(.usd-regional-season-area))>.usd-regional-calendar-controls{grid-column:1/-1}
+.usd-regional-calendar-controls{grid-column:1}.usd-regional-season-area{grid-column:2;align-content:center}
+@media (max-width:768px){.usd-regional-calendar{grid-template-columns:minmax(0,1fr)}.usd-regional-calendar-controls,.usd-regional-season-area{grid-column:1}}
+
+@media (max-width:600px){
+ .usd-regional-calendar-controls .usd-regional-calendar-control-heading{display:none}
+ .usd-regional-calendar:has(.usd-regional-season-area)>.usd-regional-calendar-controls{margin-bottom:-18px;padding-bottom:8px;border-bottom:0;border-bottom-left-radius:0;border-bottom-right-radius:0}
+ .usd-regional-calendar:has(.usd-regional-season-area)>.usd-regional-season-area{padding-top:7px;border-top:0;border-top-left-radius:0;border-top-right-radius:0}
+ .usd-regional-calendar-heading h1{margin-bottom:8px}
+}

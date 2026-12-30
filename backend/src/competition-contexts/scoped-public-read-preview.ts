@@ -1,5 +1,5 @@
 import {isProxy} from 'node:util/types';
-import {BadRequestException,ConflictException,NotFoundException} from '@nestjs/common';
+import {BadRequestException,ConflictException,HttpException,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import type {Prisma} from '../generated/prisma/client';
 import type {PrismaService} from '../prisma/prisma.service';
@@ -67,8 +67,12 @@ function calendarInput(raw:unknown){
 /** Registry flags are necessary, never sufficient for actual publication.
  * Preview is central-ADMIN-only and separately gated; neither the gate nor
  * a published DB lifecycle grants public routing or domestic/INT admission. */
+const enabledSeriesSelect={code:true,kind:true,countryCode:true,isEnabled:true,country:{select:{code:true,isEnabled:true}}} as const satisfies Prisma.CompetitionSeriesSelect;
+type EnabledSeriesRow=Prisma.CompetitionSeriesGetPayload<{select:typeof enabledSeriesSelect}>;
 export async function readEnabledPreviewSeries(tx:Prisma.TransactionClient,code:string){
- const row=await tx.competitionSeries.findUnique({where:{code},select:{code:true,kind:true,countryCode:true,isEnabled:true,country:{select:{code:true,isEnabled:true}}}});
+ return projectEnabledSeries(await tx.competitionSeries.findUnique({where:{code},select:enabledSeriesSelect}),code);
+}
+function projectEnabledSeries(row:EnabledSeriesRow|null,code:string){
  if(!row||row.code!==code||row.isEnabled!==true)throw unavailable();
  if(row.kind==='NATIONAL'){
   if(!row.country||row.country.isEnabled!==true||!isCountry(row.countryCode)||row.country.code!==row.countryCode||code==='INT'||(code==='RU')!==(row.countryCode==='RU'))throw unavailable();
@@ -93,7 +97,34 @@ function seasonProjection(row:SeasonRow,code:string){
     !((row.status==='ACTIVE'&&row.isActive===true)||(row.status==='ARCHIVED'&&row.isActive===false)))throw inconsistent();
  return {id:row.id,year:row.year,name:row.name,seriesCode:code,status:row.status};
 }
-const flags={version:1,capability:'ADMIN_PUBLIC_PROJECTION_PREVIEW',readOnly:true,publicActivationAuthorized:false,registrationAuthorized:false} as const;
+const previewFlags={version:1,capability:'ADMIN_PUBLIC_PROJECTION_PREVIEW',readOnly:true,publicActivationAuthorized:false,registrationAuthorized:false} as const;
+const publicFlags={version:1,capability:'PUBLIC_CALENDAR_ONLY_V1',readOnly:true,calendarAuthorized:true,publicActivationAuthorized:false,registrationAuthorized:false} as const;
+const publicUnavailable=()=>new NotFoundException({code:'SPORT_CALENDAR_UNAVAILABLE',message:'Календарь недоступен'});
+function publicCalendarRelease(){
+ if(process.env.USD_VENUE_LAN_MODE==='true'||process.env.USD_PUBLIC_CALENDAR_RELEASE!=='ISOLATED_PUBLIC_CALENDAR_READ_V1')throw publicUnavailable();
+ const raw=process.env.USD_PUBLIC_CALENDAR_SERIES_CODES;
+ if(!raw||raw.length>1055)throw publicUnavailable();
+ const entries=raw.split(',');
+ if(entries.length>32||entries.some(code=>!isSeries(code)||code==='RU')||new Set(entries).size!==entries.length)throw publicUnavailable();
+ return new Set(entries);
+}
+function assertPublicCalendarSeries(allowed:ReadonlySet<string>,code:string){if(!allowed.has(code))throw publicUnavailable();}
+async function publicCalendarResult<T>(run:()=>Promise<T>):Promise<T>{
+ try{return await run();}catch(cause){
+  // Map only known projection failures, not unexpected driver/program errors.
+  if(cause instanceof HttpException){
+   const body=cause.getResponse();
+   const code=typeof body==='object'&&body!==null&&'code' in body?body.code:undefined;
+   if(code==='SPORT_PREVIEW_UNAVAILABLE')throw publicUnavailable();
+   if(code==='SPORT_PREVIEW_INPUT_INVALID')throw new BadRequestException({code:'SPORT_CALENDAR_INPUT_INVALID',message:'Укажите точную спортивную серию, сезон и курсор'});
+   if(code==='SPORT_PREVIEW_CURSOR_INVALID')throw new BadRequestException({code:'SPORT_CALENDAR_CURSOR_INVALID',message:'Курсор устарел или относится к другой серии. Обновите список'});
+   if(code==='SPORT_PREVIEW_INCONSISTENT')throw new ConflictException({code:'SPORT_CALENDAR_INCONSISTENT',message:'Календарь временно недоступен'});
+  }
+  throw cause;
+ }
+}
+type AuthorizeRead=(tx:Prisma.TransactionClient)=>Promise<void>;
+const authorizePreview=(actor:Actor):AuthorizeRead=>tx=>assertFreshScopedCatalogAdmin(tx,actor);
 
 /** Explicit season and calendar READ projection in a coherent snapshot.
  * Keyset order is deterministic for unchanged data; reordering/withdrawal
@@ -101,15 +132,48 @@ const flags={version:1,capability:'ADMIN_PUBLIC_PROJECTION_PREVIEW',readOnly:tru
  * unbounded name scan; page sizes are server-fixed. */
 export async function previewPublicSeasons(db:Db,actor:Actor,raw:unknown){
  assertPreview(actor);
- const {seriesCode,cursor}=seasonInput(raw),limit=30;
+ return {...previewFlags,...await readSeasons(db,seasonInput(raw),authorizePreview(actor))};
+}
+/** Dedicated future calendar-only public API. The public gate and explicit
+ * allowlist are necessary in addition to the actual enabled DB registry. */
+export async function publicCalendarSeasons(db:Db,raw:unknown){
+ const allowed=publicCalendarRelease();
+ return publicCalendarResult(async()=>{
+  const input=seasonInput(raw);assertPublicCalendarSeries(allowed,input.seriesCode);
+  return {...publicFlags,...await readSeasons(db,input)};
+ });
+}
+/** Discovery is limited to this transport's active allowlist. It must not be
+ * interpreted as the full sporting-context registry or reader capability. */
+export async function publicCalendarCatalog(db:Db,raw:unknown){
+ const allowed=publicCalendarRelease();
+ return publicCalendarResult(async()=>{
+  inputRecord(raw,[],[]);
+  return db.$transaction(async tx=>{
+   await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+   const rows=await tx.competitionSeries.findMany({where:{code:{in:[...allowed]},isEnabled:true},orderBy:{code:'asc'},select:{...enabledSeriesSelect,name:true}});
+   const seen=new Set<string>(),items=[];
+   for(const row of rows){
+    if(!allowed.has(row.code)||seen.has(row.code))throw inconsistent();seen.add(row.code);
+    // Disabled/malformed registry records have no discoverable capability.
+    let series;try{series=projectEnabledSeries(row,row.code);}catch(cause){if(cause instanceof NotFoundException)continue;throw cause;}
+    if(typeof row.name!=='string'||!row.name.trim()||row.name.length>160||/[\p{Cc}\p{Bidi_Control}]/u.test(row.name))throw inconsistent();
+    items.push({...series,label:row.name});
+   }
+   return {...publicFlags,items};
+  },{isolationLevel:'RepeatableRead'});
+ });
+}
+async function readSeasons(db:Db,{seriesCode,cursor}:ReturnType<typeof seasonInput>,authorize?:AuthorizeRead){
+ const limit=30;
  return db.$transaction(async tx=>{
   await tx.$executeRaw`SET TRANSACTION READ ONLY`;
-  await assertFreshScopedCatalogAdmin(tx,actor);
+  if(authorize)await authorize(tx);
   const series=await readEnabledPreviewSeries(tx,seriesCode),where=visibleSeasonWhere(seriesCode);
   if(cursor&&!await tx.season.findFirst({where:{AND:[where,{id:cursor.id,year:cursor.year}]},select:{id:true}}))throw stale();
   const rows=await tx.season.findMany({where:{AND:[where,...(cursor?[{OR:[{year:{lt:cursor.year}},{year:cursor.year,id:{gt:cursor.id}}]}]:[])]},orderBy:[{year:'desc'},{id:'asc'}],take:limit+1,select:seasonSelect});
   const page=rows.map(row=>seasonProjection(row,seriesCode)),items=page.slice(0,limit),last=items.at(-1);
-  return {...flags,series,items,limit,nextCursor:page.length>limit&&last?encodeCursor([1,'SEASONS',seriesCode,last.year,last.id]):null};
+  return {series,items,limit,nextCursor:page.length>limit&&last?encodeCursor([1,'SEASONS',seriesCode,last.year,last.id]):null};
  },{isolationLevel:'RepeatableRead'});
 }
 
@@ -126,10 +190,20 @@ function stageProjection(row:StageRow,seriesCode:string,seasonId:string,startsAt
 }
 export async function previewPublicCalendar(db:Db,actor:Actor,raw:unknown){
  assertPreview(actor);
- const {seriesCode,seasonId,cursor}=calendarInput(raw),limit=12;
+ return {...previewFlags,...await readCalendar(db,calendarInput(raw),authorizePreview(actor))};
+}
+export async function publicCalendarStages(db:Db,raw:unknown){
+ const allowed=publicCalendarRelease();
+ return publicCalendarResult(async()=>{
+  const input=calendarInput(raw);assertPublicCalendarSeries(allowed,input.seriesCode);
+  return {...publicFlags,...await readCalendar(db,input)};
+ });
+}
+async function readCalendar(db:Db,{seriesCode,seasonId,cursor}:ReturnType<typeof calendarInput>,authorize?:AuthorizeRead){
+ const limit=12;
  return db.$transaction(async tx=>{
   await tx.$executeRaw`SET TRANSACTION READ ONLY`;
-  await assertFreshScopedCatalogAdmin(tx,actor);
+  if(authorize)await authorize(tx);
   const series=await readEnabledPreviewSeries(tx,seriesCode);
   const seasonRow=await tx.season.findFirst({where:{AND:[visibleSeasonWhere(seriesCode),{id:seasonId}]},select:seasonSelect});
   if(!seasonRow||seasonRow.id!==seasonId)throw unavailable();
@@ -145,6 +219,6 @@ export async function previewPublicCalendar(db:Db,actor:Actor,raw:unknown){
   const byId=new Map(instantRows.map(row=>[row.id,row.startsAt]));
   if(instantRows.length!==ids.length||byId.size!==ids.length||ids.some(id=>!byId.has(id))||instantRows.some(row=>row.startsAt!==null&&typeof row.startsAt!=='string'))throw inconsistent();
   const page=rows.map(row=>stageProjection(row,seriesCode,seasonId,byId.get(row.id)!)),items=page.slice(0,limit),last=items.at(-1);
-  return {...flags,series,season,items,limit,nextCursor:page.length>limit&&last?encodeCursor([1,'CALENDAR',seriesCode,seasonId,last.date,last.stageNumber,last.id]):null};
+  return {series,season,items,limit,nextCursor:page.length>limit&&last?encodeCursor([1,'CALENDAR',seriesCode,seasonId,last.date,last.stageNumber,last.id]):null};
  },{isolationLevel:'RepeatableRead'});
 }

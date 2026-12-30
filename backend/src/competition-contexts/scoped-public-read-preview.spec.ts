@@ -1,5 +1,5 @@
 import {jest} from '@jest/globals';
-import {previewPublicCalendar,previewPublicSeasons} from './scoped-public-read-preview';
+import {previewPublicCalendar,previewPublicSeasons,publicCalendarSeasons,publicCalendarStages} from './scoped-public-read-preview';
 import type {PrismaService} from '../prisma/prisma.service';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 const admin:AuthenticatedRequest['user']={sub:'admin-fixture',role:'ADMIN',sportAuthorityMode:'LEGACY_RU'};
@@ -79,5 +79,46 @@ describe('default-off scoped public-read ADMIN preview',()=>{
  it('does not infer MSK when an INT or foreign stage lacks explicit time',async()=>{
   const {db,tx}=make();tx.stage.findMany.mockResolvedValueOnce([{...stage,eventTimeZone:null,startTimeMsk:'10:00'}]);tx.$queryRaw.mockResolvedValueOnce([{id:stage.id,startsAt:null}]);
   expect((await previewPublicCalendar(db,admin,{seriesCode:'USD_BY',seasonId:'season-by'})).items[0].schedule).toMatchObject({status:'UNAVAILABLE',reason:'ZONE_REQUIRED'});
+ });
+});
+
+const publicGate='USD_PUBLIC_CALENDAR_RELEASE',publicSeries='USD_PUBLIC_CALENDAR_SERIES_CODES';
+const exactPublicGate='ISOLATED_PUBLIC_CALENDAR_READ_V1',savedPublicGate=process.env[publicGate],savedPublicSeries=process.env[publicSeries];
+describe('future anonymous calendar-only adapter, not full sporting release',()=>{
+ beforeEach(()=>{delete process.env[publicGate];delete process.env[publicSeries];});
+ afterEach(()=>{restore(publicGate,savedPublicGate);restore(publicSeries,savedPublicSeries);});
+ it('preview activation never opens public adapter, even with enabled series',async()=>{
+  const {db,transaction}=make();process.env[publicSeries]='USD_BY';
+  await expect(publicCalendarSeasons(db,{seriesCode:'USD_BY'})).rejects.toMatchObject({status:404,response:{code:'SPORT_CALENDAR_UNAVAILABLE'}});
+  process.env[publicGate]='true';await expect(publicCalendarStages(db,{seriesCode:'USD_BY',seasonId:'season-by'})).rejects.toMatchObject({status:404});
+  expect(transaction).not.toHaveBeenCalled();
+ });
+ it.each([undefined,'','*','USD_BY,',' USD_BY','USD_BY,USD_BY','USD_BY,ru',Array.from({length:33},(_,i)=>'SERIES'+i).join(',')])('rejects malformed or absent series release allowlist: %j',async value=>{
+  const {db,transaction}=make();process.env[publicGate]=exactPublicGate;if(value!==undefined)process.env[publicSeries]=value;
+  await expect(publicCalendarSeasons(db,{seriesCode:'USD_BY'})).rejects.toMatchObject({status:404});expect(transaction).not.toHaveBeenCalled();
+ });
+ it('requires explicit exact scope and denies no-allowlisted series before database; venue denies even an exact gate',async()=>{
+  const {db,transaction}=make();process.env[publicGate]=exactPublicGate;process.env[publicSeries]='USD_BY,INT';
+  await expect(publicCalendarSeasons(db,{})).rejects.toMatchObject({status:400,response:{code:'SPORT_CALENDAR_INPUT_INVALID'}});
+  await expect(publicCalendarSeasons(db,{seriesCode:'RU'})).rejects.toMatchObject({status:404});
+  await expect(publicCalendarStages(db,{seriesCode:'USD_BY',seasonId:'season-by',registrationOpen:true})).rejects.toMatchObject({status:400});
+  process.env.USD_VENUE_LAN_MODE='true';await expect(publicCalendarSeasons(db,{seriesCode:'USD_BY'})).rejects.toMatchObject({status:404});expect(transaction).not.toHaveBeenCalled();
+ });
+ it('uses shared projection without actor or account lookup, and cannot activate sport or registration',async()=>{
+  const {db,tx}=make();process.env[publicGate]=exactPublicGate;process.env[publicSeries]='USD_BY';delete process.env.USD_PUBLIC_SCOPE_PREVIEW_RELEASE;
+  const seasons=await publicCalendarSeasons(db,{seriesCode:'USD_BY'}),stages=await publicCalendarStages(db,{seriesCode:'USD_BY',seasonId:'season-by'});
+  for(const body of [seasons,stages])expect(body).toMatchObject({capability:'PUBLIC_CALENDAR_ONLY_V1',calendarAuthorized:true,registrationAuthorized:false,publicActivationAuthorized:false,readOnly:true});
+  expect(stages.items).toMatchObject([{id:'stage-by',seriesCode:'USD_BY',schedule:{status:'ZONED'}}]);
+  expect(JSON.stringify(stages)).not.toMatch(/fixture-secret|registrationOpen|participant|qualificationRules|rulesSnapshot/);
+  expect(tx.user.findUnique).not.toHaveBeenCalled();expect(tx.$executeRaw.mock.calls[0][0].join('')).toContain('READ ONLY');
+  await expect(previewPublicSeasons(db,admin,{seriesCode:'USD_BY'})).rejects.toMatchObject({status:404});
+ });
+ it('allowlist cannot override disabled DB series/country or create fallback',async()=>{
+  const {db,tx}=make();process.env[publicGate]=exactPublicGate;process.env[publicSeries]='USD_BY';
+  for(const row of [{...series,isEnabled:false},{...series,country:{...series.country,isEnabled:false}},{...series,countryCode:'ZZ',country:{code:'ZZ',isEnabled:true}}]){
+   tx.competitionSeries.findUnique.mockResolvedValueOnce(row);await expect(publicCalendarSeasons(db,{seriesCode:'USD_BY'})).rejects.toMatchObject({status:404,response:{code:'SPORT_CALENDAR_UNAVAILABLE'}});
+  }
+  expect(tx.season.findMany).not.toHaveBeenCalled();tx.season.findFirst.mockResolvedValueOnce(null);
+  await expect(publicCalendarStages(db,{seriesCode:'USD_BY',seasonId:'ru-season'})).rejects.toMatchObject({status:404});
  });
 });

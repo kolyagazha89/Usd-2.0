@@ -149,23 +149,24 @@ describe('permanent user deletion authority coordination',()=>{
  const emailVerifiedAt=new Date('2026-12-30T12:00:00Z');
  const authority=(id:string)=>({id,role:'ADMIN',sportAuthorityMode:'LEGACY_RU',isActive:true,emailVerifiedAt});
  const request={user:{sub:'actor',role:'ADMIN'}} as AuthenticatedRequest;
- function fixture(freshActor=authority('actor'),freshTarget=authority('target'),count=2,freshDraft:unknown=null){
+ function fixture(freshActor=authority('actor'),freshTarget=authority('target'),count=2,freshDraft:unknown=null,freshHolds:unknown[]=[]){
   const order:string[]=[];const stop=new Error('stop before real mutation');let writes=0;
   const outer={
-   $executeRaw:async()=>{},$queryRaw:async(sql:TemplateStringsArray,...values:unknown[])=>{const query=sql.join('?');if(query.includes('USD_LEGACY_AUTHORITY_V1')){order.push('authority-gate');return [{locked:''}];}if(query.includes('ORDER BY id')){order.push('users-lock');return values.map(id=>({id}));}throw Error(query);},
+   $executeRaw:async()=>{},$queryRaw:async(sql:TemplateStringsArray,...values:unknown[])=>{const query=sql.join('?');if(query.includes('USD_LEGACY_AUTHORITY_V1')){order.push('authority-gate');return [{locked:''}];}if(query.includes('ORDER BY id')){order.push('users-lock');return values.map(id=>({id}));}if(query.includes('usd.regional_staff_hold_erase_user')){order.push('erase-marker');return [];}throw Error(query);},
    user:{findUnique:async({where}:any)=>{order.push('outer-actor-read');return authority(where.id)}},
    record:{deleteMany:async()=>{writes++;order.push('first-write');throw stop;}},
   };
-  const fresh={$executeRaw:async()=>{},regionalStaffAssignmentDraft:{findUnique:async()=>freshDraft},user:{findUnique:async({where}:any)=>{order.push('fresh-'+where.id);return where.id==='actor'?freshActor:freshTarget;},count:async()=>{order.push('fresh-count');return count;}}};
+  const fresh={$executeRaw:async()=>{},$queryRaw:async(sql:TemplateStringsArray)=>{expect(sql.join('?')).toContain('RegionalStaffActivationHold');order.push('fresh-holds');return freshHolds;},regionalStaffAssignmentDraft:{findUnique:async()=>freshDraft},user:{findUnique:async({where}:any)=>{order.push('fresh-'+where.id);return where.id==='actor'?freshActor:freshTarget;},count:async()=>{order.push('fresh-count');return count;}}};
   const db={$transaction:async(fn:any,options:any)=>{if(options.isolationLevel==='Serializable'){order.push('outer');return fn(outer);}expect(options.isolationLevel).toBe('ReadCommitted');order.push('fresh-read-committed');return fn(fresh);}};
   const records={assertRussianDestructivePlan:async()=>[],lockRecordPair:async()=>{}};
   const service=new AdminDeletionService(db as any,records as any,{} as any,{} as any);
-  (service as any).collect=async()=>{order.push('collect');return {label:'target',fingerprint:'fresh',registrations:[],results:[],classes:[],cars:[],records:[],regionalStaffDraft:null};};
+  (service as any).collect=async()=>{order.push('collect');return {label:'target',fingerprint:'fresh',registrations:[],results:[],classes:[],cars:[],records:[],regionalStaffDraft:null,regionalStaffHolds:[]};};
   (service as any).assertFreshCommercialHistory=async()=>{};
   return {service,order,writes:()=>writes,stop};
  }
  it('refuses actor revoked while SERIALIZABLE acquisition waited, before any write',async()=>{const f=fixture({...authority('actor'),isActive:false});await expect(f.service.remove('user','target',{confirmation:'target',fingerprint:'fresh'},request)).rejects.toMatchObject({status:403});expect(f.order).toEqual(['outer','authority-gate','collect','users-lock','outer-actor-read','fresh-read-committed','fresh-actor']);expect(f.writes()).toBe(0);});
  it('does not trust stale last-admin count from the outer snapshot',async()=>{const f=fixture(authority('actor'),authority('target'),1);await expect(f.service.remove('user','target',{confirmation:'target',fingerprint:'fresh'},request)).rejects.toMatchObject({status:409});expect(f.order.slice(-3)).toEqual(['fresh-actor','fresh-target','fresh-count']);expect(f.writes()).toBe(0);});
  it('refuses a regional staff draft not present in the confirmed outer snapshot',async()=>{const f=fixture(authority('actor'),authority('target'),2,{role:'PARTNER',countryCode:'RU',seriesCode:'RU',stageId:null,revision:'2c113372-b1b7-4ab9-839c-c0859cfcde08'});await expect(f.service.remove('user','target',{confirmation:'target',fingerprint:'fresh'},request)).rejects.toMatchObject({status:409});expect(f.writes()).toBe(0);});
- it('retains existing serializable delete and only reaches mutation after fresh check',async()=>{const f=fixture();await expect(f.service.remove('user','target',{confirmation:'target',fingerprint:'fresh'},request)).rejects.toBe(f.stop);expect(f.order.slice(-4)).toEqual(['fresh-actor','fresh-target','fresh-count','first-write']);expect(f.order[1]).toBe('authority-gate');});
+ it('refuses a hold receipt not present in the confirmed outer snapshot',async()=>{const f=fixture(authority('actor'),authority('target'),2,null,[{operationId:'fixture',userId:'target',actorId:'actor',generation:1,receiptDigest:'a'.repeat(64)}]);await expect(f.service.remove('user','target',{confirmation:'target',fingerprint:'fresh'},request)).rejects.toMatchObject({status:409});expect(f.order.at(-1)).toBe('fresh-holds');expect(f.writes()).toBe(0);});
+ it('retains existing serializable delete and only reaches mutation after fresh check',async()=>{const f=fixture();await expect(f.service.remove('user','target',{confirmation:'target',fingerprint:'fresh'},request)).rejects.toBe(f.stop);expect(f.order.slice(-6)).toEqual(['fresh-actor','fresh-target','fresh-count','fresh-holds','erase-marker','first-write']);expect(f.order[1]).toBe('authority-gate');});
 });

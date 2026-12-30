@@ -30,7 +30,9 @@ export class SecurityMiddleware implements NestMiddleware {
       .toLowerCase().replace(/\/+$/, '') || '/';
 
     const isAuthRoute = path.startsWith('/auth/');
-    if (isAuthRoute || path === '/admin' || path.startsWith('/admin/') || request.headers?.authorization) {
+    const publicPerformanceRoute=/^\/competition-contexts\/public\/performance-v1\/(results|records)$/.test(path);
+    const publicCalendarRoute=/^\/competition-contexts\/public\/calendar-v1(?:\/|$)/.test(path);
+    if (isAuthRoute || publicPerformanceRoute || publicCalendarRoute || path === '/admin' || path.startsWith('/admin/') || request.headers?.authorization) {
       response.setHeader('Cache-Control', 'private, no-store');
       response.setHeader('Pragma', 'no-cache');
     }
@@ -42,6 +44,8 @@ export class SecurityMiddleware implements NestMiddleware {
       : /^\/auth\/(verify-email|resend-verification|forgot-password|reset-password)$/.test(path) ? 'auth-recovery'
       : path === '/registrations/on-site/voice/prepare' ? 'voice-prepare'
       : path === '/registrations/on-site/voice' ? 'voice-intake'
+      : publicPerformanceRoute ? 'public-performance'
+      : publicCalendarRoute ? 'public-calendar'
       : isAuthRoute ? 'auth-other' : 'global';
     const isSensitiveAuthRoute = group.startsWith('auth-') && group !== 'auth-other';
     const windowMs = isSensitiveAuthRoute ? 15 * 60 * 1000 : 60 * 1000;
@@ -51,6 +55,8 @@ export class SecurityMiddleware implements NestMiddleware {
       : group === 'auth-recovery' ? 60
       : group === 'voice-prepare' ? 40
       : group === 'voice-intake' ? 20
+      : group === 'public-performance' ? 30
+      : group === 'public-calendar' ? 60
       : isAuthRoute ? 60 : 180;
 
     const key = `${ip}:${group}`;

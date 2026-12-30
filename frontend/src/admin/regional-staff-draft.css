@@ -40,3 +40,11 @@ body .app-shell .main .content .regional-staff-panel select{width:100%;min-width
  .regional-staff-actions>button{flex:1 1 138px}
  .regional-staff-pager{justify-content:space-between}
 }
+
+/* Durable HOLD only: visually distinct from operative permissions. */
+.regional-staff-hold{display:grid;gap:12px;padding:14px;border:1px solid #dce1e8;border-radius:11px;background:#fbfcfe;min-width:0}
+.regional-staff-hold h4{display:flex;align-items:center;gap:7px;margin:0 0 4px;font-size:16px;line-height:1.35;color:#354254}
+.regional-staff-hold h4 svg{flex-shrink:0;color:#526174}
+.regional-staff-hold-confirm{display:grid;gap:10px;padding:12px;border:1px solid #d5dce5;border-radius:9px;background:#f4f6f9}
+.regional-staff-hold-confirm p{margin:0;font-size:13px;line-height:1.5;color:#354254}
+.regional-staff-hold time{font-variant-numeric:tabular-nums}

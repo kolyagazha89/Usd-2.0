@@ -15,6 +15,8 @@ const labels: Record<string, string> = {
   participants: "Участники",
   accounts: "Учётные записи",
   regionalStaffDrafts: "Черновики региональных назначений",
+  regionalStaffActivationHolds: "Квитанции подготовки назначения (удалятся)",
+  regionalStaffActivationActs: "Квитанции, созданные этим администратором (автор будет обезличен)",
   teamMemberships: "Привязки к командам",
   profileLinkRequests: "Заявки на привязку профиля",
   teamPosts: "Командные публикации (сохранятся)",

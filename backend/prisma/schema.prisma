@@ -37,6 +37,8 @@ model User {
   seriesRoleGrants         UserSeriesRoleGrant[]
   stageRoleGrants          UserStageRoleGrant[]
   regionalStaffDraft       RegionalStaffAssignmentDraft?
+  regionalStaffActivationHolds RegionalStaffActivationHold[] @relation("RegionalStaffHoldTarget")
+  regionalStaffActivationActs RegionalStaffActivationHold[] @relation("RegionalStaffHoldActor")
   isActive                 Boolean                  @default(true)
   createdAt                DateTime                 @default(now()) @db.Timestamptz(3)
   updatedAt                DateTime                 @updatedAt @db.Timestamptz(3)
@@ -1862,6 +1864,39 @@ model RegionalStaffAssignmentDraft {
 
   @@index([seriesCode, countryCode])
   @@index([stageId])
+}
+
+// Durable chronological preparation/cancellation receipts, never effective authority.
+enum RegionalStaffActivationHoldKind {
+  PREPARED_HOLD
+  CANCELLED_HOLD
+}
+
+model RegionalStaffActivationHold {
+  operationId String @id @db.Uuid
+  userId String
+  actorId String?
+  generation Int
+  kind RegionalStaffActivationHoldKind
+  previousOperationId String? @db.Uuid
+  previousReceiptDigest String? @db.Char(64)
+  role RegionalStaffDraftRole
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  stageId String?
+  draftRevision String @db.Uuid
+  policyDigest String @db.Char(64)
+  requestDigest String @db.Char(64)
+  sessionObservationDigest String @db.Char(64)
+  observedSessionCount Int
+  observedFamilyCount Int
+  receiptDigest String @db.Char(64)
+  createdAt DateTime @db.Timestamptz(3)
+  user User @relation("RegionalStaffHoldTarget", fields:[userId], references:[id], onDelete:Cascade, onUpdate:Restrict)
+  actor User? @relation("RegionalStaffHoldActor", fields:[actorId], references:[id], onDelete:SetNull, onUpdate:Restrict)
+
+  @@unique([userId,generation])
+  @@index([actorId])
 }
 
 enum RegistrationSource {

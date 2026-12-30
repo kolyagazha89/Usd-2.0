@@ -1,3 +1,4 @@
+import {regionalStaffHoldErasureSnapshot,type RegionalStaffHoldErasureRow} from '../competition-contexts/regional-staff-hold-erasure';
 import {regionalStaffDraftSelect,type RegionalStaffDraftSnapshot} from '../competition-contexts/regional-staff-draft';
 import {isPrismaWriteConflict} from '../common/prisma-write-conflict';
 import {assertFreshRawStageMutationAllowed,lockRawMutationStages} from '../entry-fees/entry-fee-mutation-guard';
@@ -127,7 +128,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
       throw new ConflictException('Не удалось проверить сохранность коммерческих заказов. Удаление не выполнено.');
     }
   }
-  private async assertFreshLegacyUserRemoval(tx:Tx,id:string,actorId:string,expectedDraft:RegionalStaffDraftSnapshot|null){
+  private async assertFreshLegacyUserRemoval(tx:Tx,id:string,actorId:string,expectedDraft:RegionalStaffDraftSnapshot|null,expectedHolds:RegionalStaffHoldErasureRow[]){
     // The outer SERIALIZABLE transaction already holds the authority gate and
     // all existing stage/identity locks. Take actor/target row locks only now
     // to preserve the established stage-before-User order. A conflicting row
@@ -151,6 +152,8 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
         // waited. Never silently cascade an unconfirmed assignment.
         const currentDraft=await fresh.regionalStaffAssignmentDraft.findUnique({where:{userId:id},select:regionalStaffDraftSelect});
         if(JSON.stringify(currentDraft)!==JSON.stringify(expectedDraft))throw new ConflictException('Региональное назначение изменилось. Заново откройте подтверждение удаления');
+        const currentHolds=await regionalStaffHoldErasureSnapshot(fresh,id);
+        if(JSON.stringify(currentHolds)!==JSON.stringify(expectedHolds))throw new ConflictException('Журнал региональных назначений изменился. Заново откройте подтверждение удаления');
       },{isolationLevel:'ReadCommitted',maxWait:3000,timeout:5000});
     } catch (error) {
       if(error instanceof ForbiddenException||error instanceof NotFoundException||error instanceof ConflictException)throw error;
@@ -226,6 +229,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
     const regionalStaffDraft=user
       ? await tx.regionalStaffAssignmentDraft.findUnique({where:{userId:id},select:regionalStaffDraftSelect})
       : null;
+    const regionalStaffHolds=user?await regionalStaffHoldErasureSnapshot(tx,id):[];
     await this.assertNoCommercialOrders(tx,kind,id);
     // Merged profiles are historical aliases: deleting either side would break
     // the redirect and its rollback manifest. Recover the merge first.
@@ -447,6 +451,8 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
       sessions,
       tokens,
       regionalStaffDrafts: regionalStaffDraft ? 1 : 0,
+      regionalStaffActivationHolds: regionalStaffHolds.filter(row=>row.userId===id).length,
+      regionalStaffActivationActs: regionalStaffHolds.filter(row=>row.actorId===id).length,
       participants: participant ? 1 : 0,
       accounts: user ? 1 : 0,
       teamMemberships: teamMemberships.length,
@@ -476,6 +482,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
           user,
           linkedUser,
           regionalStaffDraft,
+          regionalStaffHolds,
           stage,
           participant,
           teamMemberships,
@@ -509,6 +516,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
       linkedAccount: linkedUser?.email ?? null,
       user,
       regionalStaffDraft,
+      regionalStaffHolds,
       stage,
       participant,
       teamMemberships,
@@ -628,7 +636,12 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
           for(const classId of affectedClasses)await this.records.lockRecordPair(tx,'RU',classId);
           const confirmedClasses=await this.records.assertRussianDestructivePlan(tx,resultIds,ids(plan.records));
           if(JSON.stringify(confirmedClasses)!==JSON.stringify(affectedClasses))throw new ConflictException('Принадлежность рекордов изменилась');
-          if(kind==='user')await this.assertFreshLegacyUserRemoval(tx,id,request.user.sub,plan.regionalStaffDraft);
+          if(kind==='user'){
+            await this.assertFreshLegacyUserRemoval(tx,id,request.user.sub,plan.regionalStaffDraft,plan.regionalStaffHolds);
+            // The new ledger's FK-erasure trigger requires the confirmed user
+            // marker. An older image cannot silently delete/unlink hold history.
+            await tx.$queryRaw`SELECT set_config('usd.regional_staff_hold_erase_user',${id},true)`;
+          }
           await tx.record.deleteMany({
             where: { id: { in: ids(plan.records) } },
           });
@@ -797,6 +810,10 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
               data: { userId: request.user.sub },
             });
             await tx.auditLog.deleteMany({ where: { userId: id } });
+            // Explicitly purge receipt-linked audit rows as well as ordinary
+            // actor/target audit references, before target cascade/actor nulling.
+            await tx.$executeRaw`DELETE FROM "AuditLog" a USING "RegionalStaffActivationHold" h
+              WHERE (h."userId"=${id} OR h."actorId"=${id}) AND a.action IN ('REGIONAL_STAFF_ACTIVATION_HOLD_PREPARED','REGIONAL_STAFF_ACTIVATION_HOLD_CANCELLED') AND a.metadata->>'operationId'=h."operationId"::text`;
             await tx.user.delete({ where: { id } });
           }
           const entityIds = [

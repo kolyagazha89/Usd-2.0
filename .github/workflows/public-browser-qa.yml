@@ -64,6 +64,17 @@ jobs:
         run: |
           node --test scripts/built-route-css.test.mjs
           node scripts/public-entry-budget.mjs
+      - name: Verify default-off regional public route isolation on both engines
+        if: matrix.suite == 'core-desktop'
+        env:
+          USD_QA_WIDTHS: '390'
+          USD_CALENDAR_UI_GATE_EXPECTED: 'OFF'
+          USD_PERFORMANCE_UI_GATE_EXPECTED: 'OFF'
+        run: |
+          for engine in chromium webkit; do
+            USD_BROWSER_ENGINE="$engine" USD_QA_OUT="candidate-browser-qa/regional-calendar-off-$engine" node scripts/public-calendar-v1-browser-qa.mjs
+            USD_BROWSER_ENGINE="$engine" USD_QA_OUT="candidate-browser-qa/regional-performance-off-$engine" node scripts/public-performance-v1-browser-qa.mjs
+          done
       - name: Verify planned maintenance and live recovery across both engines
         if: matrix.suite == 'core-desktop'
         run: node scripts/maintenance-browser-qa.mjs
@@ -392,7 +403,8 @@ jobs:
     # The pinned image bundles Chromium and its OS libraries; apt mirrors are not required.
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
-    timeout-minutes: 15
+    # Full accessibility journey exceeded 15 minutes on the 92754393 run. Keep all checks.
+    timeout-minutes: 25
     env:
       USD_BROWSER_TOOLING: /tmp/usd-browser-tooling
       USD_CANDIDATE_QA_WIDTHS: '768,1920'
@@ -497,6 +509,44 @@ jobs:
             candidate-market-post-issue-*/
             candidate-market-split-settlement-*/
             candidate-navigation-cms/
+          retention-days: 7
+
+  candidate-regional-public:
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+    timeout-minutes: 20
+    env:
+      USD_BROWSER_TOOLING: /tmp/usd-browser-tooling
+      USD_QA_WIDTHS: '375,390,430,768,1024,1440,1920'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install isolated browser tooling
+        run: npm install --prefix "$USD_BROWSER_TOOLING" --no-save --no-package-lock playwright@1.64.1
+      - name: Build synthetic candidate with both isolated public read UI flags
+        env:
+          VITE_USD_PUBLIC_CALENDAR_RELEASE: ISOLATED_PUBLIC_CALENDAR_READ_V1
+          VITE_USD_PUBLIC_PERFORMANCE_RELEASE: ISOLATED_PUBLIC_CONSENTED_PERFORMANCE_READ_V1
+        run: |
+          npm ci --ignore-scripts --prefix frontend
+          npm run build --prefix frontend
+          node scripts/public-entry-budget.mjs
+      - name: Verify exact fixture-backed series, season and stage selection on both engines
+        run: |
+          for engine in chromium webkit; do
+            USD_BROWSER_ENGINE="$engine" USD_QA_OUT="candidate-regional/calendar-$engine" node scripts/public-calendar-v1-browser-qa.mjs
+            USD_BROWSER_ENGINE="$engine" USD_QA_OUT="candidate-regional/performance-$engine" node scripts/public-performance-v1-browser-qa.mjs
+          done
+      - name: Save synthetic regional candidate screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-regional-public
+          path: candidate-regional/
+          if-no-files-found: warn
           retention-days: 7
 
   candidate-market-commercial:
