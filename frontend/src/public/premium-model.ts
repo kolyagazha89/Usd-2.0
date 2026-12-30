@@ -1,3 +1,4 @@
+import {stageScheduleView,scheduleLocalCalendarDay,scheduleUtcOffsetLabel,type StageScheduleFields} from './stage-schedule-view.ts';
 import {isDbRecordEligible,resultNumericValue} from '../public-result-utils.ts';
 /**
  * Stages are scheduled by calendar day, not by their UTC instant.
@@ -25,27 +26,47 @@ function moscowCalendarDay(value:Date):string{
 }
 
 /** A competition date is a calendar day; its start is a separate Moscow wall-clock time. */
-export function stageStartTimestamp(stage:{date?:unknown;startTimeMsk?:string|null}):number|null{
+export function stageStartTimestamp(stage:StageScheduleFields):number|null{
+ const projected=stageScheduleView(stage);
+ if(projected.kind!=='absent')return projected.kind==='unavailable'?null:projected.timestamp;
  const day=stageCalendarDay(stage?.date);
  const time=stage?.startTimeMsk??'10:00';
  if(!day||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))return null;
  const target=Date.parse(day+'T'+time+':00+03:00');
  return Number.isFinite(target)?target:null;
 }
-export function stageCountdownSeconds(stage:{date?:unknown;startTimeMsk?:string|null},now=Date.now()):number|null{
+export function stageCountdownSeconds(stage:StageScheduleFields,now=Date.now()):number|null{
  const target=stageStartTimestamp(stage);
  return target===null?null:Math.max(0,Math.floor((target-now)/1000));
 }
-export function stageStartLabel(stage:{startTimeMsk?:string|null}):string{
+export function stageStartLabel(stage:StageScheduleFields):string{
+ const projected=stageScheduleView(stage);
+ if(projected.kind==='unavailable')return 'Время уточняется';
+ if(projected.kind==='legacy')return projected.localTime+' МСК';
+ if(projected.kind==='zoned')return projected.localTime+' · местное время ('+(scheduleUtcOffsetLabel(projected.calendarDate,projected.localTime,projected.timestamp)??projected.timeZone)+')';
  return (stage?.startTimeMsk??'10:00')+' МСК';
 }
 export function nextPublishedStage(stages:any[]=[],now=Date.now()){
  const today=Number.isFinite(now)?moscowCalendarDay(new Date(now)):null;
  if(!today)return undefined;
- return stages.filter(stage=>{
-  const day=stageCalendarDay(stage?.date);
-  return stage?.status==='PUBLISHED'&&stage?.isDeleted!==true&&day!==null&&day>=today;
- }).sort((a,b)=>(stageCalendarDay(a.date)??'').localeCompare(stageCalendarDay(b.date)??''))[0];
+ const eligible=stages.flatMap(stage=>{
+  if(stage?.status!=='PUBLISHED'||stage?.isDeleted===true)return [];
+  const projected=stageScheduleView(stage);
+  if(projected.kind==='unavailable')return [];
+  const day=projected.kind==='absent'?stageCalendarDay(stage?.date):projected.calendarDate;
+  const localToday=projected.kind==='zoned'?scheduleLocalCalendarDay(now,projected.timeZone):today;
+  return day!==null&&localToday!==null&&day>=localToday?[{stage,day,projected}]:[];
+ });
+ // Legacy-only API responses retain stable civil-day ordering, including ties.
+ if(!eligible.some(row=>row.projected.kind!=='absent'))return eligible.sort((a,b)=>a.day.localeCompare(b.day))[0]?.stage;
+ // Mixed or explicit schedules: choose the earliest actual instant among the
+ // eligible local calendar days. Unknown legacy starts do not outrank a known
+ // event; stable ties retain the old day order.
+ return eligible.map(row=>({...row,startsAt:stageStartTimestamp(row.stage)})).sort((a,b)=>{
+  if(a.startsAt===null&&b.startsAt!==null)return 1;
+  if(a.startsAt!==null&&b.startsAt===null)return -1;
+  return (a.startsAt??0)-(b.startsAt??0)||a.day.localeCompare(b.day);
+ })[0]?.stage;
 }
 
 export function publishedNews(rows:any[]=[],now=Date.now()){
@@ -89,5 +110,14 @@ export function stageDate(value:unknown,includeYear=true){
  // in the viewer's timezone shifts the advertised day for some visitors.
  const date=new Date(day+'T00:00:00.000Z');
  return Number.isNaN(date.getTime())?'Дата уточняется':new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',...(includeYear?{year:'numeric'}:{}),timeZone:'UTC'}).format(date);
+}
+export function stageEventDate(stage:StageScheduleFields,includeYear=true){
+ const projected=stageScheduleView(stage);
+ return stageDate(projected.kind==='absent'?stage.date:projected.calendarDate,includeYear);
+}
+export function stageEventDateTime(stage:StageScheduleFields){
+ const projected=stageScheduleView(stage);
+ if(projected.kind==='unavailable'&&!projected.calendarDate)return 'Дата и время уточняются';
+ return stageEventDate(stage)+' · '+stageStartLabel(stage);
 }
 export function countLabel(count:number,one:string,few:string,many:string){const form=new Intl.PluralRules('ru').select(count);return count+' '+(form==='one'?one:form==='few'?few:many)}

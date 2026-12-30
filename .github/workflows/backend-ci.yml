@@ -354,6 +354,7 @@ jobs:
         run: |
           node --test scripts/venue-sync/venue-fee-stage-guard.test.mjs
           node --test scripts/venue-sync/venue-fee-manifest-v2.test.mjs
+          node --test scripts/venue-sync/venue-fee-signature-v2.test.mjs
           createdb -T usd_market_template usd_venue_fee_guard_test
           trap 'dropdb --if-exists usd_venue_fee_guard_test' EXIT
           npm run test:e2e -- --runInBand --runTestsByPath test/venue-fee-readiness.e2e-spec.ts

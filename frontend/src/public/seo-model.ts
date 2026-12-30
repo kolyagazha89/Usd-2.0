@@ -1,3 +1,4 @@
+import {stageScheduleView,type StageScheduleFields} from './stage-schedule-view.ts';
 import {canonicalWikiPath} from '../wiki/wiki-route-model.ts';
 import {isPublicEquipmentEntry} from './equipment-entry.ts';
 import {visiblePartners} from './partner-model.ts';
@@ -7,7 +8,7 @@ import {studioContact,studioWorkKey,studioWorkRoute} from '../studios/studio-mod
  * Public SEO policy: never advertise private IDs, unpublished stages or arbitrary
  * SPA fallback paths to search engines. CMS overrides are homepage-only.
  */
-export type SeoStage={
+export type SeoStage=StageScheduleFields&{
  id:string;
  name:string;
  city?:string|null;
@@ -93,7 +94,8 @@ export function publicSeoMetadata(path:string,stage?:SeoStage|null,settings?:Seo
  if(route.startsWith('/stages/')&&route!=='/stages/'){
   if(stage&&(stage.status==='PUBLISHED'||stage.status==='COMPLETED')){
    const city=stage.city?(' в '+stage.city):'';
-   const date=new Date(stage.date);
+   const projected=stageScheduleView(stage);
+   const date=projected.kind==='absent'?new Date(stage.date):projected.calendarDate?new Date(projected.calendarDate+'T00:00:00.000Z'):new Date(NaN);
    const when=Number.isNaN(date.valueOf())?'':(' — '+new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(date));
    return {title:stage.name+city+' | USD',description:stage.name+when+city+'. Этап соревнований по автозвуку USD: место проведения, правила и регистрация.',indexable:true};
   }
@@ -115,10 +117,12 @@ export function structuredDataForPage(path:string,stage:SeoStage|null|undefined,
  if(route==='/')return {'@context':'https://schema.org',...org};
  if(/^\/stages\/[^/]+$/.test(route)&&stage&&(stage.status==='PUBLISHED'||stage.status==='COMPLETED')){
   const city=stage.city?.trim()||'';
+  const projected=stageScheduleView(stage);
+  if(projected.kind==='unavailable')return null;
   return {
    '@context':'https://schema.org','@type':'SportsEvent',name:stage.name,
    url:base.origin+route,description:stage.name+' — соревнования по автозвуку USD',
-   startDate:stage.date instanceof Date?stage.date.toISOString():stage.date,
+   startDate:projected.kind==='absent'?(stage.date instanceof Date?stage.date.toISOString():stage.date):projected.startsAt,
    sport:'Автозвук',organizer:org,
    location:{'@type':'Place',name:stage.venue||city||'USD',
     address:{'@type':'PostalAddress',addressLocality:city,streetAddress:stage.address||''}},

@@ -251,6 +251,14 @@ jobs:
         run: |
           USD_BROWSER_ENGINE=chromium node scripts/stage-host-country-browser-qa.mjs
           USD_BROWSER_ENGINE=webkit node scripts/stage-host-country-browser-qa.mjs
+      - name: Verify explicit stage local schedule, countdown, calendar and SEO on both engines
+        if: matrix.suite == 'visuals'
+        env:
+          USD_QA_WIDTHS: '375,390,1440'
+          USD_QA_OUT: candidate-browser-qa/public-stage-schedule
+        run: |
+          USD_BROWSER_ENGINE=chromium node scripts/public-stage-schedule-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/public-stage-schedule-browser-qa.mjs
       - name: Verify the stages editor, seasonal calendar and official finals
         if: matrix.suite == 'visuals'
         run: node scripts/qa-season-finals.mjs

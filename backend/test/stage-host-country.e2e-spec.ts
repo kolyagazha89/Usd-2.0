@@ -38,8 +38,11 @@ suite('explicit stage host configuration on disposable PostgreSQL 18',()=>{
      const linked=await Promise.all(['checkout','commercial-proof','operator-grant'].map((suffix,index)=>tx.stage.create({data:{id:prefix+'-'+suffix,seasonId:ru.id,name:'Synthetic '+suffix,stageNumber:index+3,date:new Date('2194-01-03'),status:'DRAFT'}})));
      const marketOrder=await tx.marketOrder.create({data:{id:prefix+'-order',userId:buyer.id,warehouseId:warehouse.id,requestKey:'a4633588-91fe-4820-80d5-107c568b7d46',state:'HELD',receivingMethod:'PICKUP',receivingStageId:null,currency:'RUB',totalMinor:100,expiresAt:new Date('2194-01-04')}});
      await tx.marketSandboxCheckout.create({data:{orderId:marketOrder.id,method:'EVENT',eventId:linked[0].id,warehouseId:warehouse.id,locationLabel:'Synthetic event',goodsMinor:100,feeMinor:0,totalMinor:100,currency:'RUB'}});
-     await tx.marketCommercialPickupProof.create({data:{ownerId:buyer.id,warehouseId:warehouse.id,stageId:linked[1].id,digest:'c'.repeat(64),createdAt:new Date(),expiresAt:new Date('2194-01-04')}});
-     await tx.marketIssueGrant.create({data:{userId:buyer.id,warehouseId:warehouse.id,method:'EVENT',eventRef:linked[2].id,expiresAt:new Date('2194-01-04'),revokedAt:new Date()}});
+     // Even expired proofs and revoked grants are retained stage history.
+     // Use actual two-minute proof lifetime and coherent grant timestamps.
+     const historyAt=new Date(Date.now()-120_000);
+     await tx.marketCommercialPickupProof.create({data:{ownerId:buyer.id,warehouseId:warehouse.id,stageId:linked[1].id,digest:'c'.repeat(64),createdAt:historyAt,expiresAt:new Date(historyAt.getTime()+60_000)}});
+     await tx.marketIssueGrant.create({data:{userId:buyer.id,warehouseId:warehouse.id,method:'EVENT',eventRef:linked[2].id,createdAt:historyAt,expiresAt:new Date(historyAt.getTime()+86_400_000),revokedAt:new Date()}});
      for(const bound of linked){
       await expect(svc.getStageHostCountry(actor,bound.id)).resolves.toMatchObject({canChange:false,reasonCode:'STAGE_HOST_HISTORY_PROTECTED'});
       await expect(svc.setStageHostCountry(actor,bound.id,input)).rejects.toMatchObject({response:{code:'STAGE_HOST_HISTORY_PROTECTED'}});
