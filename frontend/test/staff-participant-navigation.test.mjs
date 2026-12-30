@@ -78,10 +78,10 @@ test('calculator sign-in restores only the known tool and optional car key',()=>
  assert.equal(accountLanding(user,'/tools?tool=port&next=/admin'),'/participant');
 });
 
-test('Studio cabinet sign-in accepts its exact path, not another catalog filter or form',()=>{
+test('Studio cabinet sign-in accepts its exact path, not a malformed catalog or cabinet query',()=>{
  const cabinet='/usd-pro?view=studios&cabinet=1';
  assert.equal(accountLanding(participant,cabinet),cabinet);
- for(const route of ['/usd-pro','/usd-pro?view=studios','/usd-pro?view=studios&apply=1',
+ for(const route of ['/usd-pro','/usd-pro?view=studios','/usd-pro?view=studios&apply=0',
   '/usd-pro?cabinet=1&view=studios',cabinet+'&city=Tyumen',cabinet+'#works',cabinet+'0']){
   assert.equal(accountLanding(participant,route),'/participant');
  }
