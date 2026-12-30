@@ -16,12 +16,12 @@ describe('Historical car visibility without losing registrations and results', (
     jest.clearAllMocks();
     user.findUnique.mockImplementation(async ({where}:any) =>
       where.id === 'judge'
-        ? {id:'judge',role:'PARTICIPANT',isActive:true,customRoleId:'judge-role',participantId:null}
+        ? {id:'judge',role:'PARTICIPANT',isActive:true,sportAuthorityMode:'LEGACY_RU',customRoleId:'judge-role',participantId:null}
         : where.id === 'member'
-          ? {id:'member',role:'PARTICIPANT',isActive:true,customRoleId:null,participantId:'old-person'}
+          ? {id:'member',role:'PARTICIPANT',isActive:true,sportAuthorityMode:'LEGACY_RU',customRoleId:null,participantId:'old-person'}
           : where.id === 'other'
-            ? {id:'other',role:'PARTICIPANT',isActive:true,customRoleId:null,participantId:'other-person'}
-            : {id:'admin',role:'ADMIN',isActive:true,customRoleId:null,participantId:null});
+            ? {id:'other',role:'PARTICIPANT',isActive:true,sportAuthorityMode:'LEGACY_RU',customRoleId:null,participantId:'other-person'}
+            : {id:'admin',role:'ADMIN',isActive:true,sportAuthorityMode:'LEGACY_RU',customRoleId:null,participantId:null});
     car.findUnique.mockResolvedValue({ id: 'historical-car', participantId: 'old-person',
       brand: 'ВАЗ', model: '2107', registrationCountry: 'RU',
       registrationNumber: 'А123ВС77', isActive: true, isPublic: true });

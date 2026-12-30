@@ -206,7 +206,7 @@ describe('RegistrationsService', () => {
     const tx = onlineClosedStageTx();
     setupTransaction(tx);
     prisma.user.findUnique.mockResolvedValueOnce({
-      isActive: true, emailVerifiedAt: new Date(), customRoleId: 'viewer-role',
+      isActive: true, emailVerifiedAt: new Date(), sportAuthorityMode:'LEGACY_RU',customRoleId: 'viewer-role',
     });
     prisma.role = { findUnique: jest.fn().mockResolvedValue({ permissions: { registrations: { read: true } } }) };
     await expect(service.create({
@@ -219,7 +219,7 @@ describe('RegistrationsService', () => {
     const tx = onlineClosedStageTx();
     setupTransaction(tx);
     prisma.user.findUnique.mockResolvedValueOnce({
-      isActive: true, emailVerifiedAt: new Date(), customRoleId: 'gate-role',
+      isActive: true, emailVerifiedAt: new Date(), sportAuthorityMode:'LEGACY_RU',customRoleId: 'gate-role',
     });
     prisma.role = { findUnique: jest.fn().mockResolvedValue({ permissions: { registrations: { create: true } } }) };
     await expect(service.create({
@@ -993,6 +993,20 @@ describe('RegistrationsService', () => {
     expect(tx.registration.update).not.toHaveBeenCalled();
   });
 
+  it('rejects a stale gate staff role after the account mode changes in the database',async()=>{
+    const tx=confirmTx({
+      user:{findUnique:jest.fn().mockResolvedValue({isActive:true,emailVerifiedAt:new Date(),sportAuthorityMode:'SCOPED',customRoleId:'gate-role'})},
+      role:{findUnique:jest.fn()},
+    });
+    setupTransaction(tx);
+    await expect(service.confirmOnSiteConfiguration(
+      {user:{sub:'judge-1',role:'PARTICIPANT',customRoleId:'gate-role',participantId:'other'}} as any,
+      'registration-1',confirmedConfigId,
+    )).rejects.toThrow('Учётная запись сотрудника недоступна');
+    expect(tx.role.findUnique).not.toHaveBeenCalled();
+    expect(tx.registration.update).not.toHaveBeenCalled();
+  });
+
   it('enforces audio direction requirements before confirming a draft', async () => {
     const tx = confirmTx({
       carConfigurationVersion: {
@@ -1092,7 +1106,7 @@ describe('RegistrationsService', () => {
 
   it('denies a staff identity intake when its custom role has no registrations create grant', async () => {
     prisma.user.findUnique.mockResolvedValueOnce({
-      isActive: true, emailVerifiedAt: new Date(), customRoleId: 'read-only-role',
+      isActive: true, emailVerifiedAt: new Date(), sportAuthorityMode:'LEGACY_RU',customRoleId: 'read-only-role',
     });
     prisma.role = { findUnique: jest.fn().mockResolvedValue({ permissions: {} }) };
     await expect(service.createOnSiteProfile(

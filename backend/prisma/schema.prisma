@@ -18,6 +18,8 @@ model Role {
   createdAt   DateTime @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @db.Timestamptz(3)
   users       User[]
+  seriesRoleGrants UserSeriesRoleGrant[]
+  stageRoleGrants UserStageRoleGrant[]
 
   @@index([isSystem])
 }
@@ -29,6 +31,11 @@ model User {
   passwordHash             String
   name                     String?
   role                     UserRole                 @default(PARTICIPANT)
+  // Expand-only: keep existing authority unchanged; SCOPED is not activated yet.
+  // SQL CHECK User_sportAuthorityMode_admin_check requires permanent ADMIN to remain LEGACY_RU.
+  sportAuthorityMode       SportAuthorityMode       @default(LEGACY_RU)
+  seriesRoleGrants         UserSeriesRoleGrant[]
+  stageRoleGrants          UserStageRoleGrant[]
   isActive                 Boolean                  @default(true)
   createdAt                DateTime                 @default(now()) @db.Timestamptz(3)
   updatedAt                DateTime                 @updatedAt @db.Timestamptz(3)
@@ -765,6 +772,7 @@ model CompetitionSeries {
   isEnabled            Boolean                 @default(false)
   seasons              Season[]
   records              Record[]
+  userRoleGrants       UserSeriesRoleGrant[]
 }
 
 model SeasonEligibleCountry {
@@ -853,6 +861,7 @@ model Stage {
   @@index([hostCountryCode])
   venueSyncAuthorizations VenueSyncAuthorization[]
   marketOfflineBatches MarketOfflineBatch[]
+  userRoleGrants       UserStageRoleGrant[]
 
 }
 
@@ -1539,6 +1548,41 @@ enum ComponentCatalogRequestStatus {
 enum UserRole {
   ADMIN
   PARTICIPANT
+}
+
+// Expansion is inert until the authority-aware authentication and service
+// gates are deployed. Do not populate SCOPED or any grants in this migration.
+enum SportAuthorityMode {
+  LEGACY_RU
+  SCOPED
+}
+
+model UserSeriesRoleGrant {
+  userId String
+  seriesCode String @db.VarChar(32)
+  roleId String
+  grantedAt DateTime @default(now()) @db.Timestamptz(3)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  series CompetitionSeries @relation(fields: [seriesCode], references: [code], onDelete: Cascade, onUpdate: Restrict)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([userId, seriesCode, roleId])
+  @@index([seriesCode, roleId])
+  @@index([roleId])
+}
+
+model UserStageRoleGrant {
+  userId String
+  stageId String
+  roleId String
+  grantedAt DateTime @default(now()) @db.Timestamptz(3)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  stage Stage @relation(fields: [stageId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([userId, stageId, roleId])
+  @@index([stageId, roleId])
+  @@index([roleId])
 }
 
 enum RegistrationSource {

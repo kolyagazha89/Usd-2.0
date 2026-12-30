@@ -120,6 +120,42 @@ export async function verifyRecordProvenanceExpand(query,migrationSql) {
  }finally{await query('ROLLBACK')}
 }
 
+/** Exact authority DDL against accounts existing before expansion. */
+export async function verifySportAuthorityExpand(query,migrationSql) {
+ await query('BEGIN');
+ try{
+  await query('CREATE SCHEMA sport_authority_upgrade_qa');
+  await query('SET LOCAL search_path TO sport_authority_upgrade_qa, pg_catalog');
+  await query(`CREATE TYPE "UserRole" AS ENUM ('ADMIN','PARTICIPANT');
+    CREATE TABLE "Role"(id TEXT PRIMARY KEY, permissions JSONB NOT NULL);
+    CREATE TABLE "User"(id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, role "UserRole" NOT NULL,
+      "customRoleId" TEXT REFERENCES "Role"(id),"passwordHash" TEXT NOT NULL,"updatedAt" TIMESTAMPTZ NOT NULL);
+    CREATE TABLE "CompetitionSeries"(code VARCHAR(32) PRIMARY KEY NOT NULL);
+    CREATE TABLE "Stage"(id TEXT PRIMARY KEY);
+    INSERT INTO "Role" VALUES ('judge-fixture','{"registrations":["view","create"]}');
+    INSERT INTO "User" VALUES
+      ('historic-admin','admin@example.invalid','ADMIN',NULL,'synthetic-admin-hash','2025-01-02T03:04:05Z'),
+      ('historic-judge','judge@example.invalid','PARTICIPANT','judge-fixture','synthetic-judge-hash','2025-02-02T03:04:05Z'),
+      ('historic-member','member@example.invalid','PARTICIPANT',NULL,'synthetic-member-hash','2025-03-02T03:04:05Z');
+    INSERT INTO "CompetitionSeries" VALUES ('RU'),('KZ'),('INT');
+    INSERT INTO "Stage" VALUES ('stage-fixture');`);
+  const selectOld='SELECT ctid::text AS location,id,email,role,"customRoleId","passwordHash","updatedAt" FROM "User" ORDER BY id';
+  const before=(await query(selectOld)).rows;
+  await query(migrationSql);
+  assert.deepEqual((await query(selectOld)).rows,before,'existing users and their physical tuples must not be rewritten');
+  assert.deepEqual((await query('SELECT "sportAuthorityMode" FROM "User" ORDER BY id')).rows,Array(3).fill({sportAuthorityMode:'LEGACY_RU'}));
+  assert.equal((await query('SELECT count(*)::int AS n FROM "UserStageRoleGrant"')).rows[0].n,0);
+  assert.equal((await query('SELECT count(*)::int AS n FROM "UserSeriesRoleGrant"')).rows[0].n,0);
+  // A pre-upgrade writer omitting the new property remains valid.
+  await query(`INSERT INTO "User"(id,email,role,"passwordHash","updatedAt") VALUES('old-client','old-client@example.invalid','PARTICIPANT','synthetic',now())`);
+  assert.equal((await query(`SELECT "sportAuthorityMode" FROM "User" WHERE id='old-client'`)).rows[0].sportAuthorityMode,'LEGACY_RU');
+  await query('SAVEPOINT bad_admin_mode');
+  try{await assert.rejects(query(`UPDATE "User" SET "sportAuthorityMode"='SCOPED' WHERE id='historic-admin'`),error=>error?.code==='23514')}
+  finally{await query('ROLLBACK TO SAVEPOINT bad_admin_mode');await query('RELEASE SAVEPOINT bad_admin_mode')}
+  console.log('Exact authority expansion preserves legacy accounts, roles, stored hashes, timestamps and physical row identity.');
+ }finally{await query('ROLLBACK')}
+}
+
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
  const require=createRequire(new URL('../backend/package.json',import.meta.url));
  const {Client}=require('pg');
@@ -139,5 +175,7 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
   await verifyLegacyUpgrade((sql)=>db.query(sql),migrationSql);
   const recordMigration=await readFile(new URL('../backend/prisma/migrations/20261230133000_record_series_provenance_expand/migration.sql',import.meta.url),'utf8');
   await verifyRecordProvenanceExpand((sql)=>db.query(sql),recordMigration);
+  const authorityMigration=await readFile(new URL('../backend/prisma/migrations/20261230140000_sport_authority_grants_expand/migration.sql',import.meta.url),'utf8');
+  await verifySportAuthorityExpand((sql)=>db.query(sql),authorityMigration);
  }finally{await db.end()}
 }

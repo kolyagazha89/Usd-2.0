@@ -3,7 +3,7 @@ import { AuthService } from './auth.service';
 
 describe('AuthService refresh/logout family serialization', () => {
   const token = 'a'.repeat(64);
-  const user = { id: 'user-one', email: 'synthetic@example.test', role: 'PARTICIPANT', isActive: true, emailVerifiedAt: new Date(), customRole: null };
+  const user = { id: 'user-one', email: 'synthetic@example.test', role: 'PARTICIPANT', sportAuthorityMode:'LEGACY_RU',isActive: true, emailVerifiedAt: new Date(), customRole: null };
   const session = { id: 'old-session', userId: user.id, familyId: 'family-one', revokedAt: null, expiresAt: new Date('2099-01-01'), user };
   let prisma: any, tx: any, service: AuthService, operations: string[];
 
@@ -30,6 +30,15 @@ describe('AuthService refresh/logout family serialization', () => {
     expect(tx.$queryRaw.mock.calls[0][0].join('')).toContain('pg_advisory_xact_lock');
     expect(tx.$queryRaw.mock.calls[0].slice(1)).toContain(session.familyId);
     expect(prisma.$transaction.mock.calls[0][1]).toEqual({ isolationLevel: 'ReadCommitted' });
+  });
+
+  it('refresh never emits global staff authority for scoped users',async()=>{
+    tx.refreshSession.findUnique.mockResolvedValue({...session,user:{...user,role:'ADMIN',sportAuthorityMode:'SCOPED',customRoleId:'global',customRole:{id:'global'}}});
+    const signer=jest.fn<any>().mockResolvedValue('synthetic-access');
+    service=new AuthService(prisma,{signAsync:signer} as never,{} as never);
+    const result=await service.refresh(token);
+    expect(result.user).toMatchObject({role:'PARTICIPANT',customRoleId:null,customRole:null,sportAuthorityMode:'SCOPED'});
+    expect(signer).toHaveBeenCalledWith(expect.objectContaining({role:'PARTICIPANT'}),expect.any(Object));
   });
 
   it('revokes active successors using a rotated/revoked ancestor token under the same family lock', async () => {

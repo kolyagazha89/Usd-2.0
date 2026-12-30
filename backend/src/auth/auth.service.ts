@@ -17,6 +17,7 @@ import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
+import {sessionAuthority} from './sport-authority-session';
 import type { AuthenticatedRequest } from './authenticated-request';
 import { normalizeHistoricalLinkEmail } from './profile-link-diagnostics';
 import { currentProtocolConsentVersion, requiresProtocolRepresentative } from './protocol-consent-document';
@@ -554,10 +555,11 @@ export class AuthService {
       },
     });
 
+    const authority=sessionAuthority(user);
     const accessToken = await this.createAccessToken({
       id: user.id,
       email: user.email,
-      role: user.role,
+      role: authority.role,
     }, familyId);
 
     return {
@@ -567,13 +569,14 @@ export class AuthService {
         id: user.id,
         email: user.email,
         name: user.name,
-        role: user.role,
+        role: authority.role,
+        sportAuthorityMode:authority.sportAuthorityMode,
         emailVerifiedAt:
           user.emailVerifiedAt,
         participantId:
           user.participantId,
-        customRoleId: user.customRoleId,
-        customRole: user.customRole,
+        customRoleId: authority.customRoleId,
+        customRole: authority.customRole,
       },
     };
   }
@@ -691,10 +694,11 @@ export class AuthService {
     if (result.replayed) throw new UnauthorizedException('Обнаружено повторное использование refresh token');
     const user = result.user;
 
+    const authority=sessionAuthority(user);
     const newAccessToken = await this.createAccessToken({
       id: user.id,
       email: user.email,
-      role: user.role,
+      role: authority.role,
     }, identity.familyId);
 
     return {
@@ -704,11 +708,12 @@ export class AuthService {
         id: user.id,
         email: user.email,
         name: user.name,
-        role: user.role,
+        role: authority.role,
+        sportAuthorityMode:authority.sportAuthorityMode,
         emailVerifiedAt: user.emailVerifiedAt,
         participantId: user.participantId,
-        customRoleId: user.customRoleId,
-        customRole: user.customRole,
+        customRoleId: authority.customRoleId,
+        customRole: authority.customRole,
       },
     };
   }
@@ -979,7 +984,7 @@ export class AuthService {
       select: {
         id: true, key: true, name: true, description: true,
         permissions: true, isSystem: true, createdAt: true, updatedAt: true,
-        _count: { select: { users: true } },
+        _count: { select: { users: true,seriesRoleGrants:true,stageRoleGrants:true } },
       },
     });
   }
@@ -1043,11 +1048,11 @@ export class AuthService {
   async adminDeleteRole(roleId: string, actorUserId: string, ipAddress?: string) {
     const role = await this.prisma.role.findUnique({
       where: { id: roleId },
-      include: { _count: { select: { users: true } } },
+      include: { _count: { select: { users: true,seriesRoleGrants:true,stageRoleGrants:true } } },
     });
     if (!role) throw new NotFoundException('Роль не найдена');
     if (role.isSystem) throw new ConflictException('Системную роль нельзя удалить');
-    if (role._count.users > 0) throw new ConflictException('Нельзя удалить роль, назначенную пользователям. Сначала переназначьте пользователей.');
+    if (role._count.users > 0 || role._count.seriesRoleGrants > 0 || role._count.stageRoleGrants > 0) throw new ConflictException('Нельзя удалить назначенную роль. Сначала отзовите назначения пользователей, серий и этапов.');
     await this.prisma.$transaction([
       this.prisma.role.delete({ where: { id: roleId } }),
       this.prisma.auditLog.create({
@@ -1065,9 +1070,10 @@ export class AuthService {
   ) {
     const target = await this.prisma.user.findUnique({
       where: { id: targetUserId },
-      select: { id: true, role: true, customRoleId: true },
+      select: { id: true, role: true, customRoleId: true,sportAuthorityMode:true },
     });
     if (!target) throw new NotFoundException('Пользователь не найден');
+    if(customRoleId&&target.sportAuthorityMode==='SCOPED')throw new ConflictException('Региональному аккаунту нельзя назначить глобальную роль');
     if (customRoleId) {
       const role = await this.prisma.role.findUnique({ where: { id: customRoleId }, select: { id: true } });
       if (!role) throw new NotFoundException('Пользовательская роль не найдена');
@@ -1106,6 +1112,7 @@ export class AuthService {
         email: true,
         name: true,
         role: true,
+        sportAuthorityMode:true,
         isActive: true,
         emailVerifiedAt: true,
         participantId: true,
@@ -1126,6 +1133,7 @@ export class AuthService {
         email: true,
         name: true,
         role: true,
+        sportAuthorityMode:true,
         isActive: true,
         emailVerifiedAt: true,
         participantId: true,
@@ -1264,9 +1272,10 @@ export class AuthService {
 
     const target = await this.prisma.user.findUnique({
       where: { id: targetUserId },
-      select: { id: true, role: true },
+      select: { id: true, role: true,sportAuthorityMode:true },
     });
     if (!target) throw new NotFoundException('Пользователь не найден');
+    if(role==='ADMIN'&&target.sportAuthorityMode==='SCOPED')throw new ConflictException('Региональный аккаунт нельзя повысить до глобального администратора');
 
     if (target.role === 'ADMIN' && role !== 'ADMIN') {
       const admins = await this.prisma.user.count({

@@ -9,7 +9,7 @@ describe('personal-data PATCH preserves team membership',()=>{
  async function update(body:Record<string,unknown>,role='PARTICIPANT',viaId=false,publicBefore=false){
   let stored={id:'participant-1',firstName:'Fixture',lastName:'Participant',city:'Тюмень',team:'Fixture Team',isPublic:publicBefore};
   const prisma:any={
-   user:{findUnique:jest.fn().mockResolvedValue({id:'user-1',isActive:true,role,participantId:stored.id}),updateMany:jest.fn().mockResolvedValue({count:1})},
+   user:{findUnique:jest.fn().mockResolvedValue({id:'user-1',isActive:true,sportAuthorityMode:'LEGACY_RU',role,participantId:stored.id}),updateMany:jest.fn().mockResolvedValue({count:1})},
    participant:{findUnique:jest.fn().mockImplementation(async()=>stored),
     findMany:jest.fn().mockImplementation(async()=>[{team:stored.team}]),
     update:jest.fn().mockImplementation(async(args:any)=>{stored={...stored,...args.data};return stored})},

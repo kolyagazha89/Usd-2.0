@@ -319,9 +319,9 @@ export class RegistrationsService {
       }
       const actor = await this.prisma.user.findUnique({
         where: { id: request.user.sub },
-        select: { isActive: true, emailVerifiedAt: true, customRoleId: true },
+        select: { isActive: true, emailVerifiedAt: true, customRoleId: true, sportAuthorityMode:true },
       });
-      if (!actor?.isActive || !actor.emailVerifiedAt || actor.customRoleId !== request.user.customRoleId) {
+      if (!actor?.isActive || !actor.emailVerifiedAt || actor.sportAuthorityMode!=='LEGACY_RU' || actor.customRoleId !== request.user.customRoleId) {
         throw new BadRequestException('Учётная запись сотрудника недоступна');
       }
       const role = await this.prisma.role.findUnique({
@@ -578,14 +578,14 @@ export class RegistrationsService {
         const own = request.user.participantId === registration.participantId;
         if (!own) {
           if (!request.user.customRoleId) throw new ForbiddenException('Недостаточно прав на изменение регистрации');
-          const actor = await this.prisma.user.findUnique({
+          const actor = await tx.user.findUnique({
             where: { id: request.user.sub },
-            select: { isActive: true, customRoleId: true, emailVerifiedAt: true },
+            select: { isActive: true, customRoleId: true, emailVerifiedAt: true, sportAuthorityMode:true },
           });
-          if (!actor?.isActive || !actor.emailVerifiedAt || actor.customRoleId !== request.user.customRoleId) {
+          if (!actor?.isActive || !actor.emailVerifiedAt || actor.sportAuthorityMode!=='LEGACY_RU' || actor.customRoleId !== request.user.customRoleId) {
             throw new ForbiddenException('Учётная запись сотрудника недоступна');
           }
-          const role = await this.prisma.role.findUnique({
+          const role = await tx.role.findUnique({
             where: { id: request.user.customRoleId },
             select: { permissions: true },
           });
