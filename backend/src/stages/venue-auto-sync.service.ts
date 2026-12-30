@@ -1,3 +1,4 @@
+import {russianStageWhere} from '../common/sporting-scope';
 import {withUtcVenueGrant} from './venue-grant-time';
 import {
  BadRequestException,ConflictException,ForbiddenException,Injectable,Logger,
@@ -103,7 +104,7 @@ export class VenueAutoSyncService {
   const {postgresAuthorizedVenueAdapter}=await import('../../scripts/venue-sync/venue-central-authority.mjs');
   const token=match[1];
   const grant=await withUtcVenueGrant(this.prisma,tx=>tx.venueSyncAuthorization.findUnique({
-   where:{tokenHash:auth.tokenHash(token)},
+   where:{tokenHash:auth.tokenHash(token),AND:[{stage:russianStageWhere()}]},
   }));
   if(!grant)throw new UnauthorizedException('Доступ площадки не найден');
   let trusted:{fingerprint:string;baselineSha256:string};

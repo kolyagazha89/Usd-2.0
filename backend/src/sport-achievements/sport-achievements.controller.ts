@@ -18,8 +18,8 @@ export class SportAchievementsController {
   @Public()
   @Header('Cache-Control', 'no-store')
   @Get('filters')
-  filters() {
-    return this.achievements.filters();
+  filters(@Query() query: Record<string, unknown> = {}) {
+    return this.achievements.filters(query);
   }
 
   @Public()

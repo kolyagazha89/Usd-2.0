@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import { sportScopeFromQuery } from '../common/sporting-scope';
 import { ClassesService } from './classes.service';
 import { Roles } from '../auth/roles.decorator';
 import { Public } from '../auth/public.decorator';
@@ -79,11 +80,12 @@ export class ClassesController {
 
   @Public()
   @Get('stages/:stageId/classes')
+  @Header('Cache-Control','no-store')
   findStageClasses(
     @Param('stageId') stageId: string,
-    @Query('includeInactive') includeInactive?: string,
+    @Query() query: Record<string,unknown> = {},
   ) {
-    return this.classesService.findStageClasses(stageId, includeInactive === 'true');
+    return this.classesService.findStageClasses(stageId, query.includeInactive === 'true', sportScopeFromQuery(query));
   }
 
   @Roles('ADMIN')
@@ -92,8 +94,9 @@ export class ClassesController {
     @Param('stageId') stageId: string,
     @Body() dto: AddStageClassDto,
     @Req() request: AuthenticatedRequest,
+    @Query() query: Record<string,unknown> = {},
   ) {
-    return this.classesService.addClassToStage(stageId, dto, request);
+    return this.classesService.addClassToStage(stageId, dto, request, sportScopeFromQuery(query));
   }
 
   @Roles('ADMIN')
@@ -103,8 +106,9 @@ export class ClassesController {
     @Param('classId') classId: string,
     @Body() dto: UpdateStageClassDto,
     @Req() request: AuthenticatedRequest,
+    @Query() query: Record<string,unknown> = {},
   ) {
-    return this.classesService.updateStageClass(stageId, classId, dto, request);
+    return this.classesService.updateStageClass(stageId, classId, dto, request, sportScopeFromQuery(query));
   }
 
   @Roles('ADMIN')
@@ -113,8 +117,9 @@ export class ClassesController {
     @Param('stageId') stageId: string,
     @Body() dto: ReplaceStageClassesDto,
     @Req() request: AuthenticatedRequest,
+    @Query() query: Record<string,unknown> = {},
   ) {
-    return this.classesService.replaceStageClasses(stageId, dto, request);
+    return this.classesService.replaceStageClasses(stageId, dto, request, sportScopeFromQuery(query));
   }
 
   @Roles('ADMIN')
@@ -123,7 +128,8 @@ export class ClassesController {
     @Param('stageId') stageId: string,
     @Param('classId') classId: string,
     @Req() request: AuthenticatedRequest,
+    @Query() query: Record<string,unknown> = {},
   ) {
-    return this.classesService.removeClassFromStage(stageId, classId, request);
+    return this.classesService.removeClassFromStage(stageId, classId, request, sportScopeFromQuery(query));
   }
 }

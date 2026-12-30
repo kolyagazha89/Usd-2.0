@@ -27,9 +27,11 @@ export function queryPublicDirectory(tx:Prisma.TransactionClient, version:string
   const appearance=Prisma.sql`EXISTS (
     SELECT 1 FROM "Registration" e
     JOIN "Stage" g ON g.id=e."stageId"
+    JOIN "Season" s ON s.id=g."seasonId"
     JOIN "RegistrationClass" ec ON ec."registrationId"=e.id
+    JOIN "RegistrationNumber" n ON n.id=ec."numberId" AND n."registrationId"=e.id AND n."stageId"=e."stageId"
     JOIN "Result" m ON m."registrationId"=e.id AND m."registrationClassId"=ec.id
-    WHERE e."participantId"=p.id AND ${verifiedSportResult()}
+    WHERE e."participantId"=p.id AND (s."seriesCode"='RU' OR s."seriesCode" IS NULL) AND ${verifiedSportResult()}
     ${directionId?Prisma.sql`AND EXISTS(SELECT 1 FROM "Class" c WHERE c.id=ec."classId" AND c."directionId"=${directionId})`:Prisma.empty}
   )`;
   const searchable=Prisma.sql`concat_ws(' ', p."lastName",p."firstName",p."middleName",${cityValue},${teamValue}, garage.description)`;

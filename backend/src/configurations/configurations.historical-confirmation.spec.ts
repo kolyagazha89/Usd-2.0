@@ -4,10 +4,11 @@ import {ConfigurationsService} from './configurations.service';
 
 describe('participant confirmation of final 2026 configuration',()=>{
  const request={user:{sub:'owner',role:'PARTICIPANT'}};
+ const historyProof={id:'reg',stageId:'stage',stage:{id:'stage',seasonId:'season',season:{id:'season',seriesCode:'RU'}},results:[{id:'measurement',isHistorical:true,registrationId:'reg',registrationClassId:'entry-class',registrationClass:{id:'entry-class',registrationId:'reg',classId:'class',class:{id:'class'},numberId:'number',number:{id:'number',registrationId:'reg',stageId:'stage'}}}]};
  const dto={name:'Финал 2026',vibrationIsolation:'ComfortMat',additionalDescription:'Сборка на финале',headUnits:[],audioComponents:[],amplifiers:[],batteries:[],generators:[]};
  let db:any;let service:ConfigurationsService;
  beforeEach(()=>{
-  db={siteSettings:{findUnique:jest.fn<any>().mockResolvedValue({catalogs:{componentModels:[]}})},registration:{findMany:jest.fn<any>().mockResolvedValue([]),findFirst:jest.fn<any>().mockResolvedValue({id:'reg',configurationVersion:{id:'original',configurationId:'config'},configurationConfirmation:null}),count:jest.fn<any>().mockResolvedValue(1)},
+  db={siteSettings:{findUnique:jest.fn<any>().mockResolvedValue({catalogs:{componentModels:[]}})},registration:{findMany:jest.fn<any>().mockResolvedValue([]),findFirst:jest.fn<any>().mockResolvedValue({...historyProof,configurationVersion:{id:'original',configurationId:'config'},configurationConfirmation:null}),count:jest.fn<any>().mockResolvedValue(1)},
    carConfiguration:{findUnique:jest.fn<any>().mockResolvedValue({id:'config',carId:'car',currentVersion:3}),findUniqueOrThrow:jest.fn<any>().mockResolvedValue({id:'config',currentVersion:3}),findFirst:jest.fn<any>().mockResolvedValue(null),update:jest.fn<any>().mockResolvedValue({})},
    carConfigurationVersion:{create:jest.fn<any>().mockResolvedValue({id:'confirmed',version:4}),findUnique:jest.fn<any>().mockResolvedValue({id:'original'}),update:jest.fn()},
    historicalConfigurationConfirmation:{create:jest.fn<any>().mockResolvedValue({versionId:'confirmed',registrationId:'reg'}),count:jest.fn<any>().mockResolvedValue(0)},
@@ -27,7 +28,7 @@ describe('participant confirmation of final 2026 configuration',()=>{
   expect(db.historicalConfigurationConfirmation.create).toHaveBeenCalledWith({data:{registrationId:'reg',versionId:'confirmed',confirmedByUserId:'owner'}});
   expect(db.carConfigurationVersion.update).not.toHaveBeenCalled();expect(db.carHeadUnit.deleteMany).not.toHaveBeenCalled();
  });
- it('does not duplicate confirmation on retry or next login',async()=>{db.registration.findFirst.mockResolvedValue({configurationConfirmation:{versionId:'confirmed'}});expect(await service.confirmFinal2026Configuration(request,'reg',dto)).toEqual({versionId:'confirmed'});expect(db.carConfigurationVersion.create).not.toHaveBeenCalled()});
+ it('does not duplicate confirmation on retry or next login',async()=>{db.registration.findFirst.mockResolvedValue({...historyProof,configurationConfirmation:{versionId:'confirmed'}});expect(await service.confirmFinal2026Configuration(request,'reg',dto)).toEqual({versionId:'confirmed'});expect(db.carConfigurationVersion.create).not.toHaveBeenCalled()});
  it.each(['registration','confirmation'])('preserves versions referenced by a %s during ordinary edits',async kind=>{
   db.registration.count.mockResolvedValue(kind==='registration'?1:0);db.historicalConfigurationConfirmation.count.mockResolvedValue(kind==='confirmation'?1:0);
   await service.update(request,'config',dto);expect(db.carConfigurationVersion.create).toHaveBeenCalled();expect(db.carConfigurationVersion.update).not.toHaveBeenCalled();expect(db.carHeadUnit.deleteMany).not.toHaveBeenCalled();

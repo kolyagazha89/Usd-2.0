@@ -11,13 +11,23 @@ describe('login verification privacy', () => {
   beforeEach(() => {
     account = {
       id: 'synthetic-user', email, passwordHash: hash, isActive: true,
-      emailVerifiedAt: null, role: 'PARTICIPANT', customRole: null,
+      emailVerifiedAt: null, role: 'PARTICIPANT', sportAuthorityMode:'LEGACY_RU',customRole: null,
     };
     db = {
       user: { findUnique: jest.fn(async () => account) },
       refreshSession: { create: jest.fn(async () => ({})) },
     };
     service = new AuthService(db, {} as never, {} as never);
+  });
+
+  it('login never emits global staff authority for scoped users',async()=>{
+    account.emailVerifiedAt=new Date();account.sportAuthorityMode='SCOPED';
+    account.role='ADMIN';account.customRoleId='global';account.customRole={id:'global'};
+    const signer=jest.fn<any>().mockResolvedValue('synthetic-access');
+    service=new AuthService(db,{signAsync:signer} as never,{} as never);
+    const result=await service.login(email,correctPassword);
+    expect(result.user).toMatchObject({role:'PARTICIPANT',customRoleId:null,customRole:null,sportAuthorityMode:'SCOPED'});
+    expect(signer).toHaveBeenCalledWith(expect.objectContaining({role:'PARTICIPANT'}),expect.any(Object));
   });
 
   it('does not reveal that an unverified account exists when password is wrong', async () => {

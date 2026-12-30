@@ -1,3 +1,4 @@
+import { requireRussianSportScope, sportScopeFromQuery } from '../common/sporting-scope';
 import {
   Controller,
   DefaultValuePipe,
@@ -47,17 +48,25 @@ export class StatisticsController {
   getSeasonReport(
     @Param('seasonId') seasonId:string,@Query('compare') compare?:string,@Query('stages') stages?:string,
     @Query('direction') directionId?:string,@Query('class') classId?:string,@Query('team') teamId?:string,
+    @Query() sportQuery: Record<string, unknown> = {},
   ){
+    requireRussianSportScope(sportScopeFromQuery(sportQuery));
     return this.seasonReportsService.getReport(seasonId,compare,stages,{directionId,classId,teamId});
   }
 
   @Get('dashboard')
-  getDashboard() {
+  getDashboard(
+    @Query() sportQuery: Record<string, unknown> = {},
+  ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery));
     return this.statisticsService.getDashboard();
   }
 
   @Get('overview')
-  getOverview() {
+  getOverview(
+    @Query() sportQuery: Record<string, unknown> = {},
+  ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery));
     return this.statisticsService.getOverview();
   }
 
@@ -66,7 +75,9 @@ export class StatisticsController {
     @Query('search') search?: string,
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page = 1,
     @Query('limit', new DefaultValuePipe(25), ParseIntPipe) limit = 25,
+    @Query() sportQuery: Record<string, unknown> = {},
   ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery));
     return this.statisticsService.getParticipants({
       search,
       page,
@@ -77,40 +88,53 @@ export class StatisticsController {
   @Get('participants/:participantId')
   getParticipant(
     @Param('participantId') participantId: string,
+    @Query() sportQuery: Record<string, unknown> = {},
   ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery));
     return this.statisticsService.getParticipant(participantId);
   }
 
   @Get('stages/:stageId')
   getStage(
     @Param('stageId') stageId: string,
+    @Query() sportQuery: Record<string, unknown> = {},
   ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery));
     return this.statisticsService.getStage(stageId);
   }
 
   @Get('classes/:classId')
   getClass(
     @Param('classId') classId: string,
+    @Query() sportQuery: Record<string, unknown> = {},
   ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery));
     return this.statisticsService.getClass(classId);
   }
 
   @Get('cars/:carId')
   getCar(
     @Param('carId') carId: string,
+    @Query() sportQuery: Record<string, unknown> = {},
   ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery));
     return this.statisticsService.getCar(carId);
   }
 
   @Get('seasons/:seasonId/analytics')
-  getSeasonAnalytics(@Param('seasonId') seasonId: string) {
+  getSeasonAnalytics(@Param('seasonId') seasonId: string,
+    @Query() sportQuery: Record<string, unknown> = {},
+  ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery));
     return this.statisticsService.getSeasonAnalytics(seasonId);
   }
 
   @Get('seasons/:seasonId')
   getSeason(
     @Param('seasonId') seasonId: string,
+    @Query() sportQuery: Record<string, unknown> = {},
   ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery));
     return this.statisticsService.getSeason(seasonId);
   }
 }

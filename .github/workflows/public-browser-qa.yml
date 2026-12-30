@@ -50,6 +50,15 @@ jobs:
       - name: Validate all browser QA shards and coverage are preserved
         if: matrix.suite == 'core-desktop'
         run: node --test scripts/public-browser-qa-matrix.test.mjs
+      - name: Verify sporting-series navigation and disabled-context authority on both engines
+        if: matrix.suite == 'core-desktop'
+        env:
+          USD_QA_WIDTHS: '320,375,390,430,768,1024,1440,1920'
+          USD_QA_GUARD: '1'
+        run: |
+          for engine in chromium webkit; do
+            USD_BROWSER_ENGINE="$engine" USD_QA_OUT="candidate-browser-qa/sport-context-$engine" node scripts/sporting-context-preview-browser-qa.mjs
+          done
       - name: Verify built route boundaries and public entry budgets
         if: matrix.suite == 'core-desktop'
         run: |

@@ -8,7 +8,7 @@ function setup(rows:ReturnType<typeof fixture>[]) {
   const start=args.cursor?rows.findIndex(row=>row.id===args.cursor?.id)+1:0;
   return rows.slice(start,start+args.take);
  });
- const prisma={season:{findMany:async()=>[{year:2026},{year:2025}]},stage:{findMany}};
+ const prisma={season:{findMany:async()=>[{year:2026},{year:2025}]},stage:{findMany,findFirst:async(args:any)=>rows.find(row=>row.id===args.where.AND[1].id)??null}};
  return {service:new StagesService(prisma as never,{} as never),findMany};
 }
 it('returns only one bounded calendar page and resumes without duplicate or missing stages',async()=>{
@@ -23,7 +23,7 @@ it('returns only one bounded calendar page and resumes without duplicate or miss
  expect([...first.data,...second.data,...third.data].map(s=>s.id)).toEqual(rows.map(s=>s.id));
  expect(third.nextCursor).toBeNull();
  expect(findMany.mock.calls.filter(([args])=>args.take!==undefined).every(([args])=>args.take===13)).toBe(true);
- expect(findMany.mock.calls[1][0]).toMatchObject({where:{isDeleted:false,status:{in:['PUBLISHED','COMPLETED']},season:{year:2026}},orderBy:[{date:'desc'},{stageNumber:'asc'},{id:'asc'}]});
+ expect(findMany.mock.calls[1][0]).toMatchObject({where:{isDeleted:false,status:{in:['PUBLISHED','COMPLETED']},season:{year:2026,OR:[{seriesCode:'RU'},{seriesCode:null}]}},orderBy:[{date:'desc'},{stageNumber:'asc'},{id:'asc'}]});
 });
 it('search scans bounded batches, normalizes ё and resumes at the last matching stage',async()=>{
  const rows=Array.from({length:110},(_,i)=>fixture(i+1,i%4===0?'Ёлки USD':'Другой этап'));
@@ -37,7 +37,7 @@ it('search scans bounded batches, normalizes ё and resumes at the last matching
 it('keeps published visibility, selected season, saved IDs and open-date filters on the database query',async()=>{
  const {service,findMany}=setup([]);
  await service.findPublishedCalendar({season:'2025',status:'open',day:'2025-11-09',ids:'stage-1,stage-2'});
- expect(findMany.mock.calls[1][0]).toMatchObject({where:{isDeleted:false,status:'PUBLISHED',registrationOpen:true,season:{year:2025},date:{gte:new Date('2025-11-09')},id:{in:['stage-1','stage-2']}}});
+ expect(findMany.mock.calls[1][0]).toMatchObject({where:{isDeleted:false,status:'PUBLISHED',registrationOpen:true,season:{year:2025,OR:[{seriesCode:'RU'},{seriesCode:null}]},date:{gte:new Date('2025-11-09')},id:{in:['stage-1','stage-2']}}});
  await service.findPublishedCalendar({season:'ALL',ids:''});
  expect(findMany.mock.calls[3][0]).toMatchObject({where:{id:{in:[]}}});
  expect(await service.findPublishedCalendar({season:'1999'})).toEqual({data:[],nextCursor:null,seasons:[2026,2025]});

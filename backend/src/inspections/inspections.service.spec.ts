@@ -5,6 +5,10 @@ import { PrismaService } from '../prisma/prisma.service';
 
 describe('InspectionsService', () => {
   const actor = { userId: 'judge-1', role: 'PARTICIPANT' as const, customRoleId: 'judge-role', ipAddress: '127.0.0.1' };
+  const stageScope = {season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}};
+  const regScope = {stage:stageScope};
+  const clsScope = {registration:regScope,number:{stage:stageScope,registration:regScope}};
+  const numberOwner={registrationId:'registration-1',stageId:'stage-1'};
   const registration = {
     id: 'registration-1',
     participantId: 'participant-1',
@@ -68,6 +72,59 @@ describe('InspectionsService', () => {
     service = new InspectionsService(prisma as PrismaService);
   });
 
+  it.each(['KZ','INT','unknown',null,['RU','RU']])('rejects explicit unsupported scope %j without reading or mutating',async(scope)=>{
+    await expect(service.findOne('inspection-1',scope)).rejects.toBeDefined();
+    await expect(service.create({registrationId:'registration-1',status:'PASSED'},actor,scope)).rejects.toBeDefined();
+    expect(prisma.inspection.findUnique).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects a foreign stage before a scanner can look up the global identity',async()=>{
+    prisma.stage={findUnique:jest.fn().mockResolvedValue(null)};
+    prisma.participant={findUnique:jest.fn()};
+    await expect(service.resolveUsdId('b'.repeat(48),'foreign')).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.stage.findUnique).toHaveBeenCalledWith({where:{id:'foreign',AND:[stageScope]},select:{id:true}});
+    expect(prisma.participant.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('does not disclose a cross-stage shared-inspection registration',async()=>{
+    prisma.inspection.findUnique.mockResolvedValue(null);
+    prisma.participantStageInspection.findUnique.mockResolvedValue({...existing,registrations:[
+      {...registration,classes:[{id:'class-1',registrationId:'registration-1',numberId:'number-1',number:{id:'number-1',...numberOwner},results:[{id:'good-result',registrationId:'registration-1',registrationClassId:'class-1'},{id:'bad-result',registrationId:'foreign',registrationClassId:'class-1'}]}],numbers:[],results:[{id:'good-result',registrationId:'registration-1',registrationClassId:'class-1'},{id:'bad-result',registrationId:'foreign',registrationClassId:'class-1'}]},
+      {...registration,id:'foreign',stageId:'other-stage',classes:[],numbers:[]},
+    ]});
+    const found:any=await service.findOne('inspection-1');
+    expect(found.registrations.map((row:any)=>row.id)).toEqual(['registration-1']);
+    expect(found.registrations[0].results).toEqual([{id:'good-result'}]);
+    expect(found.registrations[0].classes[0].results).toEqual([{id:'good-result'}]);
+    await expect(service.remove('inspection-1',actor)).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('does not return an old offline receipt after registration leaves the supported scope',async()=>{
+    tx.registration.findUnique.mockResolvedValue(null);
+    await expect(service.syncOfflineInspection({
+      operationId:'11111111-1111-4111-8111-111111111111',stageId:'stage-1',
+      registrationId:'registration-1', actorId:actor.userId,createdAt:new Date().toISOString(),status:'PASSED',
+    },actor)).rejects.toBeInstanceOf(ConflictException);
+    expect(tx.auditLog.findFirst).not.toHaveBeenCalled();
+    expect(tx.inspection.create).not.toHaveBeenCalled();
+  });
+
+  it('requires authoritative local active-stage pointer before an inspection mutation',async()=>{
+    const oldMode=process.env.USD_VENUE_LAN_MODE,oldStage=process.env.VENUE_STAGE_ID;
+    process.env.USD_VENUE_LAN_MODE='true';process.env.VENUE_STAGE_ID='stage-1';
+    tx.$queryRaw=jest.fn().mockResolvedValue([{stageId:'other'}]);
+    try{
+      await expect(service.create({registrationId:'registration-1',status:'PASSED'},actor)).rejects.toBeInstanceOf(NotFoundException);
+      expect(tx.registration.findUnique).not.toHaveBeenCalled();
+      expect(tx.inspection.create).not.toHaveBeenCalled();
+    }finally{
+      if(oldMode===undefined)delete process.env.USD_VENUE_LAN_MODE;else process.env.USD_VENUE_LAN_MODE=oldMode;
+      if(oldStage===undefined)delete process.env.VENUE_STAGE_ID;else process.env.VENUE_STAGE_ID=oldStage;
+    }
+  });
+
   it('requires a comment when a check fails', async () => {
     await expect(service.create(
       { registrationId: 'registration-1', status: 'FAILED' },
@@ -103,7 +160,7 @@ describe('InspectionsService', () => {
       where:{participantId:registration.participantId}, select:expect.any(Object),
     });
     expect(tx.registration.updateMany).toHaveBeenCalledWith({
-      where:{id:registration.id,teamAffiliationCapturedAt:null},
+      where:{id:registration.id,teamAffiliationCapturedAt:null,AND:[regScope]},
       data:expect.objectContaining({
         teamIdAtInspection:'team-1',teamNameAtInspection:'Team First',
         teamAffiliationCapturedAt:expect.any(Date),
@@ -138,7 +195,7 @@ describe('InspectionsService', () => {
     await service.create({registrationId:registration.id,status:'PASSED'},actor);
     expect(tx.registration.findFirst).toHaveBeenCalledWith({
       where:{
-        stageId:registration.stageId,participantId:registration.participantId,
+        stageId:registration.stageId,participantId:registration.participantId,AND:[regScope],
         id:{not:registration.id},teamAffiliationCapturedAt:{not:null},
       },
       orderBy:[{teamAffiliationCapturedAt:'asc'},{id:'asc'}],
@@ -251,7 +308,7 @@ describe('InspectionsService', () => {
 
   it('performs deletion after the route permission guard authorizes it', async () => {
     await service.remove('inspection-1', actor);
-    expect(tx.inspection.delete).toHaveBeenCalledWith({ where: { id: 'inspection-1' } });
+    expect(tx.inspection.delete).toHaveBeenCalledWith({ where: { id: 'inspection-1',AND:[{registration:regScope}] } });
     expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ action: 'VEHICLE_INSPECTION_DELETED' }),
     }));
@@ -272,7 +329,7 @@ describe('InspectionsService', () => {
   it.each(['update', 'remove'] as const)('blocks legacy inspection %s if a result was committed after the initial read', async (action) => {
     prisma.inspection.findUnique.mockResolvedValue(null);
     tx.participantStageInspection.findUnique.mockResolvedValue({
-      ...existing, registrations: [{ results: [{ id: 'new-result' }], classes: [] }],
+      ...existing, registrations: [{ stageId:'stage-1',participantId:'participant-1',results: [{ id: 'new-result' }], classes: [] }],
     });
     const pending = action === 'update'
       ? service.update('inspection-1', { status: 'FAILED', notes: 'Проблема с электрикой' }, actor)
@@ -302,7 +359,7 @@ describe('InspectionsService', () => {
       inspection: null,
       class: { id: 'class-bass', name: '159.9', direction: { name: 'BassRace' } },
       results: [],
-      registrationId: 'registration-1',
+      registrationId: 'registration-1',numberId:'number-1',number:{id:'number-1',...numberOwner},
       registration: { id: 'registration-1', stageId: 'stage-1', status: 'ACTIVE', stage: { isDeleted: false, status: 'PUBLISHED' } },
     };
     const classInspection = { id: 'class-inspection-new', registrationClassId: 'registration-class-1', status: 'PASSED', notes: null, createdByUserId: actor.userId, checkedByUserId: actor.userId, registrationClass };
@@ -330,7 +387,7 @@ describe('InspectionsService', () => {
 
 
   describe('BassRace class inspection and concurrent result commits', () => {
-    const identity = { registrationId: 'registration-1', registration: { stageId: 'stage-1' } };
+    const identity = { registrationId: 'registration-1', numberId:'number-1',number:{id:'number-1',...numberOwner},registration: { id:'registration-1',stageId: 'stage-1' } };
     const current = {
       id: 'class-inspection', registrationClassId: 'registration-class-1',
       status: 'PASSED', notes: null, createdByUserId: actor.userId, checkedByUserId: actor.userId,
@@ -385,14 +442,14 @@ describe('InspectionsService', () => {
     const registrationRow: any = {
       ...registration,
       stage: { isDeleted: false, status: 'PUBLISHED' },
-      numbers: [{ id: 'number-1', number: 1, isPrimary: true }],
+      numbers: [{...numberOwner, id: 'number-1', number: 1, isPrimary: true }],
       inspection: { status: 'PASSED' },
       classes: [{
         id: 'registration-class-old',
         registrationId: 'registration-1',
         classId: 'class-old',
         numberId: 'number-1',
-        number: { id: 'number-1', number: 1 },
+        number: {...numberOwner, id: 'number-1', number: 1 },
         class: { id: 'class-old', name: 'Old class', directionId: 'direction-1', direction: { name: 'SPL' } },
         results: [],
         inspection: null,
@@ -413,9 +470,9 @@ describe('InspectionsService', () => {
     expect(tx.registrationClass.create).toHaveBeenCalledWith({
       data: { registrationId: 'registration-1', classId: 'class-new', numberId: 'number-1' },
     });
-    expect(tx.registrationClass.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['registration-class-old'] } } });
+    expect(tx.registrationClass.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['registration-class-old'] },AND:[clsScope] } });
     expect(tx.registrationNumber.deleteMany).toHaveBeenCalledWith({
-      where: { registrationId: 'registration-1', isPrimary: false, classes: { none: {} } },
+      where: { registrationId: 'registration-1', stageId:'stage-1',registration:regScope,stage:stageScope,isPrimary: false, classes: { none: {} } },
     });
     expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ action: 'REGISTRATION_CLASSES_CHANGED', entityId: 'registration-1' }),
@@ -427,10 +484,10 @@ describe('InspectionsService', () => {
 
   it('reuses a previously reserved BassRace number when adding another BassRace class', async () => {
     const numberRows = [
-      { id: 'number-2', number: 2, isPrimary: true },
-      { id: 'number-3', number: 3, isPrimary: false },
-      { id: 'number-4', number: 4, isPrimary: false },
-      { id: 'number-6', number: 6, isPrimary: false },
+      {...numberOwner, id: 'number-2', number: 2, isPrimary: true },
+      {...numberOwner, id: 'number-3', number: 3, isPrimary: false },
+      {...numberOwner, id: 'number-4', number: 4, isPrimary: false },
+      {...numberOwner, id: 'number-6', number: 6, isPrimary: false },
     ];
     const currentBassRace = {
       id: 'registration-class-bass-129',
@@ -468,15 +525,15 @@ describe('InspectionsService', () => {
   });
 
   it('keeps five ordinary classes on the primary sticker and assigns two extra BassRace numbers after class editing',async()=>{
-    const primary={id:'primary-2',number:2,isPrimary:true};
-    const secondary=[{id:'other-3',number:3,isPrimary:false},{id:'other-4',number:4,isPrimary:false}];
+    const primary={...numberOwner,id:'primary-2',number:2,isPrimary:true};
+    const secondary=[{...numberOwner,id:'other-3',number:3,isPrimary:false},{...numberOwner,id:'other-4',number:4,isPrimary:false}];
     const ordinary=(i:number)=>({
-      id:'registration-class-r'+i,classId:'r'+i,numberId:primary.id,number:primary,
+      id:'registration-class-r'+i,registrationId:'registration-1',classId:'r'+i,numberId:primary.id,number:primary,
       class:{id:'r'+i,name:'SPL '+i,directionId:'direction-'+i,direction:{name:'Direction '+i}},
       results:[],inspection:null,
     });
     const bass=(i:number)=>({
-      id:'registration-class-b'+i,classId:'b'+i,numberId:primary.id,number:primary,
+      id:'registration-class-b'+i,registrationId:'registration-1',classId:'b'+i,numberId:primary.id,number:primary,
       class:{id:'b'+i,name:'BassRace '+i,directionId:'direction-bass',direction:{name:'BassRace'}},
       results:[],inspection:null,
     });
@@ -499,7 +556,7 @@ describe('InspectionsService', () => {
       registrationId:'registration-1',classId:'r4',numberId:'primary-2',
     }});
     expect(tx.registrationClass.update).toHaveBeenCalledWith({where:{
-      id:'registration-class-b0',
+      id:'registration-class-b0',AND:[clsScope],
     },data:{numberId:'other-3'}});
     expect(tx.registrationClass.create).toHaveBeenCalledWith({data:{
       registrationId:'registration-1',classId:'b1',numberId:'other-4',
@@ -508,18 +565,18 @@ describe('InspectionsService', () => {
   });
 
   it('refuses silent renumbering of a judged BassRace class when the primary sticker fills',async()=>{
-    const primary={id:'primary',number:1,isPrimary:true};
+    const primary={...numberOwner,id:'primary',number:1,isPrimary:true};
     const rows=Array.from({length:4},(_,i)=>({
-      id:'regular-'+i,classId:'r'+i,numberId:'primary',number:primary,
+      id:'regular-'+i,registrationId:'registration-1',classId:'r'+i,numberId:'primary',number:primary,
       class:{name:'Direction '+i,directionId:'direction-'+i,direction:{name:'Direction '+i}},
       results:[],inspection:null,
     }));
-    const bass={id:'bass-old',classId:'b0',numberId:'primary',number:primary,
+    const bass={id:'bass-old',registrationId:'registration-1',classId:'b0',numberId:'primary',number:primary,
       class:{name:'BassRace 129.9',directionId:'bass',direction:{name:'BassRace'}},
       results:[{id:'official-result'}],inspection:null};
     tx.registration={findUnique:jest.fn().mockResolvedValue({
       ...registration,stage:{isDeleted:false,status:'PUBLISHED'},
-      numbers:[primary,{id:'extra',number:2,isPrimary:false}],classes:[...rows,bass],
+      numbers:[primary,{...numberOwner,id:'extra',number:2,isPrimary:false}],classes:[...rows,bass],
     })};
     tx.stageClass={findMany:jest.fn().mockResolvedValue([
       ...rows.map(row=>({classId:row.classId,class:row.class})),
@@ -537,12 +594,12 @@ describe('InspectionsService', () => {
     tx.registration = { findUnique: jest.fn().mockResolvedValue({
       ...registration,
       stage: { isDeleted: false, status: 'PUBLISHED' },
-      numbers: [{ id: 'number-1', number: 1, isPrimary: true }],
+      numbers: [{...numberOwner, id: 'number-1', number: 1, isPrimary: true }],
       classes: [{
-        id: 'registration-class-old',
+        id: 'registration-class-old',registrationId:'registration-1',numberId:'number-1',
         classId: 'class-old',
         class: { id: 'class-old', name: 'Old class', directionId: 'direction-1', direction: { name: 'SPL' } },
-        number: { id: 'number-1', number: 1 },
+        number: {...numberOwner, id: 'number-1', number: 1 },
         results: [{ id: 'result-1' }],
         inspection: null,
       }],

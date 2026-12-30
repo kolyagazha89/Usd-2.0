@@ -1,3 +1,5 @@
+import {russianSeasonWhere,russianResultWhere} from '../common/sporting-scope';
+import {sportStageProofSelect,sportResultProofSelect,isRussianRegistrationProof,isCanonicalSportResult} from '../participants/sport-registration-proof';
 import {
   BadRequestException,
   ForbiddenException,
@@ -45,9 +47,9 @@ export class ConfigurationsService {
       participant: { user: { id: userId } },
       // A retired imported car is not a pending task in the member garage.
       car: { isActive: true, participant: { user: { id: userId } } },
-      stage: { season: { year: 2026 }, stageNumber: 12, isDeleted: false,
+      stage: { season: { year: 2026, ...russianSeasonWhere() }, stageNumber: 12, isDeleted: false,
         date: { gte: new Date('2026-09-12T00:00:00Z'), lt: new Date('2026-09-13T00:00:00Z') } },
-      results: { some: { isHistorical: true } },
+      results: { some: { isHistorical: true, AND:[russianResultWhere()] } },
       configurationSnapshot: { path: ['legacyImport'], equals: true },
     };
   }
@@ -57,11 +59,12 @@ export class ConfigurationsService {
     const rows = await this.prisma.registration.findMany({
       where: this.final2026Where(request.user.sub),
       orderBy: { id: 'asc' },
-      include: { car: true, stage: true, configurationConfirmation: true,
+      include: { car: true, stage: {include:{season:{select:{id:true,seriesCode:true}}}}, configurationConfirmation: true,
+        results:{where:{isHistorical:true,AND:[russianResultWhere()]},select:{...sportResultProofSelect,isHistorical:true}},
         configurationVersion: { include: { configuration: true, headUnits: true, audioComponents: true,
           amplifiers: { include: { componentLinks: true } }, batteries: true, generators: true } } },
     });
-    return { items: rows.map(row => ({
+    return { items: rows.filter(row=>isRussianRegistrationProof(row)&&(row.results ?? []).some(result=>result.isHistorical===true&&isCanonicalSportResult(row,result))).map(row => ({
       registrationId: row.id, car: { id: row.car.id, brand: row.car.brand, model: row.car.model, registrationNumber: row.car.registrationNumber },
       stageName: row.stage.name, stageDate: row.stage.date,
       confirmedAt: row.configurationConfirmation?.confirmedAt ?? null,
@@ -75,9 +78,10 @@ export class ConfigurationsService {
     return this.prisma.$transaction(async tx => {
       const registration = await tx.registration.findFirst({
         where: { ...this.final2026Where(request.user.sub), id: registrationId },
-        include: { configurationVersion: true, configurationConfirmation: true },
+        include: { configurationVersion: true, configurationConfirmation: true,
+          stage:{select:sportStageProofSelect},results:{where:{isHistorical:true,AND:[russianResultWhere()]},select:{...sportResultProofSelect,isHistorical:true}} },
       });
-      if (!registration) throw new NotFoundException('Историческая конфигурация финала 2026 не найдена');
+      if (!registration || !isRussianRegistrationProof(registration) || !(registration.results ?? []).some(result=>result.isHistorical===true&&isCanonicalSportResult(registration,result))) throw new NotFoundException('Историческая конфигурация финала 2026 не найдена');
       // Repeated submissions (including network retries) never create a duplicate.
       if (registration.configurationConfirmation) return registration.configurationConfirmation;
       const configurationId = registration.configurationVersion.configurationId;

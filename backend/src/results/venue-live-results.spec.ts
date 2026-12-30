@@ -49,7 +49,7 @@ describe('venue-only live results', () => {
     await expect(service.findVenueLive()).rejects.toThrow('Этап для локального табло не найден');
     expect(prisma.result.findMany).not.toHaveBeenCalled();
     expect(prisma.stage.findFirst).toHaveBeenCalledWith(expect.objectContaining({
-      where:{id:stageId,isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},
+      where:{id:stageId,season:{OR:[{seriesCode:'RU'},{seriesCode:null}]},isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},
     }));
   });
   it('reads only this active venue stage without waiting for public publication',async()=>{
@@ -57,7 +57,7 @@ describe('venue-only live results', () => {
     process.env.VENUE_STAGE_ID=stageId;
     await service.findVenueLive();
     expect(prisma.result.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where:{registration:{stageId,status:'ACTIVE',participantId:{notIn:[]}}},
+      where:{registrationClass:{registration:{stage:{season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}}},number:{stage:{season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}},registration:{stage:{season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}}}}}, registration:{stageId,stage:{season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}},status:'ACTIVE',participantId:{notIn:[]}}},
     }));
     const query=prisma.result.findMany.mock.calls[0][0] as any;
     expect(query.select).toBeDefined();
@@ -72,7 +72,7 @@ describe('venue-only live results', () => {
     ]}}});
     await service.findVenueLive();
     expect(prisma.result.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where:{registration:{stageId,status:'ACTIVE',participantId:{notIn:[bannedId]}}},
+      where:{registrationClass:{registration:{stage:{season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}}},number:{stage:{season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}},registration:{stage:{season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}}}}}, registration:{stageId,stage:{season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}},status:'ACTIVE',participantId:{notIn:[bannedId]}}},
     }));
   });
   it('refuses missing or stale signed disqualification evidence without reading scores',async()=>{

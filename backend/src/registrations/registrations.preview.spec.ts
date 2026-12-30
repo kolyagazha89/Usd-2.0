@@ -22,10 +22,10 @@ describe('registrations preview: private, provisional, gap-aware', () => {
     const result = await service.previewStageRegistration('stage-1');
     expect(result).toMatchObject({ stageId: 'stage-1', registeredParticipants: 2, nextAvailablePrimaryNumber: 3, provisional: true });
     expect(prisma.registration.findMany).toHaveBeenCalledWith({
-      where: { stageId: 'stage-1', status: 'ACTIVE' }, select: { participantId: true },
+      where: { stageId: 'stage-1', status: 'ACTIVE',stage:{season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}} }, select: { participantId: true },
     });
     expect(prisma.registrationNumber.findMany).toHaveBeenCalledWith({
-      where: { stageId: 'stage-1', number: { gt: 0 } }, select: { number: true },
+      where: { stageId: 'stage-1', number: { gt: 0 },stage:{season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}} }, select: { number: true },
     });
     expect(result).not.toHaveProperty('participantIds');
     expect(result).not.toHaveProperty('registeredNames');

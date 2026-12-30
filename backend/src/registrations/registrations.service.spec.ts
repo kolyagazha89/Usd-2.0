@@ -101,8 +101,8 @@ describe('RegistrationsService', () => {
         findFirst: jest.fn().mockResolvedValue(null),
         findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn().mockResolvedValue({ id: 'registration-1' }),
-        update: jest.fn().mockResolvedValue({ id: 'registration-1' }),
-        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'registration-1' }),
+        update: jest.fn().mockResolvedValue({ id: 'registration-1' ,stageId:'stage-1',participantId:'participant-1',classes:[],numbers:[],results:[] }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'registration-1' ,stageId:'stage-1',participantId:'participant-1',classes:[],numbers:[],results:[] }),
       },
       carConfigurationVersion: {
         findFirst: jest.fn().mockResolvedValue({
@@ -163,7 +163,7 @@ describe('RegistrationsService', () => {
     const tx = onlineClosedStageTx();
     setupTransaction(tx);
     await expect(service.create(staffRegistrationRequest, onSiteRegistrationBody))
-      .resolves.toEqual({ id: 'registration-1' });
+      .resolves.toMatchObject({id:'registration-1',classes:[],numbers:[],results:[]});
     expect(tx.registration.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ stageId: 'stage-1', source: 'ON_SITE', status: 'ACTIVE' }),
     }));
@@ -206,7 +206,7 @@ describe('RegistrationsService', () => {
     const tx = onlineClosedStageTx();
     setupTransaction(tx);
     prisma.user.findUnique.mockResolvedValueOnce({
-      isActive: true, emailVerifiedAt: new Date(), customRoleId: 'viewer-role',
+      isActive: true, emailVerifiedAt: new Date(), sportAuthorityMode:'LEGACY_RU',customRoleId: 'viewer-role',
     });
     prisma.role = { findUnique: jest.fn().mockResolvedValue({ permissions: { registrations: { read: true } } }) };
     await expect(service.create({
@@ -219,12 +219,12 @@ describe('RegistrationsService', () => {
     const tx = onlineClosedStageTx();
     setupTransaction(tx);
     prisma.user.findUnique.mockResolvedValueOnce({
-      isActive: true, emailVerifiedAt: new Date(), customRoleId: 'gate-role',
+      isActive: true, emailVerifiedAt: new Date(), sportAuthorityMode:'LEGACY_RU',customRoleId: 'gate-role',
     });
     prisma.role = { findUnique: jest.fn().mockResolvedValue({ permissions: { registrations: { create: true } } }) };
     await expect(service.create({
       user: { sub: 'judge-1', role: 'PARTICIPANT', customRoleId: 'gate-role' },
-    } as any, onSiteRegistrationBody)).resolves.toEqual({ id: 'registration-1' });
+    } as any, onSiteRegistrationBody)).resolves.toMatchObject({id:'registration-1',classes:[],numbers:[],results:[]});
     expect(tx.registration.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ source: 'ON_SITE' }),
     }));
@@ -366,7 +366,7 @@ describe('RegistrationsService', () => {
   ])('accepts valid positive-quantity equipment for $className', async ({ className, directionName, component }) => {
     const tx = equipmentTransaction(className, directionName, [component]);
     setupTransaction(tx);
-    await expect(service.create(participantRequest, requestBody)).resolves.toEqual({ id: 'registration-1' });
+    await expect(service.create(participantRequest, requestBody)).resolves.toMatchObject({id:'registration-1',classes:[],numbers:[],results:[]});
   });
 
   it.each([{code:'BFSPL-1',part:validFront,requirement:'фронтальную акустику'},
@@ -380,7 +380,7 @@ describe('RegistrationsService', () => {
         }]);
         setupTransaction(tx);
         const attempt=service.create(staffRegistrationRequest,onSiteRegistrationBody);
-        if(ready) await expect(attempt).resolves.toEqual({id:'registration-1'});
+        if(ready) await expect(attempt).resolves.toMatchObject({id:'registration-1',classes:[],numbers:[],results:[]});
         else {
           await expect(attempt).rejects.toThrow(requirement);
           expect(tx.registration.create).not.toHaveBeenCalled();
@@ -395,7 +395,7 @@ describe('RegistrationsService', () => {
 
     await expect(
       service.create(participantRequest, requestBody),
-    ).resolves.toEqual({ id: 'registration-1' });
+    ).resolves.toMatchObject({id:'registration-1',classes:[],numbers:[],results:[]});
 
     expect(tx.registration.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -452,7 +452,7 @@ describe('RegistrationsService', () => {
         findFirst: jest.fn().mockResolvedValue(null),
         findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn().mockResolvedValue({ id: 'registration-car-2' }),
-        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'registration-car-2' }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'registration-car-2' ,stageId:'stage-1',participantId:'participant-1',classes:[],numbers:[],results:[] }),
       },
     });
     setupTransaction(tx);
@@ -462,11 +462,11 @@ describe('RegistrationsService', () => {
         ...requestBody,
         carId: 'car-2',
       }),
-    ).resolves.toEqual({ id: 'registration-car-2' });
+    ).resolves.toMatchObject({id:'registration-car-2',classes:[],numbers:[],results:[]});
 
-    expect(tx.registration.findUnique).toHaveBeenCalledWith({
-      where: { stageId_carId: { stageId: 'stage-1', carId: 'car-2' } },
-    });
+    expect(tx.registration.findUnique).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ stageId_carId: { stageId: 'stage-1', carId: 'car-2' },AND:expect.any(Array) }),
+    }));
     expect(tx.registration.create).toHaveBeenCalled();
   });
 
@@ -480,9 +480,9 @@ describe('RegistrationsService', () => {
         }),
         findFirst: jest.fn().mockResolvedValue(null),
         findMany: jest.fn().mockResolvedValue([]),
-        update: jest.fn().mockResolvedValue({ id: 'registration-old' }),
+        update: jest.fn().mockResolvedValue({ id: 'registration-old' ,stageId:'stage-1',participantId:'participant-1',classes:[],numbers:[],results:[] }),
         create: jest.fn(),
-        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'registration-old' }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'registration-old' ,stageId:'stage-1',participantId:'participant-1',classes:[],numbers:[],results:[] }),
       },
       registrationNumber: {
         findFirst: jest.fn(),
@@ -501,9 +501,9 @@ describe('RegistrationsService', () => {
     });
     setupTransaction(tx);
 
-    await expect(service.create(participantRequest, requestBody)).resolves.toEqual({ id: 'registration-old' });
+    await expect(service.create(participantRequest, requestBody)).resolves.toMatchObject({id:'registration-old',classes:[],numbers:[],results:[]});
     expect(tx.registration.update).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: 'registration-old' },
+      where: expect.objectContaining({ id: 'registration-old',AND:expect.any(Array) }),
       data: expect.objectContaining({ status: 'ACTIVE', participantNumber: 3 }),
     }));
     expect(tx.registration.create).not.toHaveBeenCalled();
@@ -721,7 +721,7 @@ describe('RegistrationsService', () => {
   it('stores the chosen version and explicitly deferred equipment only for the missing class, without creating a garage draft', async () => {
     const tx = selectedPartiallyReadyVersion();
     const body = { ...onSiteRegistrationBody, classIds: ['class-1','class-2'], deferredEquipmentClassIds: ['class-2'] };
-    await expect(service.create(staffRegistrationRequest, body)).resolves.toEqual({ id: 'registration-1' });
+    await expect(service.create(staffRegistrationRequest, body)).resolves.toMatchObject({id:'registration-1',classes:[],numbers:[],results:[]});
     expect(tx.carConfiguration.create).not.toHaveBeenCalled();
     expect(tx.registration.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
       configurationVersionId: 'configuration-version-1',
@@ -783,7 +783,7 @@ describe('RegistrationsService', () => {
         privacyConsent: true, termsAccepted: true, protocolConsent: true,
       },
     );
-    expect(registration).toEqual({ id: 'registration-1' });
+    expect(registration).toMatchObject({id:'registration-1',classes:[],numbers:[],results:[]});
     expect(tx.carConfiguration.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         carId: 'car-1',
@@ -895,7 +895,7 @@ describe('RegistrationsService', () => {
       $executeRaw: jest.fn(),
       registration: {
         findUnique: jest.fn().mockResolvedValue(pendingRegistration),
-        update: jest.fn().mockResolvedValue({ id: 'registration-1' }),
+        update: jest.fn().mockResolvedValue({ id: 'registration-1' ,stageId:'stage-1',participantId:'participant-1',classes:[],numbers:[],results:[] }),
       },
       carConfigurationVersion: {
         findFirst: jest.fn().mockResolvedValue({
@@ -923,7 +923,7 @@ describe('RegistrationsService', () => {
       where: { id: confirmedConfigId, configuration: { carId: 'car-1', isActive: true } },
     }));
     expect(tx.registration.update).toHaveBeenCalledWith({
-      where: { id: 'registration-1' },
+      where: expect.objectContaining({ id: 'registration-1',AND:expect.any(Array) }),
       data: expect.objectContaining({
         configurationSnapshot: expect.objectContaining({
           configurationPending: true,
@@ -990,6 +990,20 @@ describe('RegistrationsService', () => {
       { user: { sub: 'unrelated-user', role: 'PARTICIPANT', participantId: 'elsewhere' } } as any,
       'registration-1', confirmedConfigId,
     )).rejects.toThrow('Недостаточно прав');
+    expect(tx.registration.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects a stale gate staff role after the account mode changes in the database',async()=>{
+    const tx=confirmTx({
+      user:{findUnique:jest.fn().mockResolvedValue({isActive:true,emailVerifiedAt:new Date(),sportAuthorityMode:'SCOPED',customRoleId:'gate-role'})},
+      role:{findUnique:jest.fn()},
+    });
+    setupTransaction(tx);
+    await expect(service.confirmOnSiteConfiguration(
+      {user:{sub:'judge-1',role:'PARTICIPANT',customRoleId:'gate-role',participantId:'other'}} as any,
+      'registration-1',confirmedConfigId,
+    )).rejects.toThrow('Учётная запись сотрудника недоступна');
+    expect(tx.role.findUnique).not.toHaveBeenCalled();
     expect(tx.registration.update).not.toHaveBeenCalled();
   });
 
@@ -1092,7 +1106,7 @@ describe('RegistrationsService', () => {
 
   it('denies a staff identity intake when its custom role has no registrations create grant', async () => {
     prisma.user.findUnique.mockResolvedValueOnce({
-      isActive: true, emailVerifiedAt: new Date(), customRoleId: 'read-only-role',
+      isActive: true, emailVerifiedAt: new Date(), sportAuthorityMode:'LEGACY_RU',customRoleId: 'read-only-role',
     });
     prisma.role = { findUnique: jest.fn().mockResolvedValue({ permissions: {} }) };
     await expect(service.createOnSiteProfile(
@@ -1130,7 +1144,7 @@ describe('RegistrationsService', () => {
         } }]),
         findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockResolvedValue({ id: 'registration-1' }),
-        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'registration-1' }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'registration-1' ,stageId:'stage-1',participantId:'participant-1',classes:[],numbers:[],results:[] }),
       },
     });
     setupTransaction(tx);

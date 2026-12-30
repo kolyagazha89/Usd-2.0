@@ -14,6 +14,7 @@ const historicalJob = {
 
 function fixture(shared = false) {
   const client: any = {
+    stage:{count:jest.fn(async()=>1)},
     importJob: {
       findMany: jest.fn(async () => [historicalJob]),
       deleteMany: jest.fn(async () => ({ count: 1 })),
@@ -62,7 +63,7 @@ function fixture(shared = false) {
     client,
     service: new HistoricalImportResetService(
       client as PrismaService,
-      { recalculateCurrentRecord: jest.fn(async () => []) } as unknown as RecordsService,
+      { recalculateCurrentRecord: jest.fn(async () => []), assertRussianDestructivePlan:jest.fn(async()=>['class-1']),lockRecordPair:jest.fn(async()=>undefined) } as unknown as RecordsService,
     ),
   };
 }

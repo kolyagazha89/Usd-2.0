@@ -1,3 +1,4 @@
+import {russianStageWhere} from '../common/sporting-scope';
 import {lockSiteSettings} from '../site-settings/catalog-concurrency';
 import {
   BadRequestException,
@@ -544,10 +545,9 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
           const registrationIds = ids(plan.registrations),
             carIds = ids(plan.cars),
             resultIds = ids(plan.results);
-          const affectedClasses = new Set([
-            ...plan.classes.map((c) => c.classId),
-            ...plan.records.map((r) => r.classId),
-          ]);
+          if(plan.stage&&!await tx.stage.findUnique({where:{id:plan.stage.id,AND:[russianStageWhere()]},select:{id:true}}))
+            throw new ConflictException('Удаление затрагивает другую спортивную серию');
+          const affectedClasses = await this.records.assertRussianDestructivePlan(tx,resultIds,ids(plan.records));
           const affectedPairs = new Map(
             plan.results.map((r) => {
               const reg = plan.registrations.find(
@@ -569,6 +569,9 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
             const pair = affectedPairs.get(key)!;
             await this.ranking.lockStageClass(tx, pair.stageId, pair.classId);
           }
+          for(const classId of affectedClasses)await this.records.lockRecordPair(tx,'RU',classId);
+          const confirmedClasses=await this.records.assertRussianDestructivePlan(tx,resultIds,ids(plan.records));
+          if(JSON.stringify(confirmedClasses)!==JSON.stringify(affectedClasses))throw new ConflictException('Принадлежность рекордов изменилась');
           await tx.record.deleteMany({
             where: { id: { in: ids(plan.records) } },
           });
@@ -794,7 +797,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
               },
             });
           for (const classId of affectedClasses)
-            await this.records.recalculateCurrentRecordForClass(tx, classId);
+            await this.records.recalculateCurrentRecordForClass(tx,'RU',classId);
           if (!plan.stage)
             for (const pair of affectedPairs.values()) {
               if (

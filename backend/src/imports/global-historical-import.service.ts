@@ -1,3 +1,4 @@
+import {recordWriterSeriesOfSeason} from '../records/record-writer-scope';
 import {archiveStageKey,resolveHistoricalStage} from './historical-stage-resolution';
 import {historicalProjectKey} from '../common/names/historical-project-labels';
 import { BadRequestException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
@@ -269,7 +270,8 @@ export class GlobalHistoricalImportService implements OnModuleInit, OnModuleDest
   }
 
   private async ensureStage(stage: ArchiveStage) {
-    const season = await this.prisma.season.upsert({ where: { year: stage.year }, update: {}, create: { year: stage.year, name: 'USD ' + stage.year, status: stage.year < 2026 ? 'ARCHIVED' : 'ACTIVE', isActive: true } });
+    const season = await this.prisma.season.upsert({ where: { year: stage.year }, update: {}, create: { seriesCode:'RU',year: stage.year, name: 'USD ' + stage.year, status: stage.year < 2026 ? 'ARCHIVED' : 'ACTIVE', isActive: true } });
+    recordWriterSeriesOfSeason(season);
     let target = await resolveHistoricalStage(this.prisma, stage, season.id);
     if (target) {
       const live = await this.prisma.result.count({ where: { registration: { stageId: target.id }, isHistorical: false } });

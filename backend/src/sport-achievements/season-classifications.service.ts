@@ -1,3 +1,4 @@
+import { russianSeasonWhere, requireRussianSportScope, sportScopeFromQuery } from '../common/sporting-scope';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { Prisma } from '../generated/prisma/client';
@@ -86,6 +87,7 @@ export class SeasonClassificationsService {
   constructor(private readonly db: PrismaService) {}
 
   async publicList(query: Fields, owner?: Actor) {
+    requireRussianSportScope(sportScopeFromQuery(query));
     const year = query.year != null ? readYear(query.year) : null;
     const classId = query.classId != null ? identifier(query.classId) : null;
     const directionId = query.directionId != null ? identifier(query.directionId) : null;
@@ -133,6 +135,7 @@ export class SeasonClassificationsService {
         JOIN "SeasonClassificationEntry" e ON e."classificationId"=sc.id
         ${canonicalSeasonAthlete()}
         WHERE sc."publishedAt" IS NOT NULL AND sc."closedAt" IS NULL
+          AND (s."seriesCode" = 'RU' OR s."seriesCode" IS NULL)
           AND ${visibility} AND ${verifiedSeasonParticipation()} AND ${uniqueSeasonPlacement()}
           ${year ? Prisma.sql`AND s.year=${year}::int` : Prisma.empty}
           ${classId ? Prisma.sql`AND c.id=${classId}` : Prisma.empty}
@@ -179,15 +182,18 @@ export class SeasonClassificationsService {
 
   editions(actor: Actor, query: Fields) {
     this.admin(actor);
+    requireRussianSportScope(sportScopeFromQuery(query));
     return this.db.seasonClassification.findMany({
-      where:{season:{year:readYear(query.year)}, classId:identifier(query.classId)},
+      where:{season:{...russianSeasonWhere(),year:readYear(query.year)}, classId:identifier(query.classId)},
       include:editionDetails, orderBy:[{createdAt:'desc'},{id:'desc'}],take:30,
     });
   }
 
-  history(actor: Actor, id: string) {
+  async history(actor: Actor, id: string) {
     this.admin(actor);
-    return this.db.auditLog.findMany({where:{entity:'SeasonClassification',entityId:identifier(id)},
+    const classification = await this.db.seasonClassification.findUnique({where:{id:identifier(id),season:russianSeasonWhere()},select:{id:true}});
+    if (!classification) throw new NotFoundException('Классификация не найдена');
+    return this.db.auditLog.findMany({where:{entity:'SeasonClassification',entityId:classification.id},
       select:{id:true,action:true,createdAt:true,metadata:true,user:{select:{name:true,email:true}}},
       orderBy:[{createdAt:'desc'},{id:'desc'}],take:30});
   }

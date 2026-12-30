@@ -1,3 +1,4 @@
+import { requireRussianSportScope, sportScopeFromQuery } from '../common/sporting-scope';
 import {
   Controller,
   Get,
@@ -35,7 +36,9 @@ export class HistoryController {
   getParticipantHistory(
     @Param('participantId') participantId: string,
     @Req() request: AuthenticatedRequest,
+    @Query() sportQuery: Record<string, unknown> = {},
   ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery));
     return this.historyService.getParticipantHistory(participantId, request.user.role === 'ADMIN' ? 'ADMIN' : 'PARTICIPANT');
   }
 }

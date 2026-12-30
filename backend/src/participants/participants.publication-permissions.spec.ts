@@ -93,16 +93,20 @@ describe('Public profile publication permissions', () => {
 
   it('exposes only published measurement fields under results consent, independently of car visibility', async () => {
     const measurement={id:'result',value:'150.25',unit:'DB',place:1,registrationClass:{class:{id:'class',name:'Limited',unit:'DB',direction:{name:'SPL'}}}};
+    const classProof={id:'reg-class',registrationId:'entry',classId:'class',numberId:'number',number:{id:'number',registrationId:'entry',stageId:'stage'},class:measurement.registrationClass.class};
+    const proofMeasurement={...measurement,registrationId:'entry',registrationClassId:'reg-class',registrationClass:classProof};
     prisma.participant.findUnique.mockResolvedValue({
       id:'athlete',...confirmed,publicationConsent:{...choices,results:true,car:false},cars:[],
-      registrations:[{id:'entry',car:{id:'hidden-car',isPublic:true,isActive:true},results:[measurement]}],
+      registrations:[{id:'entry',stageId:'stage',stage:{id:'stage',seasonId:'season',season:{id:'season',seriesCode:'RU'}},car:{id:'hidden-car',isPublic:true,isActive:true},classes:[classProof],results:[proofMeasurement]}],
     });
     const person=await service.findOne('athlete');
     expect(person.registrations[0].results).toEqual([measurement]);
     expect(person.registrations[0].car).toBeNull();
     const resultQuery=prisma.participant.findUnique.mock.calls[0][0].select.registrations.select.results;
     expect(resultQuery.where.registration.stage).toMatchObject({isDeleted:false,status:{in:['PUBLISHED','COMPLETED']},resultsPublishedAt:{not:null}});
-    expect(Object.keys(resultQuery.select).sort()).toEqual(['id','place','registrationClass','unit','value']);
+    expect(Object.keys(resultQuery.select).sort()).toEqual(['id','place','registrationClass','registrationClassId','registrationId','unit','value']);
+    expect(Object.keys(person.registrations[0].results[0]).sort()).toEqual(['id','place','registrationClass','unit','value']);
+    expect(Object.keys(person.registrations[0].results[0].registrationClass)).toEqual(['class']);
     prisma.participant.findUnique.mockResolvedValue({
       id:'athlete',...confirmed,cars:[],registrations:[{id:'entry',results:[measurement]}],
     });

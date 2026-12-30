@@ -17,7 +17,7 @@ function venueRoleId(role:{id:string;key:string}):string{
 }
 export type VenueStaffIdentity={
  id:string;email:string;name:string|null;role:string;passwordHash:string;
- isActive:boolean;emailVerifiedAt:Date|string|null;customRoleId?:string|null;
+ isActive:boolean;emailVerifiedAt:Date|string|null;sportAuthorityMode:string;customRoleId?:string|null;
  customRole?:{id:string;key:string;name:string;permissions:unknown}|null;
 };
 export type SealedVenueStaff={
@@ -27,7 +27,7 @@ export type SealedVenueStaff={
 /** Select only staff who are able to judge an event. No participant accounts. */
 export function eligibleVenueStaff<T extends VenueStaffIdentity>(all:T[]):T[]{
  return all.filter(user=>{
-  if(!user.isActive||!user.emailVerifiedAt)return false;
+  if(!user.isActive||!user.emailVerifiedAt||user.sportAuthorityMode!=='LEGACY_RU')return false;
   if(user.role==='ADMIN')return true;
   const permissions=user.customRole?.permissions;
   if(user.role!=='PARTICIPANT'||!permissions||typeof permissions!=='object')return false;
@@ -51,7 +51,7 @@ export function sealVenueStaffAccess(stageId:string,staff:VenueStaffIdentity[]):
  const ids=new Set<string>(),emails=new Set<string>();
  let adminCount=0;
  for(const u of staff){
-  if(!UUID.test(u.id)||!u.isActive||!u.emailVerifiedAt
+  if(!UUID.test(u.id)||!u.isActive||!u.emailVerifiedAt||u.sportAuthorityMode!=='LEGACY_RU'
    ||typeof u.email!=='string'||!/^\S+@\S+\.\S+$/.test(u.email)
    ||u.email.endsWith('@venue.invalid')||!BCRYPT.test(u.passwordHash))
    throw new Error('Неактивный сотрудник или неверный идентификатор/пароль');
@@ -93,9 +93,9 @@ export async function prepareVenueStaffExport(
 ){
  const {ServiceUnavailableException}=await import('@nestjs/common');
  const candidates=await prisma.user.findMany({
-  where:{isActive:true,emailVerifiedAt:{not:null},OR:[{role:'ADMIN'},{customRoleId:{not:null}}]},
+  where:{isActive:true,emailVerifiedAt:{not:null},sportAuthorityMode:'LEGACY_RU',OR:[{role:'ADMIN'},{customRoleId:{not:null}}]},
   select:{id:true,email:true,name:true,role:true,passwordHash:true,isActive:true,
-   emailVerifiedAt:true,customRoleId:true,
+   emailVerifiedAt:true,sportAuthorityMode:true,customRoleId:true,
    customRole:{select:{id:true,key:true,name:true,permissions:true}}},
   take:1001,
  });

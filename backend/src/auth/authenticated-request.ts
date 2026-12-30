@@ -7,6 +7,8 @@ export interface AuthenticatedRequest extends Request {
     sub: string;
     email?: string;
     role: 'ADMIN' | 'PARTICIPANT';
+    /** Fresh DB-backed mode from JwtAuthGuard; internal test actors may omit it. */
+    sportAuthorityMode?: 'LEGACY_RU' | 'SCOPED';
     participantId?: string;
     customRoleId?: string;
     customRole?: { id: string; key: string; name: string; permissions: unknown } | null;

@@ -1,3 +1,5 @@
+import { russianSeasonWhere, russianStageWhere, russianRegistrationWhere, russianRegistrationClassWhere, russianResultWhere } from '../common/sporting-scope';
+import { russianRecordProjectionWhere } from '../common/sporting-projection-scope';
 import { calendarNumbers, stageNumberSelect } from '../stages/stage-calendar-number';
 import { stageKindOf } from '../stages/stage-final-state';
 import {canUseCurrentStageTeams,summarizeStageTeams} from './stage-team-participation';
@@ -247,6 +249,7 @@ export class StatisticsService {
     return (await this.prisma.result.findMany({
       where: {
         ...where,
+        AND: [russianResultWhere()],
         registration: {
           ...(where.registration ?? {}),
           status: 'ACTIVE',
@@ -457,7 +460,7 @@ export class StatisticsService {
     const [registrations, results, recordsCount] =
       await Promise.all([
         this.prisma.registration.findMany({
-          where: { participantId },
+          where: { participantId, ...russianRegistrationWhere() },
           select: {
             id: true,
             status: true,
@@ -474,7 +477,7 @@ export class StatisticsService {
         this.prisma.record.count({
           where: {
             participantId,
-            isCurrent: true,
+            isCurrent: true, ...russianRecordProjectionWhere(),
           },
         }),
       ]);
@@ -579,7 +582,7 @@ export class StatisticsService {
     const [registrations, results, records] =
       await Promise.all([
         this.prisma.registration.findMany({
-          where: { participantId: { in: ids } },
+          where: { participantId: { in: ids }, ...russianRegistrationWhere() },
           select: {
             id: true,
             participantId: true,
@@ -599,7 +602,7 @@ export class StatisticsService {
         this.prisma.record.findMany({
           where: {
             participantId: { in: ids },
-            isCurrent: true,
+            isCurrent: true, ...russianRecordProjectionWhere(),
           },
           select: {
             participantId: true,
@@ -641,7 +644,7 @@ export class StatisticsService {
   async getStage(stageId: string) {
     const stage =
       await this.prisma.stage.findUnique({
-        where: { id: stageId },
+        where: { id: stageId, AND:[russianStageWhere()] },
         select: {
           id: true,
           stageNumber: true,
@@ -668,6 +671,7 @@ export class StatisticsService {
       this.prisma.registration.findMany({
         where: {
           stageId,
+          ...russianRegistrationWhere(),
           status: 'ACTIVE',
         },
         select: {
@@ -701,6 +705,7 @@ export class StatisticsService {
             },
           },
           classes: {
+            where:russianRegistrationClassWhere(),
             select: {
               classId: true,
               class: {
@@ -1109,7 +1114,7 @@ export class StatisticsService {
     const currentRecords = await this.prisma.record.count({
       where: {
         carId,
-        isCurrent: true,
+        isCurrent: true, ...russianRecordProjectionWhere(),
       },
     });
 
@@ -1146,13 +1151,13 @@ export class StatisticsService {
 
   async getSeasonAnalytics(seasonId: string) {
     const season = await this.prisma.season.findUnique({
-      where: { id: seasonId },
+      where: { id: seasonId, AND:[russianSeasonWhere()] },
       select: { id: true, name: true, year: true, status: true },
     });
     if (!season) throw new NotFoundException('Сезон не найден');
 
     const registrations = await this.prisma.registration.findMany({
-      where: { stage: { seasonId }, status: 'ACTIVE' },
+      where: { stage: { seasonId, ...russianStageWhere() }, status: 'ACTIVE' },
       select: {
         id: true,
         stageId: true,
@@ -1185,7 +1190,7 @@ export class StatisticsService {
           registrationId: { in: [...imports.keys()] },
           type: 'RESULT',
           status: 'COMMITTED',
-          importJob: { status: 'COMMITTED', metadata: { path: ['historicalResults'], equals: true } },
+          importJob: { stage:russianStageWhere(), status: 'COMMITTED', metadata: { path: ['historicalResults'], equals: true } },
         },
         select: { registrationId: true, normalizedData: true, importJob: { select: { stageId: true } } },
       });
@@ -1277,7 +1282,7 @@ export class StatisticsService {
   async getSeason(seasonId: string) {
     const season =
       await this.prisma.season.findUnique({
-        where: { id: seasonId },
+        where: { id: seasonId, AND:[russianSeasonWhere()] },
         select: {
           id: true,
           name: true,
@@ -1295,12 +1300,13 @@ export class StatisticsService {
         this.prisma.stage.count({
           where: {
             seasonId,
+            ...russianStageWhere(),
             isDeleted: false,
           },
         }),
         this.prisma.registration.findMany({
           where: {
-            stage: { seasonId },
+            stage: { seasonId, ...russianStageWhere() },
             status: 'ACTIVE',
           },
           select: {
@@ -1367,6 +1373,7 @@ export class StatisticsService {
     // non-cancelled stage so the dashboard never loses its primary stage card.
     const currentStage = await this.prisma.stage.findFirst({
       where: {
+        ...russianStageWhere(),
         isDeleted: false,
         status: { not: 'CANCELLED' },
         date: { gte: todayStart },
@@ -1407,12 +1414,14 @@ export class StatisticsService {
       this.getOverview(),
       this.prisma.stage.count({
         where: {
+          ...russianStageWhere(),
           isDeleted: false,
           registrationOpen: true,
         },
       }),
       this.prisma.stage.findMany({
         where: {
+          ...russianStageWhere(),
           isDeleted: false,
           date: { gt: now },
           status: { not: 'CANCELLED' },
@@ -1438,6 +1447,7 @@ export class StatisticsService {
       }),
       this.prisma.stage.findMany({
         where: {
+          ...russianStageWhere(),
           isDeleted: false,
           status: { not: 'CANCELLED' },
           // "Последние этапы" are completed calendar days only.
@@ -1465,27 +1475,30 @@ export class StatisticsService {
       this.prisma.registration.findMany({
         where: {
           status: 'ACTIVE',
+          ...russianRegistrationWhere(),
           ...(nextStage ? { stageId: nextStage.id } : {}),
         },
         select: { participantId: true, carId: true },
       }),
       this.prisma.registration.findMany({
-        where: { status: 'ACTIVE', participantStageInspectionId: null },
+        where: { status: 'ACTIVE', participantStageInspectionId: null, ...russianRegistrationWhere() },
         select: { participantId: true, stageId: true },
       }),
       this.prisma.participantStageInspection.count({
-        where: { status: 'FAILED' },
+        where: { status: 'FAILED', stage:russianStageWhere() },
       }),
       this.prisma.result.count({
         where: {
           createdAt: { gte: new Date(now.getFullYear(), now.getMonth(), now.getDate()) },
+          ...russianResultWhere(),
         },
       }),
       this.prisma.disqualification.count({
-        where: { status: 'ACTIVE' },
+        where: { status: 'ACTIVE', OR:[{scope:'FORMAT'},{scope:'SEASON',season:russianSeasonWhere()},{scope:'STAGE',stage:russianStageWhere()}] },
       }),
       this.prisma.importJob.count({
         where: {
+          stage:russianStageWhere(),
           status: { in: ['DRAFT', 'READY'] },
           rows: { some: { status: 'WARNING' } },
         },
@@ -1498,7 +1511,7 @@ export class StatisticsService {
     const visible = [...(nextStage ? [nextStage] : []), ...upcomingStages, ...recentStages];
     const seasonIds = [...new Set(visible.map(stage => stage.season.id))];
     const calendar = seasonIds.length ? await this.prisma.stage.findMany({
-      where: { isDeleted: false, seasonId: { in: seasonIds } },
+      where: { isDeleted: false, seasonId: { in: seasonIds }, ...russianStageWhere() },
       select: stageNumberSelect,
     }) : [];
     const numbers = calendarNumbers(calendar);
@@ -1555,16 +1568,16 @@ export class StatisticsService {
         where: { isActive: true },
       }),
       this.prisma.season.count({
-        where: { isActive: true },
+        where: { isActive: true, ...russianSeasonWhere() },
       }),
       this.prisma.stage.count({
-        where: { isDeleted: false },
+        where: { isDeleted: false, ...russianStageWhere() },
       }),
       this.prisma.registration.count({
-        where: { status: 'ACTIVE' },
+        where: { status: 'ACTIVE', ...russianRegistrationWhere() },
       }),
       this.prisma.record.count({
-        where: { isCurrent: true },
+        where: { isCurrent: true, ...russianRecordProjectionWhere() },
       }),
       this.loadResults(),
     ]);

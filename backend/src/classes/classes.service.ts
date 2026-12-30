@@ -1,5 +1,6 @@
 import {requiredEquipmentZone} from '../registrations/equipment-admission';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { requireRussianSportScope, russianStageWhere } from '../common/sporting-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../generated/prisma/client';
 import { AuditService } from '../common/audit/audit.service';
@@ -250,13 +251,15 @@ export class ClassesService {
     return this.updateClass(id, { isActive: false }, request);
   }
 
-  async findStageClasses(stageId: string, includeInactive = false) {
-    const stage = await this.prisma.stage.findFirst({ where: { id: stageId, isDeleted: false } });
+  async findStageClasses(stageId: string, includeInactive = false, scope?: unknown) {
+    requireRussianSportScope(scope);
+    const stage = await this.prisma.stage.findFirst({ where: { id: stageId, isDeleted: false, ...russianStageWhere() } });
     if (!stage) throw new NotFoundException('Этап не найден');
 
     const rows=await this.prisma.stageClass.findMany({
       where: {
         stageId,
+        stage: russianStageWhere(),
         ...(includeInactive ? {} : { isActive: true }),
       },
       orderBy: [
@@ -272,13 +275,14 @@ export class ClassesService {
 
   private async getStageClass(stageId: string, classId: string) {
     return this.prisma.stageClass.findUnique({
-      where: { stageId_classId: { stageId, classId } },
+      where: { stageId_classId: { stageId, classId }, AND:[{stage:{isDeleted:false,...russianStageWhere()}}] },
       include: { class: { include: { direction: true } }, stage: true },
     });
   }
 
-  async addClassToStage(stageId: string, dto: AddStageClassDto, request: AuthenticatedRequest) {
-    const stage = await this.prisma.stage.findFirst({ where: { id: stageId, isDeleted: false } });
+  async addClassToStage(stageId: string, dto: AddStageClassDto, request: AuthenticatedRequest, scope?: unknown) {
+    requireRussianSportScope(scope,dto.scope);
+    const stage = await this.prisma.stage.findFirst({ where: { id: stageId, isDeleted: false, ...russianStageWhere() } });
     if (!stage) throw new NotFoundException('Этап не найден');
 
     const item = await this.prisma.class.findUnique({
@@ -290,12 +294,12 @@ export class ClassesService {
     }
 
     const existing = await this.prisma.stageClass.findUnique({
-      where: { stageId_classId: { stageId, classId: dto.classId } },
+      where: { stageId_classId: { stageId, classId: dto.classId }, AND:[{stage:russianStageWhere()}] },
     });
     if (existing) {
       if (existing.isActive) throw new BadRequestException('Этот класс уже добавлен на этап');
       const restored = await this.prisma.stageClass.update({
-        where: { id: existing.id },
+        where: { id: existing.id, AND:[{stage:russianStageWhere()}] },
         data: { isActive: true },
         include: { class: { include: { direction: true } } },
       });
@@ -327,7 +331,8 @@ export class ClassesService {
     return created;
   }
 
-  async updateStageClass(stageId: string, classId: string, dto: UpdateStageClassDto, request: AuthenticatedRequest) {
+  async updateStageClass(stageId: string, classId: string, dto: UpdateStageClassDto, request: AuthenticatedRequest, scope?: unknown) {
+    requireRussianSportScope(scope,dto.scope);
     const existing = await this.getStageClass(stageId, classId);
     if (!existing) throw new NotFoundException('Класс не привязан к этапу');
 
@@ -339,7 +344,7 @@ export class ClassesService {
       const currentCount = await this.prisma.registrationClass.count({
         where: {
           classId,
-          registration: { stageId, status: 'ACTIVE' },
+          registration: { stageId, status: 'ACTIVE', stage:russianStageWhere() },
         },
       });
       if (dto.participantLimit < currentCount) {
@@ -348,7 +353,7 @@ export class ClassesService {
     }
 
     const updated = await this.prisma.stageClass.update({
-      where: { id: existing.id },
+      where: { id: existing.id, AND:[{stage:russianStageWhere()}] },
       data: {
         ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
@@ -389,14 +394,15 @@ export class ClassesService {
     return updated;
   }
 
-  async removeClassFromStage(stageId: string, classId: string, request: AuthenticatedRequest) {
+  async removeClassFromStage(stageId: string, classId: string, request: AuthenticatedRequest, scope?: unknown) {
+    requireRussianSportScope(scope);
     const existing = await this.getStageClass(stageId, classId);
     if (!existing) throw new NotFoundException('Этот класс не привязан к этапу');
 
     if (!existing.isActive) return existing;
 
     const updated = await this.prisma.stageClass.update({
-      where: { id: existing.id },
+      where: { id: existing.id, AND:[{stage:russianStageWhere()}] },
       data: { isActive: false },
       include: { class: { include: { direction: true } } },
     });
@@ -413,8 +419,9 @@ export class ClassesService {
     return updated;
   }
 
-  async replaceStageClasses(stageId: string, dto: ReplaceStageClassesDto, request: AuthenticatedRequest) {
-    const stage = await this.prisma.stage.findFirst({ where: { id: stageId, isDeleted: false } });
+  async replaceStageClasses(stageId: string, dto: ReplaceStageClassesDto, request: AuthenticatedRequest, scope?: unknown) {
+    requireRussianSportScope(scope,dto.scope);
+    const stage = await this.prisma.stage.findFirst({ where: { id: stageId, isDeleted: false, ...russianStageWhere() } });
     if (!stage) throw new NotFoundException('Этап не найден');
 
     const uniqueClassIds = [...new Set(dto.classIds)];
@@ -429,11 +436,12 @@ export class ClassesService {
       throw new BadRequestException('Один или несколько классов не найдены или отключены');
     }
 
-    const existing = await this.prisma.stageClass.findMany({ where: { stageId } });
+    const existing = await this.prisma.stageClass.findMany({ where: { stageId, stage:russianStageWhere() } });
     await this.prisma.$transaction(async (tx) => {
       await tx.stageClass.updateMany({
         where: {
           stageId,
+          stage:russianStageWhere(),
           classId: { notIn: uniqueClassIds },
           isActive: true,
         },
@@ -445,7 +453,7 @@ export class ClassesService {
         const found = existing.find((row) => row.classId === classId);
         if (found) {
           await tx.stageClass.update({
-            where: { id: found.id },
+            where: { id: found.id, AND:[{stage:russianStageWhere()}] },
             data: { isActive: true, sortOrder: index },
           });
         } else {
