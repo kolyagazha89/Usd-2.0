@@ -1,7 +1,20 @@
 import 'dotenv/config';
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
+import type { ClientBase } from 'pg';
 import { PrismaClient } from '../generated/prisma/client';
+
+// PrismaPg 7.10.1 formats Date bind parameters as UTC clock text without
+// an offset and normalizes returned timestamptz by replacing its offset.
+// A non-UTC physical session can silently shift both persisted instants and
+// reads. pg-pool 3.14.0 awaits onConnect before leasing every new client.
+// Keep the incoming connection string opaque: all SSL, socket, options,
+// search_path and credential behavior remains node-postgres's own parsing.
+async function initializeUtcSession(client:ClientBase):Promise<void>{
+  const query={text:"SELECT pg_catalog.set_config('TimeZone','UTC',false) AS timezone",query_timeout:5000};
+  const result=await client.query<{timezone:string}>(query);
+  if(result.rows.length!==1||result.rows[0].timezone!=='UTC')throw new Error('USD database UTC session initialization failed');
+}
 
 @Injectable()
 export class PrismaService
@@ -11,6 +24,7 @@ export class PrismaService
   constructor() {
     const adapter = new PrismaPg({
       connectionString: process.env.DATABASE_URL!,
+      onConnect: initializeUtcSession,
     });
 
     super({ adapter });
@@ -18,6 +32,10 @@ export class PrismaService
 
   async onModuleInit() {
     await this.$connect();
+    // Prisma's pool is lazy. Force and verify the first correctly initialized
+    // physical connection before claiming the Nest module is ready.
+    const zone=await this.$queryRaw<{timezone:string}[]>`SELECT pg_catalog.current_setting('TimeZone') AS timezone`;
+    if(zone.length!==1||zone[0].timezone!=='UTC')throw new Error('USD database UTC session initialization failed');
     // The central Ubuntu instance never sets USD_VENUE_LAN_MODE. The venue
     // instance must fail startup rather than accidentally judge using a DB
     // initialized with the historic app-as-superuser configuration.

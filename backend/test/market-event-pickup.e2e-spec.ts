@@ -3,6 +3,8 @@ import {Reflector} from '@nestjs/core';
 import {JwtService} from '@nestjs/jwt';
 import {Test} from '@nestjs/testing';
 import {randomUUID} from 'node:crypto';
+import {PrismaPg} from '@prisma/adapter-pg';
+import {PrismaClient} from '../src/generated/prisma/client';
 import request from 'supertest';
 import {JwtAuthGuard} from '../src/auth/jwt-auth.guard';
 import {RolesGuard} from '../src/auth/roles.guard';
@@ -23,7 +25,7 @@ suite('online Market USD ID pickup on disposable PostgreSQL 18',()=>{
  const flags={USD_MARKET_PILOT_ENABLED:'true',USD_MARKET_SANDBOX_CHECKOUT_ENABLED:'true',USD_SYNTHETIC_CANDIDATE:'true',
   USD_MARKET_SYNTHETIC_PICKUP_PROOF_ENABLED:'true',USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID:stage,USD_VENUE_LAN_MODE:'false',MAIL_ACCOUNT_ONLY:'true'};
  const previous=Object.fromEntries(Object.keys(flags).map(key=>[key,process.env[key]]));
- let db:PrismaService,app:INestApplication;
+ let db:PrismaService,app:INestApplication,nonUtcFixture:PrismaClient|undefined;
  const tokens:Record<string,string>={};
  const jwt=new JwtService({secret:'disposable-fixture-signing-key-only'});
  beforeAll(async()=>{
@@ -31,7 +33,15 @@ suite('online Market USD ID pickup on disposable PostgreSQL 18',()=>{
   if(!['postgres:','postgresql:'].includes(url.protocol)||!['127.0.0.1','localhost'].includes(url.hostname)||
    url.pathname!=='/usd_market_event_pickup_test'||url.search||url.hash)throw new Error('Empty loopback usd_market_event_pickup_test database required');
   Object.assign(process.env,flags);
-  const mod=await Test.createTestingModule({imports:[PrismaModule,MarketModule,InspectionsModule,RegistrationsModule]}).compile();
+  const builder=Test.createTestingModule({imports:[PrismaModule,MarketModule,InspectionsModule,RegistrationsModule]});
+  // The actual production service pins UTC. Inject an intentionally unpinned
+  // test-only dependency for the existing incompatibility/503 HTTP checks.
+  // This is not a production bypass flag or a weakened clock guard.
+  if(process.env.USD_PICKUP_EXPECT_NON_UTC==='1'){
+   nonUtcFixture=new PrismaClient({adapter:new PrismaPg({connectionString:url.toString()})});
+   builder.overrideProvider(PrismaService).useValue(nonUtcFixture);
+  }
+  const mod=await builder.compile();
   db=mod.get(PrismaService);app=mod.createNestApplication();
   await db.$connect();
   const [version]=await db.$queryRaw<{number:string}[]>`SELECT current_setting('server_version_num') AS number`;
@@ -65,6 +75,7 @@ suite('online Market USD ID pickup on disposable PostgreSQL 18',()=>{
  },40000);
  afterAll(async()=>{
   if(app)await app.close();
+  await nonUtcFixture?.$disconnect();
   for(const [key,value] of Object.entries(previous)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
  });
  async function makeOrder(label:string,opts:{userId?:string;warehouseId?:string;eventId?:string;
