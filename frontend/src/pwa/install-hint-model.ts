@@ -16,6 +16,17 @@ export function installRoute(path:string,loggedIn:boolean){
  if(['cabinet','apply','edit','register','registration','write','preview','checkout','new','draft'].some(key=>params.has(key))||['write','edit','compose','new','draft-preview'].includes(params.get('view')??''))return false;
  return /^\/(?:$|(?:stages|results|records|hall-of-fame|participants|teams|cars|news|partners|about|contacts|usd-pro|wiki)(?:\/[^/?#]+)?\/?$)/.test(clean)||/^\/usd-pro\/[^/?#]+\/works\/[^/?#]+\/?$/.test(clean);
 }
+/** The menu is an intentional action, not an automatic suggestion. Keep it on
+ * additional read-only public pages, but never interrupt a write flow. */
+export function manualInstallRoute(path:string){
+ if(installRoute(path,false))return true;
+ const [clean,query='']=path.split('?');const params=new URLSearchParams(query);
+ if(['cabinet','apply','edit','register','registration','write','preview','checkout','new','draft'].some(key=>params.has(key))||['write','edit','compose','new','draft-preview'].includes(params.get('view')??''))return false;
+ return /^\/(?:rules|documents|privacy|terms|consent|equipment|tools)(?:\/[^/?#]+)?\/?$/.test(clean);
+}
+export function shouldOfferManualInstall(input:{platform:InstallPlatform;mobile:boolean;standalone:boolean;secure:boolean;online:boolean;lan:boolean;route:boolean;installed:boolean}){
+ return Boolean(input.platform&&input.mobile&&!input.standalone&&input.secure&&input.online&&!input.lan&&input.route&&!input.installed);
+}
 // The install hint is optional: webviews and nonvisual DOMs without a media
 // query API must fail closed instead of preventing the rest of USD from rendering.
 export function mediaMatches(win:Pick<Window,'matchMedia'>,query:string){

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {installPlatform,installRoute,shouldShowInstallHint,mediaMatches,standaloneMode,closedInstallHint,readInstallHint,writeInstallHint,INSTALL_HINT_KEY,DISMISS_DAYS} from '../src/pwa/install-hint-model.ts';
+import {installPlatform,installRoute,shouldShowInstallHint,shouldOfferManualInstall,manualInstallRoute,mediaMatches,standaloneMode,closedInstallHint,readInstallHint,writeInstallHint,INSTALL_HINT_KEY,DISMISS_DAYS} from '../src/pwa/install-hint-model.ts';
 const base={platform:'ios',mobile:true,standalone:false,secure:true,online:true,lan:false,route:true,suppressed:false};
 test('mobile only; never installed, insecure, offline, venue, editing or dismissed',()=>{
  assert.equal(shouldShowInstallHint(base),true);for(const [k,v] of Object.entries({platform:null,mobile:false,standalone:true,secure:false,online:false,lan:true,route:false,suppressed:true}))assert.equal(shouldShowInstallHint({...base,[k]:v}),false,k);
@@ -23,4 +23,12 @@ test('missing matchMedia fails closed without blocking the application',()=>{
  assert.equal(mediaMatches({},'(max-width: 600px)'),false);assert.equal(mediaMatches({matchMedia:undefined},'(max-width: 600px)'),false);
  assert.equal(standaloneMode({navigator:{}}),false);assert.equal(standaloneMode({navigator:{standalone:true}}),true);
  assert.equal(shouldShowInstallHint({...base,mobile:mediaMatches({},'(max-width: 600px)')}),false);
+});
+
+test('manual menu ignores cooldown, but not installed, platform, security, venue or route boundaries',()=>{
+ const manual={...base,installed:false};assert.equal(shouldOfferManualInstall(manual),true);assert.equal(shouldOfferManualInstall({...manual,suppressed:true}),true);
+ for(const [k,v] of Object.entries({platform:null,mobile:false,standalone:true,installed:true,secure:false,online:false,lan:true,route:false}))assert.equal(shouldOfferManualInstall({...manual,[k]:v}),false,k);
+ for(const path of ['/','/news/foo','/rules','/documents','/privacy','/tools','/equipment'])assert.equal(manualInstallRoute(path),true,path);
+ for(const path of ['/admin','/participant','/login','/market/cart','/offline-event','/venue/live','/wiki?view=write','/tools?edit=1','/usd-pro?cabinet=1'])assert.equal(manualInstallRoute(path),false,path);
+ assert.equal(installRoute('/rules',false),false,'manual action must not expand the automatic hint routes');
 });
