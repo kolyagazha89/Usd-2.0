@@ -8,7 +8,7 @@ import {marketConnectionUsesUtc} from '../market-connection-clock';
 import {sandboxPickupEvent} from '../market-sandbox-event';
 import {lockMarketStorefront, requireMarketStorefrontOpen} from '../market-storefront-policy';
 import {snapshot, type Quote} from './contract.mjs';
-import {providerTestEnabled, testReturnOrigin} from './provider-test.policy';
+import {providerTestEnabled, providerTestReceivingMatches, testReturnOrigin} from './provider-test.policy';
 
 const hidden = () => new NotFoundException('Тестовое подтверждение недоступно');
 const conflict = (message: string) => new ConflictException(message);
@@ -59,7 +59,7 @@ export class MarketProviderTestFulfillmentService {
         vat:Number(process.env.USD_YK_TEST_VAT),tax:Number(process.env.USD_YK_TEST_TAX_SYSTEM)}))
     throw conflict('Нужны сверенный тестовый платёж и зарегистрированный чек этого магазина');
    if(order.state !== 'HELD' || plan.events.length || order.offlineLocks.length ||
-      order.receivingMethod !== plan.method || order.receivingStageId !== plan.eventId) throw changed();
+      !providerTestReceivingMatches(order,plan)) throw changed();
    if(plan.method === 'EVENT' && (await sandboxPickupEvent(tx,storefront,order.warehouseId,'provider-write'))?.id !== plan.eventId)
     throw conflict('Выдача на этом этапе больше недоступна');
    const [warehouse] = await tx.$queryRaw<{id:string}[]>`SELECT id FROM "MarketWarehouse" WHERE id=${order.warehouseId} AND "isActive" FOR SHARE`;

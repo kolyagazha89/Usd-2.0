@@ -29,7 +29,7 @@ try{
  INSERT INTO "MarketSku" (id,"productId",code,variant,"priceMinor","updatedAt") VALUES ('sku','test-tag','QA-SKU','M',10000,now());
  INSERT INTO "MarketInventory" (id,"skuId","warehouseId","onHand",reserved,"updatedAt") VALUES ('inv','sku','wh',4,4,now());
  INSERT INTO "SiteSettings" (id,branding,homepage,stream,"liveResults",navigation,contacts,social,seo,legal,footer,registration,market,"updatedAt") VALUES ('default','{}','{}','{}','{}','{"featureControls":{"marketPilot":true}}','{}','{}','{}','{}','{}','{}','{"paymentProvider":"YOOKASSA"}',now()) ON CONFLICT(id) DO UPDATE SET market=excluded.market,navigation=excluded.navigation;`);
- async function make(id){await sql.query(`INSERT INTO "MarketOrder"(id,"userId","warehouseId","requestKey","totalMinor","currency","expiresAt") VALUES ($1,'buyer','wh',$2,10000,'RUB',now()+interval '30 min')`,[id,randomUUID()]);await sql.query(`INSERT INTO "MarketOrderLine"(id,"orderId","inventoryId","skuCode",title,variant,"priceMinor",quantity,"subtotalMinor") VALUES ($1,$2,'inv','QA-SKU','Тест','M',10000,1,10000)`,[randomUUID(),id]);await sql.query(`INSERT INTO "MarketSandboxCheckout"(id,"orderId",method,"warehouseId","locationLabel","goodsMinor","feeMinor","totalMinor","currency","updatedAt") VALUES ($1,$2,'PICKUP','wh','Тест',10000,0,10000,'RUB',now())`,[randomUUID(),id]);}
+ async function make(id){await sql.query(`INSERT INTO "MarketOrder"(id,"userId","warehouseId","requestKey","totalMinor","currency","expiresAt","receivingMethod","receivingStageId") VALUES ($1,'buyer','wh',$2,10000,'RUB',now()+interval '30 min','PICKUP',NULL)`,[id,randomUUID()]);await sql.query(`INSERT INTO "MarketOrderLine"(id,"orderId","inventoryId","skuCode",title,variant,"priceMinor",quantity,"subtotalMinor") VALUES ($1,$2,'inv','QA-SKU','Тест','M',10000,1,10000)`,[randomUUID(),id]);await sql.query(`INSERT INTO "MarketSandboxCheckout"(id,"orderId",method,"warehouseId","locationLabel","goodsMinor","feeMinor","totalMinor","currency","updatedAt") VALUES ($1,$2,'PICKUP','wh','Тест',10000,0,10000,'RUB',now())`,[randomUUID(),id]);}
  await make('one');await make('two');await make('three');const key=randomUUID();
  // Actual Nest routing and DTO validation; identities below are injected fixture identities, not a production JWT smoke.
  const {Test}=require('@nestjs/testing'),{ValidationPipe}=require('@nestjs/common'),supertest=require('supertest');
@@ -54,6 +54,29 @@ try{
  await assert.rejects(s.start('other','one',1,key),e=>e.getStatus()===404);assert.equal(calls.length,0);
  process.env.USD_MARKET_YOOKASSA_TEST_ENABLED='false';await assert.rejects(s.start('buyer','one',1,key));assert.equal(calls.length,0);process.env.USD_MARKET_YOOKASSA_TEST_ENABLED='true';
  await assert.rejects(s.availability('other','one'));assert.deepEqual(await s.availability('buyer','one'),{available:true,existing:false});assert.equal(calls.length,0);const origin=process.env.USD_YK_TEST_RETURN_ORIGIN;process.env.USD_YK_TEST_RETURN_ORIGIN='https://app.usd-russia.ru';assert.equal((await s.availability('buyer','one')).available,false);process.env.USD_YK_TEST_RETURN_ORIGIN=origin;
+ // The old imported/warehouse-only order could carry a mutable checkout
+ // without an approved receiving intent. Both HTTP admission routes must
+ // reject it before attestation or attempt creation; restore the fixture
+ // afterwards so every original positive scenario tests a valid reservation.
+ const intentState=async id=>({
+  order:await db.marketOrder.findUniqueOrThrow({where:{id},select:{state:true,receivingMethod:true,receivingStageId:true,checkout:{select:{method:true,eventId:true,version:true}}}}),
+  attempts:await db.marketProviderTestAttempt.count({where:{orderId:id}}),
+  events:await db.marketSandboxPaymentEvent.count({where:{checkout:{orderId:id}}}),
+  movements:await db.marketStockMovement.count(),
+  stock:await db.marketInventory.findUniqueOrThrow({where:{id:'inv'},select:{onHand:true,reserved:true}}),
+ });
+ const negativeBase='/market/sandbox/orders/three/provider-attempt';
+ for(const method of [null,'COURIER']){
+  await sql.query(`UPDATE "MarketOrder" SET "receivingMethod"=$1,"receivingStageId"=NULL WHERE id='three'`,[method]);
+  const before=await intentState('three'),beforeCalls=calls.length,beforePost=post;
+  assert.equal(before.attempts,0);
+  await http.get(negativeBase+'/availability').set('x-fixture-user','buyer').expect(200,{available:false,existing:false});
+  await http.post(negativeBase).set('x-fixture-user','buyer').send({version:1,requestKey:randomUUID()}).expect(409);
+  assert.equal(calls.length,beforeCalls,'invalid receiving intent must not contact test provider');assert.equal(post,beforePost);
+  assert.ok(!items.has('three'));assert.deepEqual(await intentState('three'),before,'no attempt, order, stock or ledger mutation');
+ }
+ await sql.query(`UPDATE "MarketOrder" SET "receivingMethod"='PICKUP',"receivingStageId"=NULL WHERE id='three'`);
+ await http.get(negativeBase+'/availability').set('x-fixture-user','buyer').expect(200,{available:true,existing:false});assert.equal(calls.length,0);
  await assert.rejects(s.start('buyer','one',2,key));assert.equal(post,0);
  let result=await Promise.all([s.start('buyer','one',1,key),s.start('buyer','one',1,key)]);assert.equal(post,1);assert.ok(result.some(r=>r.state==='PENDING'&&r.confirmationUrl));assert.equal((await s.status('buyer','one')).state,'PENDING');
  await sql.query(`UPDATE "SiteSettings" SET market=market || '{"storefrontPaused":true}'::jsonb WHERE id='default'`);assert.deepEqual(await s.availability('buyer','one'),{available:false,existing:true});assert.equal((await s.availability('buyer','two')).available,false);await sql.query(`UPDATE "SiteSettings" SET market=market || '{"storefrontPaused":false}'::jsonb WHERE id='default'`);
@@ -75,18 +98,20 @@ try{
  const eventBase='/market/sandbox/orders/held-event/provider-attempt',eventCfg={stageId:'qa-stage',warehouseId:'wh'};
  const setPickup=async pickup=>sql.query(`UPDATE "SiteSettings" SET market=(market-'eventPickup') || $1::jsonb WHERE id='default'`,[JSON.stringify(pickup===undefined?{}:{eventPickup:pickup})]);
  process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID='qa-stage';
- await make('held-event');await sql.query(`UPDATE "MarketSandboxCheckout" SET method='EVENT',"eventId"='qa-stage' WHERE "orderId"='held-event'`);
+ await make('held-event');await sql.query(`UPDATE "MarketOrder" SET "receivingMethod"='EVENT',"receivingStageId"='qa-stage' WHERE id='held-event'; UPDATE "MarketSandboxCheckout" SET method='EVENT',"eventId"='qa-stage' WHERE "orderId"='held-event'`);
  const ready=available=>http.get(eventBase+'/availability').set('x-fixture-user','buyer').expect(200,{available,existing:false});
  const attemptCount=async()=>Number((await sql.query(`SELECT count(*) FROM "MarketProviderTestAttempt" WHERE "orderId"='held-event'`)).rows[0].count);
  async function denied(reason){
-  const before=calls.length;await ready(false);
+  const before=calls.length,beforePost=post,beforeState=await intentState('held-event');await ready(false);
   await http.post(eventBase).set('x-fixture-user','buyer').send({version:1,requestKey:randomUUID()}).expect(409);
-  assert.equal(calls.length,before,'ineligible EVENT must not contact provider: '+reason);assert.equal(await attemptCount(),0,reason);
+  assert.equal(calls.length,before,'ineligible EVENT must not contact provider: '+reason);assert.equal(post,beforePost);assert.equal(await attemptCount(),0,reason);assert.deepEqual(await intentState('held-event'),beforeState,'no order, stock or ledger mutation: '+reason);
  }
  for(const config of [null,undefined,{stageId:'qa-next',warehouseId:'wh'},{stageId:'qa-stage',warehouseId:'elsewhere'}]){
   await setPickup(config);await denied('CMS '+JSON.stringify(config));
  }
  await setPickup(eventCfg);await ready(true);
+ await sql.query(`UPDATE "MarketOrder" SET "receivingStageId"='qa-next' WHERE id='held-event'`);await denied('reservation stage differs from checkout');
+ await sql.query(`UPDATE "MarketOrder" SET "receivingStageId"='qa-stage' WHERE id='held-event'`);await ready(true);
  process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID='qa-next';await denied('sandbox stage no longer enabled');process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID='qa-stage';
  for(const status of ['DRAFT','COMPLETED','CANCELLED']){
   await sql.query(`UPDATE "Stage" SET status=$1::"StageStatus" WHERE id='qa-stage'`,[status]);await denied(status);
@@ -117,6 +142,7 @@ try{
  assert.deepEqual(await s.availability('buyer','held-event'),{available:false,existing:true});
  assert.equal((await s.reconcile('buyer','held-event')).state,'PENDING');assert.equal(post,preRacePost+1);
  await (await import('./qa-market-provider-test-fulfillment.mjs')).testProviderFulfillment({http,db,sql,reservation,actor,paid,receipts,calls,items});
+ console.log('PASS receiving intent: legacy NULL, wrong method and wrong event rejected without provider, order, stock or ledger mutation.');
  console.log('PASS EVENT: CMS off/unset/remapped stage or warehouse, sandbox pin, draft/completed/cancelled/deleted stage, inactive warehouse, stage closure race, positive EVENT and read-only recovery.');
  console.log('PASS PostgreSQL + HTTP: owner/synthetic gate, snapshot version, concurrent/replayed attempts, cross-order key, lost POST read-only recovery after restart, separate fiscal verification, late payment, immutable identity, no order/stock mutations.');
 }finally{globalThis.fetch=old;await app?.close();await db.$disconnect();await sql.end();}
