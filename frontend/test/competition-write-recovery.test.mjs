@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matchSavedMeasurement, matchSavedInspection, needsWriteReadback, matchSavedOnSiteRegistration, matchSavedParticipantRegistration, recoveryRows, summarizeBulkInspectionReadback, compareRegistrationClasses, isMeasurementReceipt } from '../src/admin/competition-write-recovery.ts';
+import { matchSavedMeasurement, matchSavedInspection, needsWriteReadback, matchSavedOnSiteRegistration, matchSavedParticipantRegistration, recoveryRows, summarizeBulkInspectionReadback, compareRegistrationClasses, isMeasurementReceipt, measurementPostProcessingWarnings } from '../src/admin/competition-write-recovery.ts';
 
 const request = { registrationId:'reg', registrationClassId:'class', value:'151,125', notes:' Fixture ', place:'' };
 const row = { id:'result', registration:{id:'reg'}, registrationClassId:'class', value:'151.125', notes:'Fixture', place:2, createdByUserId:'judge' };
@@ -98,4 +98,10 @@ test('on-site readback compares the exact deferred equipment scope, including an
  assert.equal(matchSavedOnSiteRegistration([reg],{...attempt,deferredEquipmentClassIds:[]},'judge').state,'different');
  assert.equal(matchSavedOnSiteRegistration([reg],{...attempt,deferredEquipmentClassIds:['a']},'judge').state,'different');
  assert.equal(matchSavedOnSiteRegistration([{...reg,configurationSnapshot:{}}],{...attempt,deferredEquipmentClassIds:['b']},'judge').state,'different');
+});
+
+test('measurement receipt keeps derived-state warnings separate from committed write',()=>{
+ assert.deepEqual(measurementPostProcessingWarnings({id:'r',postProcessingWarnings:['Рекорд не пересчитан',null,'',42,'Места не пересчитаны']}),['Рекорд не пересчитан','Места не пересчитаны']);
+ assert.deepEqual(measurementPostProcessingWarnings({id:'r'}),[]);
+ assert.deepEqual(measurementPostProcessingWarnings(null),[]);
 });

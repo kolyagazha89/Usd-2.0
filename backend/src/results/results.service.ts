@@ -732,16 +732,9 @@ export class ResultsService {
       { isolationLevel: 'Serializable' },
     );
 
-    await this.recordsService.createFromResultIfEligible(result.result.id);
-    await this.rankingService.recalculateByStageClass(
-      result.stageId,
-      result.classId,
+    return this.finishCommittedResult(
+      result.result.id, result.stageId, result.classId, 'create',
     );
-    if (typeof this.emailNotifications?.recordSet === 'function') {
-      void Promise.resolve(this.emailNotifications.recordSet(result.result.id)).catch(() => undefined);
-    }
-
-    return this.findOneAdmin(result.result.id);
   }
 
   async update(
@@ -887,15 +880,44 @@ export class ResultsService {
       { isolationLevel: 'Serializable' },
     );
 
-    await this.recordsService.syncAfterResultUpdate(updated.result.id);
-    await this.rankingService.recalculateByStageClass(
-      updated.stageId,
-      updated.classId,
+    return this.finishCommittedResult(
+      updated.result.id, updated.stageId, updated.classId, 'update',
     );
-    if (typeof this.emailNotifications?.recordSet === 'function') {
-      void Promise.resolve(this.emailNotifications.recordSet(updated.result.id)).catch(() => undefined);
-    }
+  }
 
-    return this.findOneAdmin(updated.result.id);
+  private async finishCommittedResult(
+    resultId: string,
+    stageId: string,
+    classId: string,
+    operation: 'create' | 'update',
+  ) {
+    // The result and audit row are already committed. Derived-state failures
+    // must not masquerade as an uncommitted measurement or skip the other job.
+    const postProcessingWarnings: string[] = [];
+    let recordsReady = false;
+    try {
+      if (operation === 'create') {
+        await this.recordsService.createFromResultIfEligible(resultId);
+      } else {
+        await this.recordsService.syncAfterResultUpdate(resultId);
+      }
+      recordsReady = true;
+    } catch {
+      postProcessingWarnings.push(
+        'Результат сохранён. Пересчёт рекорда класса за всё время не подтверждён: сообщите администратору и проверьте рекорды.',
+      );
+    }
+    try {
+      await this.rankingService.recalculateByStageClass(stageId, classId);
+    } catch {
+      postProcessingWarnings.push(
+        'Результат сохранён. Пересчёт мест этого класса на этапе не подтверждён: сообщите администратору и проверьте протокол.',
+      );
+    }
+    if (recordsReady && typeof this.emailNotifications?.recordSet === 'function') {
+      void Promise.resolve(this.emailNotifications.recordSet(resultId)).catch(() => undefined);
+    }
+    const result = await this.findOneAdmin(resultId);
+    return postProcessingWarnings.length ? { ...result, postProcessingWarnings } : result;
   }
 }
