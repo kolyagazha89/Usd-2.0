@@ -7,7 +7,7 @@ import {seasonSeriesOptions,seasonYearInput,parseSeasonYearReadiness,parseScoped
 import {stageScheduleAdminView} from './stage-schedule-admin-view';
 import './country-tariff-admin.css';
 
-type CountryRow={countryCode:string;countryName:string;currencyCode:string;locales:string[];countryEnabled:boolean;seriesCode:string|null;seriesName:string|null;seriesEnabled:boolean|null;editable:boolean};
+type CountryRow={countryCode:string;countryName:string;currencyCode:string;locales:string[];countryEnabled:boolean;seriesCode:string|null;seriesName:string|null;seriesEnabled:boolean|null;editable:boolean;editVersion?:string|null};
 type Catalog={version:number;capability:string;countries:CountryRow[];internationalSeries:{code:string;name:string;isEnabled:boolean}[]};
 type Tariff={id:string;revision:number;currencyCode:string;currencyExponent:number;enabled:boolean;baseMinor:string;additionalClassMinor:string;createdAt:string};
 type PriceCountry={code:string;name:string;isEnabled:boolean;currencyCode:string;currencyExponent:number|null;expectedCurrencyExponent:number|null;current:Tariff|null};
@@ -35,22 +35,31 @@ function ReadState({loading,error,retry}:{loading:boolean;error:string;retry:()=
 }
 function TariffBadge({tariff}:{tariff:Tariff|null|undefined}){return <span className={'badge '+(tariff?.enabled?'good':'')}>{!tariff?'Не задан':tariff.enabled?'Ред. '+tariff.revision:'Выключен · ред. '+tariff.revision}</span>}
 function TariffSummary({tariff}:{tariff:Tariff|null|undefined}){return <div className="usd-fee-summary"><TariffBadge tariff={tariff}/>{tariff&&<span>{formatMinor(tariff.baseMinor,tariff.currencyExponent,tariff.currencyCode)} + {formatMinor(tariff.additionalClassMinor,tariff.currencyExponent,tariff.currencyCode)} за доп. класс</span>}</div>}
+const isEditVersion=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 const emptyDraft={countryCode:'',countryName:'',currencyCode:'',seriesCode:'',seriesName:'',locales:''};
-function CatalogForm({row,onSaved}:{row:CountryRow|null;onSaved:()=>void}){
+function CatalogForm({row,onSaved,onLockChange}:{row:CountryRow|null;onSaved:()=>void;onLockChange:(locked:boolean)=>void}){
  const [form,setForm]=useState(()=>row?{countryCode:row.countryCode,countryName:row.countryName,currencyCode:row.currencyCode,seriesCode:row.seriesCode??'',seriesName:row.seriesName??'',locales:row.locales.join(', ')}:emptyDraft);
- const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[needsRefresh,setNeedsRefresh]=useState(false);
  const lock=useRef(false);
- const editable=!row||row.editable===true&&!row.countryEnabled&&row.seriesEnabled===false;
+ const editable=!row||row.editable===true&&row.countryEnabled===false&&row.seriesEnabled===false&&isEditVersion(row.editVersion);
  const values={...form,countryCode:form.countryCode.trim().toUpperCase(),currencyCode:form.currencyCode.trim().toUpperCase(),seriesCode:form.seriesCode.trim().toUpperCase(),countryName:form.countryName.trim(),seriesName:form.seriesName.trim(),locales:form.locales.split(',').map(x=>x.trim()).filter(Boolean)};
  const valid=values.countryName.length>0&&values.seriesName.length>0&&values.locales.length>0&&values.locales.length<=8&&/^[A-Z]{2}$/.test(values.countryCode)&&/^[A-Z]{3}$/.test(values.currencyCode)&&/^[A-Z][A-Z0-9_-]{1,31}$/.test(values.seriesCode);
- async function submit(event:FormEvent){event.preventDefault();if(!valid||!editable||lock.current)return;lock.current=true;setBusy(true);setError('');setNotice('');
-  try{if(row)await apiPatch(draftPath+'/'+pathId(row.countryCode),{countryName:values.countryName,seriesName:values.seriesName,locales:values.locales});else await apiPost(draftPath,values);setNotice('Черновик сохранён. Публикация не изменена.');if(!row)setForm(emptyDraft);onSaved();}
-  catch(e){setError(statusOf(e)===409?'Конфликт данных. Обновите справочник, прежде чем повторять сохранение.':errorText(e));}
-  finally{lock.current=false;setBusy(false);}
+ async function submit(event:FormEvent){event.preventDefault();if(!valid||!editable||needsRefresh||lock.current)return;lock.current=true;onLockChange(true);setBusy(true);setError('');setNotice('');
+  let unlock=true;
+  try{
+   const result=row?await apiPatch<CountryRow>(draftPath+'/'+pathId(row.countryCode),{expectedEditVersion:row.editVersion,countryName:values.countryName,seriesName:values.seriesName,locales:values.locales}):await apiPost<CountryRow>(draftPath,values);
+   const canonicalLocales=values.locales.map(value=>Intl.getCanonicalLocales(value)[0]);
+   if(!result||result.countryCode!==values.countryCode||result.currencyCode!==values.currencyCode||result.seriesCode!==values.seriesCode||result.countryName!==values.countryName.normalize('NFC')||result.seriesName!==values.seriesName.normalize('NFC')||JSON.stringify(result.locales)!==JSON.stringify(canonicalLocales)||result.countryEnabled!==false||result.seriesEnabled!==false||result.editable!==true||!isEditVersion(result.editVersion))throw Error('Ответ не подтверждает сохранённый черновик.');
+   setNotice('Черновик сохранён. Публикация не изменена.');if(!row)setForm(emptyDraft);onSaved();
+  }
+  catch(e){const status=statusOf(e);if(status===409){unlock=false;setNeedsRefresh(true);setError('Конфликт данных. Обновите справочник, прежде чем повторять сохранение.');}
+   else if(status===400){setError(errorText(e));}
+   else{unlock=false;setNeedsRefresh(true);setError('Сохранение не подтверждено. Изменения могли сохраниться. Обновите справочник перед повторной записью.');}}
+  finally{lock.current=false;setBusy(false);if(unlock)onLockChange(false);}
  }
  const field=(key:keyof typeof emptyDraft,label:string,placeholder='',limit=120,immutable=false)=><label>{label}<input required maxLength={limit} value={form[key]} placeholder={placeholder} readOnly={!!row&&immutable} onChange={e=>setForm(f=>({...f,[key]:e.target.value}))}/></label>;
- return <section className="panel usd-fee-card"><h2>{row?'Карточка страны':'Новый черновик страны'}</h2><p className="usd-fee-muted">{editable?'Коды страны, серии и валюты после создания неизменяемы.':'Действующая страна или серия: в этом разделе доступен только просмотр.'}</p>
-  <form onSubmit={submit}><fieldset disabled={busy||!editable} className="usd-fee-fields"><legend className="sr-only">Данные страны и серии</legend>
+ return <section className="panel usd-fee-card"><h2>{row?'Карточка страны':'Новый черновик страны'}</h2><p className="usd-fee-muted">{editable?'Коды страны, серии и валюты после создания неизменяемы.':'Редактирование недоступно: нужна актуальная версия отключённой страны и серии.'}</p>
+  <form onSubmit={submit}><fieldset disabled={busy||!editable||needsRefresh} className="usd-fee-fields"><legend className="sr-only">Данные страны и серии</legend>
    {field('countryCode','Код страны (ISO 3166-1)','BY',2,true)}
    {field('countryName','Название страны','Беларусь')}
    {field('currencyCode','Валюта (ISO 4217)','BYN',3,true)}
@@ -58,7 +67,7 @@ function CatalogForm({row,onSaved}:{row:CountryRow|null;onSaved:()=>void}){
    {field('seriesName','Название национальной серии','USD Беларусь',160)}
    {field('locales','Языковые теги через запятую','be-BY, ru-BY',300)}
   </fieldset>{error&&<><p className="usd-fee-error" role="alert">{error}</p><button type="button" className="secondary-button" onClick={onSaved}>Обновить справочник</button></>}{notice&&<p role="status">{notice}</p>}
-   {editable&&<button type="submit" className="primary-button" disabled={!valid||busy}><Save size={16}/>{busy?'Сохранение…':row?'Сохранить черновик':'Создать отключённый черновик'}</button>}</form>
+   {editable&&<button type="submit" className="primary-button" disabled={!valid||busy||needsRefresh}><Save size={16}/>{busy?'Сохранение…':row?'Сохранить черновик':'Создать отключённый черновик'}</button>}</form>
  </section>;
 }
 function InternationalHostCheck({option,season,countries}:{option:SeasonSeriesOption;season:ScopedSeason;countries:CountryRow[]}){
@@ -102,16 +111,17 @@ function SeasonYearReadiness({catalog}:{catalog:Catalog}){
  </section>;
 }
 function CatalogPane(){
- const [refresh,setRefresh]=useState(0),[code,setCode]=useState(''),[creating,setCreating]=useState(false);
+ const [refresh,setRefresh]=useState(0),[code,setCode]=useState(''),[creating,setCreating]=useState(false),[navigationLocked,setNavigationLocked]=useState(false);
+ const reload=()=>{setNavigationLocked(false);setRefresh(x=>x+1)};
  const read=useRead<Catalog>(catalogPath,refresh);const valid=read.data?.version===1&&read.data.capability==='DRAFT_ADMIN_ONLY'&&Array.isArray(read.data.countries)&&Array.isArray(read.data.internationalSeries);
  const rows=valid?read.data!.countries:[];
  const current=rows.find(row=>row.countryCode===code);
- return <><section className="panel usd-fee-card"><div className="usd-fee-heading"><div><h2>Страны и национальные серии</h2><p className="usd-fee-muted">Настройка черновиков. Создание не включает страну или серию на публичном сайте.</p></div><button type="button" className="secondary-button" disabled={!valid} onClick={()=>{setCode('');setCreating(true)}}><Plus size={16}/>Добавить страну</button></div>
+ return <><section className="panel usd-fee-card"><div className="usd-fee-heading"><div><h2>Страны и национальные серии</h2><p className="usd-fee-muted">Настройка черновиков. Создание не включает страну или серию на публичном сайте.</p></div><button type="button" className="secondary-button" disabled={!valid||navigationLocked} onClick={()=>{setCode('');setCreating(true)}}><Plus size={16}/>Добавить страну</button></div>
   <ReadState {...read} retry={()=>setRefresh(x=>x+1)}/>
   {read.data&&!valid&&<p className="usd-fee-error" role="alert">Справочник недоступен: сервер вернул неподдерживаемый формат.</p>}
-  {valid&&(rows.length?<div className="usd-fee-list">{rows.map(row=><button type="button" className="usd-fee-select-row" key={row.countryCode} aria-pressed={current?.countryCode===row.countryCode&&!creating} onClick={()=>{setCode(row.countryCode);setCreating(false)}}><span><strong>{row.countryName}</strong><small>{row.countryCode} · {row.currencyCode} · {row.seriesName??'Нет национальной серии'}</small></span><span className={'badge '+(row.countryEnabled||row.seriesEnabled?'good':'')}>{row.editable&&!row.countryEnabled&&row.seriesEnabled===false?'Черновик':'Только просмотр'}</span></button>)}</div>:<p className="usd-fee-empty">Страны ещё не созданы.</p>)}
+  {valid&&(rows.length?<div className="usd-fee-list">{rows.map(row=><button type="button" className="usd-fee-select-row" key={row.countryCode} disabled={navigationLocked} aria-pressed={current?.countryCode===row.countryCode&&!creating} onClick={()=>{setCode(row.countryCode);setCreating(false)}}><span><strong>{row.countryName}</strong><small>{row.countryCode} · {row.currencyCode} · {row.seriesName??'Нет национальной серии'}</small></span><span className={'badge '+(row.countryEnabled||row.seriesEnabled?'good':'')}>{row.editable&&!row.countryEnabled&&row.seriesEnabled===false&&isEditVersion(row.editVersion)?'Черновик':'Только просмотр'}</span></button>)}</div>:<p className="usd-fee-empty">Страны ещё не созданы.</p>)}
   {valid&&read.data!.internationalSeries.length>0&&<div className="usd-fee-international"><h3>Международные серии</h3>{read.data!.internationalSeries.map(s=><p key={s.code}>{s.name} · {s.code} <span className="badge">{s.isEnabled?'Активна':'Отключена'}</span></p>)}</div>}
- </section>{valid&&(creating||current)&&<CatalogForm key={creating?'new':current!.countryCode} row={creating?null:current!} onSaved={()=>setRefresh(x=>x+1)}/>} {valid&&<SeasonYearReadiness catalog={read.data!}/>}</>;
+ </section>{valid&&(creating||current)&&<CatalogForm key={creating?'new':current!.countryCode+':'+(current!.editVersion??'read-only')} row={creating?null:current!} onSaved={reload} onLockChange={setNavigationLocked}/>} {valid&&<SeasonYearReadiness catalog={read.data!}/>}</>;
 }
 function validHistory(value:FeeHistory|undefined):value is FeeHistory{return !!value&&Array.isArray(value.items)&&(value.nextBeforeRevision===null||Number.isSafeInteger(value.nextBeforeRevision)&&value.nextBeforeRevision>0)}
 function historyUrl(endpoint:string,before:number){return endpoint+'?beforeRevision='+encodeURIComponent(String(before))}

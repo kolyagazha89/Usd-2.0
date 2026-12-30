@@ -17,7 +17,7 @@ const EDIT_KEYS = ['countryName','seriesName','locales'] as const;
 export type CountryDraftInput = {
  countryCode:string;countryName:string;currencyCode:string;seriesCode:string;seriesName:string;locales:string[];
 };
-export type CountryDraftEdit = Partial<Pick<CountryDraftInput,typeof EDIT_KEYS[number]>>;
+export type CountryDraftEdit = Partial<Pick<CountryDraftInput,typeof EDIT_KEYS[number]>> & {expectedEditVersion:string};
 
 function invalid(message:string):never {throw new BadRequestException(message);}
 function objectInput(value:unknown,keys:readonly string[],requireAll:boolean):Record<string,unknown>{
@@ -70,7 +70,9 @@ export function readCountryDraft(value:unknown):CountryDraftInput{
  };
 }
 export function readCountryDraftEdit(value:unknown):CountryDraftEdit{
- const row=objectInput(value,EDIT_KEYS,false),edit:CountryDraftEdit={};
+ const row=objectInput(value,[...EDIT_KEYS,'expectedEditVersion'],false);
+ if(typeof row.expectedEditVersion!=='string'||!/^[a-f0-9]{64}$/.test(row.expectedEditVersion)||!EDIT_KEYS.some(key=>Object.hasOwn(row,key)))return invalid('Укажите актуальную версию и данные черновика');
+ const edit:CountryDraftEdit={expectedEditVersion:row.expectedEditVersion};
  if(Object.prototype.hasOwnProperty.call(row,'countryName'))edit.countryName=label(row.countryName,120);
  if(Object.prototype.hasOwnProperty.call(row,'seriesName'))edit.seriesName=label(row.seriesName,160);
  if(Object.prototype.hasOwnProperty.call(row,'locales'))edit.locales=locales(row.locales);

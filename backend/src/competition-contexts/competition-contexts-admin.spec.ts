@@ -99,19 +99,49 @@ describe('permanent global administration of disabled national drafts',()=>{
     ],internationalSeries:[{code:'INT',name:'International',isEnabled:false}]});
     expect(tx.country.findMany).toHaveBeenCalledWith(expect.objectContaining({orderBy:{code:'asc'}}));
   });
+  it('refuses a stale or missing edit snapshot before any mutation or audit',async()=>{
+    const {service,tx,row}=setup();
+    await expect(service.editDraft(admin,'BY',{countryName:'No snapshot'})).rejects.toMatchObject({status:400});
+    const catalog=await service.adminCatalog(admin);
+    const token=catalog.countries[0].editVersion;
+    expect(token).toMatch(/^[a-f0-9]{64}$/);
+    tx.country.findUnique.mockResolvedValueOnce({...row,name:'Concurrent country rename'});
+    await expect(service.editDraft(admin,'BY',{expectedEditVersion:token,countryName:'Old form'})).rejects.toMatchObject({status:409});
+    expect(tx.country.updateMany).not.toHaveBeenCalled();expect(tx.competitionSeries.updateMany).not.toHaveBeenCalled();expect(tx.auditLog.create).not.toHaveBeenCalled();
+  });
+  it('binds the snapshot to every editable field and the exact immutable context',async()=>{
+    const {service,tx,row}=setup();
+    const token=(await service.adminCatalog(admin)).countries[0].editVersion;
+    for(const changed of [
+      {...row,locales:['ru-BY','be-BY']},
+      {...row,nationalSeries:{...row.nationalSeries,name:'Other series name'}},
+      {...row,currencyCode:'EUR'},
+      {...row,nationalSeries:{...row.nationalSeries,code:'OTHER_BY'}},
+    ]){
+      tx.country.findUnique.mockResolvedValueOnce(changed);
+      await expect(service.editDraft(admin,'BY',{expectedEditVersion:token,countryName:changed.name})).rejects.toMatchObject({status:409});
+    }
+    tx.country.findMany.mockResolvedValueOnce([{...row,code:'CA',nationalSeries:{...row.nationalSeries,code:'CA',countryCode:'CA'}}]);
+    const other=(await service.adminCatalog(admin)).countries[0].editVersion;
+    expect(other).not.toEqual(token);
+    await expect(service.editDraft(admin,'BY',{expectedEditVersion:other,countryName:row.name})).rejects.toMatchObject({status:409});
+    for(const expectedEditVersion of [null,'','A'.repeat(64),'a'.repeat(63),123])await expect(service.editDraft(admin,'BY',{expectedEditVersion,countryName:row.name})).rejects.toMatchObject({status:400});
+    await expect(service.editDraft(admin,'BY',{expectedEditVersion:token})).rejects.toMatchObject({status:400});
+    expect(tx.country.updateMany).not.toHaveBeenCalled();expect(tx.competitionSeries.updateMany).not.toHaveBeenCalled();expect(tx.auditLog.create).not.toHaveBeenCalled();
+  });
   it('locks fresh country and series, edits only labels/locales, audits before/after',async()=>{
-    const {service,tx,row}=setup();tx.country.findUnique.mockResolvedValueOnce(row).mockResolvedValueOnce({...row,name:'Новая Беларусь',locales:['be-BY'],nationalSeries:{...row.nationalSeries,name:'Шоу'}});
-    expect(await service.editDraft(admin,'BY',{countryName:'Новая Беларусь',locales:['be-by'],seriesName:'Шоу'})).toMatchObject({countryName:'Новая Беларусь',seriesName:'Шоу',locales:['be-BY']});
+    const {service,tx,row}=setup();const expectedEditVersion=(await service.adminCatalog(admin)).countries[0].editVersion;tx.$queryRaw.mockClear();tx.country.findUnique.mockResolvedValueOnce(row).mockResolvedValueOnce({...row,name:'Новая Беларусь',locales:['be-BY'],nationalSeries:{...row.nationalSeries,name:'Шоу'}});
+    expect(await service.editDraft(admin,'BY',{expectedEditVersion,countryName:'Новая Беларусь',locales:['be-by'],seriesName:'Шоу'})).toMatchObject({countryName:'Новая Беларусь',seriesName:'Шоу',locales:['be-BY']});
     expect(tx.$queryRaw).toHaveBeenCalledTimes(3);
     expect(tx.country.updateMany).toHaveBeenCalledWith({where:{code:'BY',isEnabled:false},data:{name:'Новая Беларусь',locales:['be-BY']}});
     expect(tx.competitionSeries.updateMany).toHaveBeenCalledWith({where:{code:'USD_BY',kind:'NATIONAL',countryCode:'BY',isEnabled:false},data:{name:'Шоу'}});
     expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({action:'COUNTRY_DRAFT_UPDATED',userId:admin.sub,metadata:expect.objectContaining({before:expect.objectContaining({countryName:'Беларусь'}),after:expect.objectContaining({countryName:'Новая Беларусь'})})})}));
   });
   it('refuses enabled, incomplete or malformed relation and never changes flags',async()=>{
-    const {service,tx,row}=setup();
+    const {service,tx,row}=setup();const expectedEditVersion=(await service.adminCatalog(admin)).countries[0].editVersion;
     for(const invalid of [{...row,isEnabled:true},{...row,nationalSeries:null},{...row,nationalSeries:{...row.nationalSeries,isEnabled:true}},{...row,nationalSeries:{...row.nationalSeries,kind:'INTERNATIONAL'}},{...row,nationalSeries:{...row.nationalSeries,countryCode:'RU'}}]){
       tx.country.findUnique.mockResolvedValueOnce(invalid);
-      await expect(service.editDraft(admin,'BY',{countryName:'New'})).rejects.toMatchObject({status:409});
+      await expect(service.editDraft(admin,'BY',{expectedEditVersion,countryName:'New'})).rejects.toMatchObject({status:409});
     }
     await expect(service.editDraft(admin,'BY',{currencyCode:'RUB'})).rejects.toMatchObject({status:400});
     await expect(service.editDraft(admin,'BY',{isEnabled:true})).rejects.toMatchObject({status:400});
@@ -119,8 +149,8 @@ describe('permanent global administration of disabled national drafts',()=>{
     expect(tx.country.updateMany).not.toHaveBeenCalled();expect(tx.auditLog.create).not.toHaveBeenCalled();
   });
   it('unknown valid country returns 404, and invalid path never becomes an alias',async()=>{
-    const {service,tx}=setup();tx.country.findUnique.mockResolvedValueOnce(null);
-    await expect(service.editDraft(admin,'CA',{countryName:'New'})).rejects.toMatchObject({status:404});
+    const {service,tx}=setup();const expectedEditVersion=(await service.adminCatalog(admin)).countries[0].editVersion;tx.country.findUnique.mockResolvedValueOnce(null);
+    await expect(service.editDraft(admin,'CA',{expectedEditVersion,countryName:'New'})).rejects.toMatchObject({status:404});
     await expect(service.editDraft(admin,'by',{countryName:'New'})).rejects.toMatchObject({status:400});
     await expect(service.editDraft(admin,'ZZ',{countryName:'New'})).rejects.toMatchObject({status:400});
     expect(tx.country.updateMany).not.toHaveBeenCalled();expect(tx.auditLog.create).not.toHaveBeenCalled();
@@ -131,11 +161,11 @@ describe('permanent global administration of disabled national drafts',()=>{
     expect(transaction).toHaveBeenCalledTimes(1);expect(tx.country.create).not.toHaveBeenCalled();
   });
   it('no-op edit writes nothing; a racing affected-row mismatch aborts without an audit',async()=>{
-    const {service,tx}=setup();
-    await expect(service.editDraft(admin,'BY',{countryName:'Беларусь'})).resolves.toMatchObject({countryName:'Беларусь'});
+    const {service,tx}=setup();const expectedEditVersion=(await service.adminCatalog(admin)).countries[0].editVersion;
+    await expect(service.editDraft(admin,'BY',{expectedEditVersion,countryName:'Беларусь'})).resolves.toMatchObject({countryName:'Беларусь'});
     expect(tx.country.updateMany).not.toHaveBeenCalled();expect(tx.auditLog.create).not.toHaveBeenCalled();
     tx.country.updateMany.mockResolvedValueOnce({count:0});
-    await expect(service.editDraft(admin,'BY',{countryName:'New'})).rejects.toMatchObject({status:409});
+    await expect(service.editDraft(admin,'BY',{expectedEditVersion,countryName:'New'})).rejects.toMatchObject({status:409});
     expect(tx.auditLog.create).not.toHaveBeenCalled();
   });
 });

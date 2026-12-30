@@ -67,17 +67,19 @@ suite('global DRAFT country catalog on real PostgreSQL 18 and HTTP authorization
   const publicBefore=(await http().get(base+'/public').expect('Cache-Control','no-store').expect(200)).body;
   expect(publicBefore.scopes.map((row:{code:string})=>row.code)).toEqual(['RU']);
   const created=(await create(draft).expect('Cache-Control','no-store').expect(201)).body;
-  expect(created).toEqual({countryCode:'BY',countryName:'Беларусь',currencyCode:'BYN',locales:['be-BY','ru-BY'],countryEnabled:false,seriesCode:'USD_BY',seriesName:'USD Беларусь',seriesEnabled:false,editable:true});
+  expect(created).toEqual({editVersion:expect.stringMatching(/^[a-f0-9]{64}$/),countryCode:'BY',countryName:'Беларусь',currencyCode:'BYN',locales:['be-BY','ru-BY'],countryEnabled:false,seriesCode:'USD_BY',seriesName:'USD Беларусь',seriesEnabled:false,editable:true});
   const persisted=await db.country.findUniqueOrThrow({where:{code:'BY'},include:{nationalSeries:true}});
   expect(persisted).toMatchObject({currencyCode:'BYN',isEnabled:false,nationalSeries:{code:'USD_BY',countryCode:'BY',kind:'NATIONAL',isEnabled:false}});
-  const changed=(await edit({countryName:'Беларусь (черновик)',seriesName:'USD BY',locales:['be-BY']}).expect(200)).body;
+  const changed=(await edit({expectedEditVersion:created.editVersion,countryName:'Беларусь (черновик)',seriesName:'USD BY',locales:['be-BY']}).expect(200)).body;
   expect(changed).toMatchObject({countryName:'Беларусь (черновик)',seriesName:'USD BY',locales:['be-BY'],seriesCode:'USD_BY',currencyCode:'BYN'});
   const catalog=await auth(http().get(base+'/admin/catalog')).expect('Cache-Control','no-store').expect(200);
   expect(catalog.body.countries.find((row:{countryCode:string})=>row.countryCode==='BY')).toEqual(changed);
   const logs=await db.auditLog.findMany({where:{entity:'Country',entityId:'BY'},orderBy:{createdAt:'asc'}});
   expect(logs).toHaveLength(2);
   expect(logs.map(row=>({userId:row.userId,action:row.action}))).toEqual(expect.arrayContaining([{userId:actor,action:'COUNTRY_DRAFT_CREATED'},{userId:actor,action:'COUNTRY_DRAFT_UPDATED'}]));
-  await edit({countryName:changed.countryName}).expect(200);
+  await edit({expectedEditVersion:created.editVersion,countryName:'STALE'}).expect(409);
+  await edit({countryName:'MISSING'}).expect(400);
+  await edit({expectedEditVersion:changed.editVersion,countryName:changed.countryName}).expect(200);
   expect(await db.auditLog.count({where:{entity:'Country',entityId:'BY'}})).toBe(2);
   // A raw accidental activation cannot bypass this phase's fixed public boundary.
   await db.country.update({where:{code:'BY'},data:{isEnabled:true}});
@@ -86,12 +88,22 @@ suite('global DRAFT country catalog on real PostgreSQL 18 and HTTP authorization
    expect((await http().get(base+'/public').expect(200)).body).toEqual(publicBefore);
    const enabled=(await auth(http().get(base+'/admin/catalog')).expect(200)).body.countries.find((row:{countryCode:string})=>row.countryCode==='BY');
    expect(enabled).toMatchObject({countryEnabled:true,seriesEnabled:true,editable:false});
-   await edit({seriesName:'Forbidden active edit'}).expect(409);
+   await edit({expectedEditVersion:changed.editVersion,seriesName:'Forbidden active edit'}).expect(409);
   }finally{
    await db.country.update({where:{code:'BY'},data:{isEnabled:false}});
    await db.competitionSeries.update({where:{code:'USD_BY'},data:{isEnabled:false}});
   }
   expect(await db.auditLog.count({where:{entity:'Country',entityId:'BY'}})).toBe(2);
+ });
+ it('allows only one concurrent editor holding the same snapshot, audits exactly the winner',async()=>{
+  const read=(await auth(http().get(base+'/admin/catalog')).expect(200)).body.countries.find((row:{countryCode:string})=>row.countryCode==='BY');
+  const before=await db.auditLog.count({where:{entity:'Country',entityId:'BY'}});
+  const attempts=await Promise.all([edit({expectedEditVersion:read.editVersion,countryName:'First editor'}),edit({expectedEditVersion:read.editVersion,seriesName:'Second editor'})]);
+  expect(attempts.map(r=>r.status).sort()).toEqual([200,409]);
+  const winner=attempts.find(r=>r.status===200)!.body;
+  expect(winner.editVersion).not.toEqual(read.editVersion);
+  expect((await auth(http().get(base+'/admin/catalog')).expect(200)).body.countries.find((row:{countryCode:string})=>row.countryCode==='BY')).toEqual(winner);
+  expect(await db.auditLog.count({where:{entity:'Country',entityId:'BY'}})).toBe(before+1);
  });
  it('validates strict payload and query, rolls back a partially attempted pair on unique conflict, no activation/delete endpoints',async()=>{
   for(const invalid of [{countryCode:'EU'},{currencyCode:'XYZ'},{locales:['be-BY','BE-by']},{isEnabled:true},{country_code:'BY'}])await create({...draft,...invalid}).expect(400);

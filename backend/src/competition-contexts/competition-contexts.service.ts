@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {preflightInternationalHost} from './international-host-preflight';
 import {listScopedStages} from './scoped-stage-catalog-read';
 import {createScopedStageDraft} from './scoped-stage-draft';
@@ -20,11 +21,16 @@ type AdminActor = AuthenticatedRequest['user'];
 function draftProjection(row:CatalogCountry){
  const series=row.nationalSeries;
  const canonical=series?.kind==='NATIONAL'&&series.countryCode===row.code?series:null;
- return {
+ const projection={
   countryCode:row.code,countryName:row.name,currencyCode:row.currencyCode,locales:row.locales,
   countryEnabled:row.isEnabled,seriesCode:canonical?.code??null,seriesName:canonical?.name??null,
   seriesEnabled:canonical?.isEnabled??null,editable:!!canonical&&!row.isEnabled&&!canonical.isEnabled,
  };
+ // A content snapshot, not an authorization token or monotonic revision.
+ // Include immutable context and flags to prevent applying a stale form to
+ // a changed country/series pair. Exact unchanged state can be edited.
+ const editVersion=projection.editable?createHash('sha256').update('usd-country-draft-v1:'+JSON.stringify(projection)).digest('hex'):null;
+ return {...projection,editVersion};
 }
 function assertGlobalAdmin(actor:AdminActor|undefined){
  if(process.env.USD_VENUE_LAN_MODE==='true'||!actor||actor.role!=='ADMIN'||actor.sportAuthorityMode!=='LEGACY_RU'||
@@ -165,6 +171,7 @@ export class CompetitionContextsService {
     if(!current)throw new NotFoundException('Страна не найдена');
     const before=draftProjection(current);
     if(!before.editable||!before.seriesCode)throw new ConflictException('Изменять можно только отключённый черновик страны и её национальной серии');
+    if(before.editVersion!==edit.expectedEditVersion)throw new ConflictException('Черновик изменился. Обновите каталог.');
     const countryData:Prisma.CountryUpdateManyMutationInput={};
     if(edit.countryName!==undefined&&edit.countryName!==current.name)countryData.name=edit.countryName;
     if(edit.locales!==undefined&&JSON.stringify(edit.locales)!==JSON.stringify(current.locales))countryData.locales=edit.locales;
