@@ -10,6 +10,16 @@ export function isHiddenProfileForParticipant(participantId:unknown,response:unk
  return effectivePublicationVisibility(participantId,response)===false;
 }
 
+// A failed, malformed, or account-mismatched response is not a public profile.
+export async function readPrivacyNoticeVisibility(participantId:unknown,read:()=>Promise<unknown>):Promise<boolean|undefined>{
+ try{return effectivePublicationVisibility(participantId,await read());}catch{return undefined;}
+}
+
+// Initial read plus three finite retries; never poll indefinitely for consent.
+export function privacyNoticeRetryDelay(unknownReads:number):number|null{
+ return [0,1000,3000,10000][unknownReads]??null;
+}
+
 import type {PublicationChoices} from './publication-consent-model';
 
 export function canonicalConsentDraft(
