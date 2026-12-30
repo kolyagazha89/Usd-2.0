@@ -3,10 +3,10 @@ import {createPortal} from 'react-dom';
 import {ArrowRight,EyeOff,X} from 'lucide-react';
 import {apiGet} from '../api';
 import InternalLink from '../navigation/InternalLink';
-import {isHiddenProfileForParticipant} from './profile-privacy-model';
+import {readPrivacyNoticeVisibility,privacyNoticeRetryDelay} from './profile-privacy-model';
 import './profile-privacy-notice.css';
 
-export type PrivacyNoticeSession={participantId:string;shown:boolean;read:Promise<boolean>|null};
+export type PrivacyNoticeSession={participantId:string;shown:boolean;read:Promise<boolean|undefined>|null;unknownReads?:number;retryAt?:number};
 const SETTINGS='/participant?tab=profile&section=consents';
 const DURATION=5000,EXIT=220;
 function obstructed(){
@@ -48,27 +48,38 @@ export default function ProfilePrivacyNotice({session,member,go}:{session:Privac
 
  useEffect(()=>{
   if(phase!=='waiting'||session.shown)return;
-  let active=true,frame=0,pending:Promise<boolean>|null=null;
+  let active=true,frame=0,retryTimer=0,pending:Promise<boolean|undefined>|null=null;
   const check=()=>{
-   if(!active||session.shown||obstructed()||pending)return;
-   // Read only just before an unobstructed display. Do not retain a stale
-   // private verdict while a cookie/modal/form blocks the entry reminder.
-   const request=session.read??=apiGet<unknown>('/participants/me/publication-consent').then(result=>isHiddenProfileForParticipant(session.participantId,result)).catch(()=>false);
+   window.clearTimeout(retryTimer);retryTimer=0;
+   if(!active||session.shown||obstructed()||pending||navigator.onLine===false||privacyNoticeRetryDelay(session.unknownReads??0)===null)return;
+   const wait=Math.max(0,(session.retryAt??0)-Date.now());
+   if(wait>0){retryTimer=window.setTimeout(schedule,wait);return;}
+   // Never cache a private verdict across an obstructed entry. Unknown is
+   // neither public nor hidden, and has a strictly bounded retry budget.
+   const request=session.read??=readPrivacyNoticeVisibility(session.participantId,()=>apiGet<unknown>('/participants/me/publication-consent'));
    pending=request;
-   void request.then(hidden=>{
+   void request.then(visibility=>{
     if(!active)return;
     pending=null;if(session.read===request)session.read=null;
-    if(session.shown||obstructed())return;
-    session.shown=true;setPhase(hidden?'visible':'done');
+    if(session.shown)return;
+    if(visibility===undefined){
+     session.unknownReads=(session.unknownReads??0)+1;
+     const delay=privacyNoticeRetryDelay(session.unknownReads);
+     if(delay!==null){session.retryAt=Date.now()+delay;schedule();}
+     return;
+    }
+    session.unknownReads=0;session.retryAt=0;
+    if(obstructed())return;
+    session.shown=true;setPhase(visibility===false?'visible':'done');
    });
   };
   const schedule=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(check)};
   // Respect login/consent overlays and avoid a notice over an active editor.
   const observer=new MutationObserver(schedule);
   observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open','aria-modal','aria-expanded']});
-  window.addEventListener('focusin',schedule);window.addEventListener('focusout',schedule);document.addEventListener('visibilitychange',schedule);
+  window.addEventListener('focusin',schedule);window.addEventListener('focusout',schedule);window.addEventListener('online',schedule);document.addEventListener('visibilitychange',schedule);
   schedule();
-  return()=>{active=false;if(pending&&session.read===pending)session.read=null;observer.disconnect();cancelAnimationFrame(frame);window.removeEventListener('focusin',schedule);window.removeEventListener('focusout',schedule);document.removeEventListener('visibilitychange',schedule)};
+  return()=>{active=false;window.clearTimeout(retryTimer);if(pending&&session.read===pending)session.read=null;observer.disconnect();cancelAnimationFrame(frame);window.removeEventListener('focusin',schedule);window.removeEventListener('focusout',schedule);window.removeEventListener('online',schedule);document.removeEventListener('visibilitychange',schedule)};
  },[phase,session]);
  useEffect(()=>{
   if(phase!=='visible')return;
