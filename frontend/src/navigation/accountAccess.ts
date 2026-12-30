@@ -1,5 +1,8 @@
 import type {User} from '../api';
-import {studioCabinetPath,studioWorkPath,studioWorkRoute} from '../studios/studio-model.ts';
+import {studioBrowsePath,studioCabinetPath,studioWorkPath,studioWorkRoute} from '../studios/studio-model.ts';
+
+import {studioFeedFilters,studioFeedPath} from '../studios/studio-social-model.ts';
+import {studioCataloguePage} from '../studios/studio-catalog-model.ts';
 
 // The catalog publishes persisted work UUIDs and the eight existing legacy links.
 const publicStudioWorkId=/^(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|project-[1-8])$/;
@@ -46,10 +49,35 @@ export function adminVehicleTeamRouteDenial(user:User|null|undefined,path:string
  return null;
 }
 
+
+// Only return to canonical routes emitted by the studio catalog/feed itself.
+// Comparing the entire encoded route rejects extra/duplicate keys, fragments,
+// alternate path encodings, malformed percent escapes and route smuggling.
+function studioSignInDestination(path:string):boolean{
+ if(!path.startsWith('/usd-pro?')||path.length>4096||path.includes('#'))return false;
+ const params=new URLSearchParams(path.slice('/usd-pro?'.length));
+ const city=params.get('city')??'',q=params.get('q')??'',service=params.get('service')??'';
+ const safeText=(value:string,max:number)=>value.length<=max&&!/[\u0000-\u001f\u007f\\]/.test(value);
+ if(!safeText(city,80)||!safeText(q,100)||!safeText(service,64))return false;
+ if(params.get('apply')==='1'){
+  return path===studioBrowsePath(city,q,studioCataloguePage(params.get('page')))+'&apply=1';
+ }
+ if(params.get('feed')==='works'){
+  return path===studioFeedPath(studioFeedFilters(params));
+ }
+ const id=params.get('studio');
+ // The follow button on a canonical studio card also sends the current URL.
+ if(id&&/^[\p{L}\p{N}\p{M}_-]{1,160}$/u.test(id)){
+  return path===studioBrowsePath(city,q,studioCataloguePage(params.get('page')))+'&studio='+encodeURIComponent(id);
+ }
+ return false;
+}
+
 export function accountLanding(user:User,requested:string|null,enteredAdmin=false):string{
  const safe=requested?.startsWith('/')&&!requested.startsWith('//')&&!requested.includes('\\')?requested:null;
  // Only explicitly supported public destinations, never arbitrary redirect paths.
  if(safe===studioCabinetPath)return safe;
+ if(safe&&studioSignInDestination(safe))return safe;
  // Wiki login return is limited to generated local author/forum URLs.
  const wikiReturn=safe&&safe===safe.trim()?safe.replace(/^\/news\?feed=wiki&/,'/wiki?'):null;
  if(wikiReturn&&(/^\/wiki\?view=write(?:&(?:new=1|article=[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}))?$/.test(wikiReturn)||
