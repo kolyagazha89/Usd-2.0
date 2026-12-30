@@ -1,3 +1,4 @@
+import {ensureRussianSeasonByYear} from '../common/season-year-scope';
 import {RecordsService} from '../records/records.service';
 import {ResultsRankingService} from '../results/results-ranking.service';
 import {russianStageWhere} from '../common/sporting-scope';
@@ -569,17 +570,8 @@ export class ImportsService {
     const prepared: any[] = [];
 
     for (const mapping of mappings) {
-      let season = await this.prisma.season.findUnique({ where: { year: mapping.year } });
-      if (!season) {
-        season = await this.prisma.season.create({
-          data: {
-            seriesCode:'RU',year: mapping.year,
-            name: `USD ${mapping.year}`,
-            status: mapping.year === 2026 ? 'ACTIVE' : 'ARCHIVED',
-            isActive: true,
-          },
-        });
-      }
+      const season=await ensureRussianSeasonByYear(this.prisma,{year:mapping.year,name:`USD ${mapping.year}`,
+        status:mapping.year===2026?'ACTIVE':'ARCHIVED',isActive:true});
 
       recordWriterSeriesOfSeason(season);
       const existingStage = await this.prisma.stage.findUnique({

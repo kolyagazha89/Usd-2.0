@@ -7,7 +7,7 @@ const preview={year:2097,classId:'class',protocolUrl:'https://example.invalid/pr
 const whereIsScoped=(where:any)=>JSON.stringify(where).includes('"seriesCode":"RU"')&&JSON.stringify(where).includes('"seriesCode":null');
 function setup(){
  const tx:any={
-  season:{findUnique:jest.fn().mockImplementation(async ({where}:any)=>whereIsScoped(where)?null:{id:foreign.seasonId})},
+  season:{findMany:jest.fn().mockImplementation(async ({where}:any)=>whereIsScoped(where)?[]:[{id:foreign.seasonId}])},
   class:{count:jest.fn().mockResolvedValue(1)},participant:{count:jest.fn().mockResolvedValue(1)},
   seasonClassification:{
    findUnique:jest.fn().mockImplementation(async ({where}:any)=>whereIsScoped(where)?null:foreign),

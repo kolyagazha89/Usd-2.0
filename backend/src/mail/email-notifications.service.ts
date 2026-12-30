@@ -1,3 +1,5 @@
+import {russianRegistrationWhere,russianStageWhere} from '../common/sporting-scope';
+import {isProvenRussianRecord,russianAdminRecordWhere} from '../records/record-series-provenance';
 import { BadRequestException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import {publicUsdSiteOrigin} from '../common/public-site-origin';
 import { randomUUID } from 'node:crypto';
@@ -145,7 +147,7 @@ export class EmailNotificationsService implements OnModuleInit, OnModuleDestroy 
       throw new BadRequestException('Нет важных изменений для уведомления участников');
     }
     const registrations = await this.prisma.registration.findMany({
-      where: { stageId: stage.id, status: 'ACTIVE' },
+      where: { stageId: stage.id, status: 'ACTIVE', ...russianRegistrationWhere() },
       include: { participant: { include: { user: true } } },
     });
     const recipients = new Map<string, { id: string; email: string; registrationId: string }>();
@@ -264,7 +266,7 @@ export class EmailNotificationsService implements OnModuleInit, OnModuleDestroy 
 
   async registrationOpened(stageId: string) {
     const stage = await this.prisma.stage.findFirst({
-      where: { id: stageId, status: 'PUBLISHED', registrationOpen: true, isDeleted: false },
+      where: { id: stageId, status: 'PUBLISHED', registrationOpen: true, isDeleted: false, ...russianStageWhere() },
       include: { season: true },
     });
     if (!stage || !registrationWindowNotExpired(stage)) return;
@@ -299,7 +301,7 @@ export class EmailNotificationsService implements OnModuleInit, OnModuleDestroy 
   // rows are retired by the background scanner, never sent to participants.
   private async notifyStageRegistrants(input: { stage: any; type: string; eventKey: string; heading: string; intro: string; details: string[]; href?: string }) {
     const registrations = await this.prisma.registration.findMany({
-      where: { stageId: input.stage.id, status: 'ACTIVE' },
+      where: { stageId: input.stage.id, status: 'ACTIVE', ...russianRegistrationWhere() },
       include: { participant: { include: { user: true } }, car: true, classes: { include: { class: true } } },
     });
     for (const registration of registrations as any[]) {
@@ -357,7 +359,7 @@ export class EmailNotificationsService implements OnModuleInit, OnModuleDestroy 
 
   async inspectionChanged(registrationId: string, inspectionId: string, status: 'PASSED' | 'FAILED', notes?: string | null, className?: string | null, changedAt?: Date) {
     const registration = await this.prisma.registration.findUnique({
-      where: { id: registrationId },
+      where: { id: registrationId, AND:[russianRegistrationWhere()] },
       include: { stage: true, participant: { include: { user: true } }, car: true, classes: { include: { class: true } } },
     });
     const user = registration?.participant?.user;
@@ -385,7 +387,7 @@ export class EmailNotificationsService implements OnModuleInit, OnModuleDestroy 
 
   async registrationCancelled(registrationId: string, cancelledAt: Date = new Date()) {
     const registration = await this.prisma.registration.findUnique({
-      where: { id: registrationId },
+      where: { id: registrationId, AND:[russianRegistrationWhere()] },
       include: { stage: true, participant: { include: { user: true } }, car: true, classes: { include: { class: true } } },
     });
     const user = registration?.participant?.user;
@@ -407,7 +409,7 @@ export class EmailNotificationsService implements OnModuleInit, OnModuleDestroy 
   }
 
   async resultsPublished(stageId: string, publishedAt: Date = new Date()) {
-    const stage = await this.prisma.stage.findFirst({ where: { id: stageId, isDeleted: false } });
+    const stage = await this.prisma.stage.findFirst({ where: { id: stageId, isDeleted: false, ...russianStageWhere() } });
     if (!stage) return;
     await this.notifyStageRegistrants({
       stage, type: 'STAGE_RESULTS_PUBLISHED',
@@ -425,17 +427,21 @@ export class EmailNotificationsService implements OnModuleInit, OnModuleDestroy 
 
   async recordSet(resultId: string) {
     const record = await this.prisma.record.findFirst({
-      where: { resultId, isCurrent: true },
+      where: { resultId, isCurrent: true, ...russianAdminRecordWhere() },
       include: {
+        stage:{include:{season:true}},
         result: {
           include: {
-            registration: { include: { stage: true, participant: { include: { user: true } }, car: true } },
-            registrationClass: { include: { class: true } },
+            registration: { include: { stage: {include:{season:true}}, participant: { include: { user: true } }, car: true } },
+            registrationClass: { include: { class: true, number:true } },
           },
         },
       },
     });
-    const result = record?.result;
+    // Do not announce a denormalized/contradictory record whose linked sporting
+    // provenance is outside this series, even if a foreign row shares an ID.
+    if (!record || !isProvenRussianRecord(record)) return;
+    const result = record.result;
     const registration = result?.registration;
     const user = registration?.participant?.user;
     if (!record || !result || !registration || !user?.isActive || !user.email) return;
@@ -460,7 +466,7 @@ export class EmailNotificationsService implements OnModuleInit, OnModuleDestroy 
   }
 
   async sendTestTrigger(type: string, recipient: string, stageId?: string) {
-    const stage = stageId ? await this.prisma.stage.findFirst({ where: { id: stageId, isDeleted: false }, select: { id: true, name: true, stageNumber: true, date: true, city: true, venue: true, address: true } }) : null;
+    const stage = stageId ? await this.prisma.stage.findFirst({ where: { id: stageId, isDeleted: false, ...russianStageWhere() }, select: { id: true, name: true, stageNumber: true, date: true, city: true, venue: true, address: true } }) : null;
     if (stageId && !stage) throw new BadRequestException('Этап не найден');
     const title = stage?.name ?? 'Тестовый этап USD';
     const testHeadings: Record<string, string> = {
@@ -501,7 +507,7 @@ export class EmailNotificationsService implements OnModuleInit, OnModuleDestroy 
     for (const log of failed) {
       const userId = log.eventKey.split(':').at(-1);
       const stage = log.stageId ? await this.prisma.stage.findFirst({
-        where: { id: log.stageId, status: 'PUBLISHED', registrationOpen: true, isDeleted: false },
+        where: { id: log.stageId, status: 'PUBLISHED', registrationOpen: true, isDeleted: false, ...russianStageWhere() },
         include: { season: true },
       }) : null;
       const user = userId ? await this.prisma.user.findFirst({
@@ -553,7 +559,7 @@ export class EmailNotificationsService implements OnModuleInit, OnModuleDestroy 
       const todayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
       const endOfThirdDay = new Date(todayUtc.getTime() + 4 * dayMs);
       const stages = await this.prisma.stage.findMany({
-        where: { status: 'PUBLISHED', isDeleted: false, date: { gt: now, lt: endOfThirdDay } },
+        where: { status: 'PUBLISHED', isDeleted: false, date: { gt: now, lt: endOfThirdDay }, ...russianStageWhere() },
         select: { id: true, name: true, stageNumber: true, date: true, city: true, venue: true, address: true },
       });
       for (const stage of stages) {
@@ -564,7 +570,7 @@ export class EmailNotificationsService implements OnModuleInit, OnModuleDestroy 
         const reminderType = daysUntil === 3 ? 'STAGE_REMINDER_3D' : 'STAGE_REMINDER_1D';
         const eventKey = reminderType + ':' + stage.id + ':' + stageDayUtc.toISOString().slice(0, 10);
         const registrations = await this.prisma.registration.findMany({
-          where: { stageId: stage.id, status: 'ACTIVE' },
+          where: { stageId: stage.id, status: 'ACTIVE', ...russianRegistrationWhere() },
           include: { participant: { include: { user: true } }, car: true, classes: { include: { class: true } } },
         });
         for (const registration of registrations) {

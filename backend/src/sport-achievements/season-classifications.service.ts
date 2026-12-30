@@ -1,3 +1,4 @@
+import {findRussianSeasonByYear} from '../common/season-year-scope';
 import { russianSeasonWhere, requireRussianSportScope, sportScopeFromQuery } from '../common/sporting-scope';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
@@ -206,7 +207,7 @@ export class SeasonClassificationsService {
     const year=readYear(raw?.year), classId=identifier(raw?.classId), protocolUrl=approvedProtocol(raw?.protocolUrl);
     const entries=readEntries(raw?.entries);
     return this.db.$transaction(async tx=>{
-      const season=await tx.season.findUnique({where:{year,AND:[russianSeasonWhere()]},select:{id:true}});
+      const season=await findRussianSeasonByYear(tx,year);
       if (!season || !await tx.class.count({where:{id:classId}})) throw new BadRequestException('Сезон или класс не найден');
       if (await tx.participant.count({where:{id:{in:entries.map(row=>row.participantId)}}})!==entries.length) {
         throw new BadRequestException('Указан неизвестный спортсмен');

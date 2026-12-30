@@ -30,12 +30,13 @@ export const archiveStageKey = (s: ArchiveStage) =>
   ':' +
   eventKind(s.name);
 
-/** Event dates and locations identify an event; editable calendar numbers never do. */
-export function matchingArchiveStages<T extends Candidate>(
-  source: ArchiveStage,
-  candidates: T[],
-): T[] {
-  const exact = candidates.filter(
+/** Strict read-only archive identity. Never fall back to an editable number,
+ * label alone or an adoptable test stage when restoring personal contacts. */
+export function matchingArchiveEventIdentity<T extends Candidate>(
+  source:Pick<ArchiveStage,'date'|'city'|'name'>,
+  candidates:T[],
+):T[] {
+  return candidates.filter(
     (s) =>
       s.date.toISOString().slice(0, 10) === source.date &&
       (s.city
@@ -45,6 +46,14 @@ export function matchingArchiveStages<T extends Candidate>(
         !eventKind(source.name) ||
         eventKind(s.name) === eventKind(source.name)),
   );
+}
+
+/** Event dates and locations identify an event; editable calendar numbers never do. */
+export function matchingArchiveStages<T extends Candidate>(
+  source: ArchiveStage,
+  candidates: T[],
+): T[] {
+  const exact=matchingArchiveEventIdentity(source,candidates);
   if (exact.length) return exact;
   const labelled = candidates.filter(
     (s) =>

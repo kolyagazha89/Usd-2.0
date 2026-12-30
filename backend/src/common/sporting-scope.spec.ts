@@ -26,6 +26,8 @@ function setup(){
   findFirst:jest.fn<any>(async({where})=>stages.find(s=>matchesStage(s,where))??null),
   findUnique:jest.fn(),create:jest.fn(),update:jest.fn(),updateMany:jest.fn(),
  },competitionSeries:{findUnique:jest.fn<any>(async()=>({isEnabled:true}))}};
+ prisma.$executeRaw=jest.fn<any>().mockResolvedValue(1);
+ prisma.$transaction=jest.fn<any>().mockImplementation(async fn=>fn(prisma));
  const audit:any={log:jest.fn()};
  const seasonService=new SeasonsService(prisma,audit),stageService=new StagesService(prisma,audit);
  return {prisma,seasonService,stageService,

@@ -61,7 +61,8 @@ describe('supplied historical XLSX source', () => {
   });
   it('keeps every archive job results-only, including the sheet with no Results', async () => {
     const db: any = {
-      season: { findUnique: jest.fn(async () => ({ id: 'season',seriesCode:null })) },
+      season: { findMany:jest.fn(async()=>[{id:'season',seriesCode:null}]) },
+      $executeRaw:jest.fn(async()=>0),
       stage: {
         findUnique: jest.fn(async ({ where }: any) => ({
           id: 'stage-' + where.seasonId_stageNumber.stageNumber,
@@ -78,6 +79,7 @@ describe('supplied historical XLSX source', () => {
       },
       class: { findMany: jest.fn(async () => []) },
     };
+    db.$transaction=async(fn:any)=>fn(db);
     const service = new ImportsService(db, new NameNormalizerService());
     const preview = jest
       .spyOn(service, 'previewStage')

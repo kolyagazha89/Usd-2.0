@@ -184,7 +184,7 @@ suite('sport scope isolation using real PostgreSQL 18 and HTTP query parsing',()
  });
  it('explicit RU creates canonical provenance and mutations never cross scope',async()=>{
   await request(app.getHttpServer()).post('/seasons').send({year:2096,name:'Synthetic new RU',scope:'RU'}).expect(201);
-  expect(await db.season.findUnique({where:{year:2096}})).toMatchObject({seriesCode:'RU'});
+  expect(await db.season.findFirst({where:{year:2096}})).toMatchObject({seriesCode:'RU'});
   for(const i of [0,1]){
    const created=await request(app.getHttpServer()).post('/stages').send({
     name:'Synthetic new stage',date:'2095-06-02',seasonId:ids[i],stageNumber:30,scope:'RU',
@@ -204,7 +204,7 @@ suite('sport scope isolation using real PostgreSQL 18 and HTTP query parsing',()
   expect(await db.season.findUnique({where:{id:ids[2]}})).toMatchObject({name:'Synthetic scope 2'});
   expect(await db.stage.findUnique({where:{id:stageIds[3]}})).toMatchObject({name:'Synthetic stage 3'});
   expect(await db.stage.findUnique({where:{id:stageIds[2]}})).toMatchObject({status:'PUBLISHED'});
-  expect(await db.season.findUnique({where:{year:2097}})).toBeNull();
+  expect(await db.season.findFirst({where:{year:2097}})).toBeNull();
  });
  it('shared class, results and record projections use series rather than host country',async()=>{
   for(const i of [0,1]){

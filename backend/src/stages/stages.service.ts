@@ -1,3 +1,4 @@
+import {findRussianSeasonByYear} from '../common/season-year-scope';
 import { PushService } from '../push/push.service';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import {requireSportStageAuthority} from '../common/sport-authority-db';
@@ -286,7 +287,7 @@ export class StagesService {
 
     if (!dto.seasonYear) throw new BadRequestException('Необходимо указать seasonId или seasonYear');
 
-    const season = await this.prisma.season.findUnique({ where: { year: dto.seasonYear, AND: [russianSeasonWhere()] } });
+    const season = await findRussianSeasonByYear(this.prisma,dto.seasonYear);
     if (!season) {
       throw new NotFoundException('Сезон не найден. Сначала создайте сезон через /seasons');
     }

@@ -1,3 +1,4 @@
+import {ensureRussianSeasonByYear} from '../src/common/season-year-scope';
 import { Test } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { ExpressAdapter } from '@nestjs/platform-express';
@@ -96,7 +97,7 @@ describe('one-button global historical import with a real test database', () => 
  it('offers final 2026 correction at profile entry and preserves event snapshots after confirmation and later edits',async()=>{
   const person=await db.participant.findFirstOrThrow({where:{lastName:'Тестов',firstName:'Алексей'},include:{registrations:{include:{classes:true}}}});
   const original=person.registrations[0];
-  const season=await db.season.upsert({where:{year:2026},update:{},create:{year:2026,name:'Final test'}});
+  const season=await ensureRussianSeasonByYear(db,{year:2026,name:'Final test'});
   const stage=await db.stage.create({data:{seasonId:season.id,stageNumber:12,name:'Финал Волгоград',date:new Date('2026-09-12'),status:'COMPLETED'}});
   const final=await db.registration.create({data:{stageId:stage.id,participantId:person.id,carId:original.carId,participantNumber:1,source:'IMPORT',configurationVersionId:original.configurationVersionId,configurationSnapshot:original.configurationSnapshot as any}});
   const number=await db.registrationNumber.create({data:{registrationId:final.id,stageId:stage.id,number:1,isPrimary:true}});

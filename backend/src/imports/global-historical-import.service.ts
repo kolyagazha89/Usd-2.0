@@ -1,3 +1,4 @@
+import {ensureRussianSeasonByYear} from '../common/season-year-scope';
 import {recordWriterSeriesOfSeason} from '../records/record-writer-scope';
 import {archiveStageKey,resolveHistoricalStage} from './historical-stage-resolution';
 import {historicalProjectKey} from '../common/names/historical-project-labels';
@@ -270,7 +271,7 @@ export class GlobalHistoricalImportService implements OnModuleInit, OnModuleDest
   }
 
   private async ensureStage(stage: ArchiveStage) {
-    const season = await this.prisma.season.upsert({ where: { year: stage.year }, update: {}, create: { seriesCode:'RU',year: stage.year, name: 'USD ' + stage.year, status: stage.year < 2026 ? 'ARCHIVED' : 'ACTIVE', isActive: true } });
+    const season = await ensureRussianSeasonByYear(this.prisma,{year:stage.year,name:'USD '+stage.year,status:stage.year<2026?'ARCHIVED':'ACTIVE',isActive:true});
     recordWriterSeriesOfSeason(season);
     let target = await resolveHistoricalStage(this.prisma, stage, season.id);
     if (target) {

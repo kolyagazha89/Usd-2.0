@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit/audit.service';
 import { CreateSeasonDto, UpdateSeasonDto } from '../stages/dto/season.dto';
 import { requireRussianSportScope, russianSeasonWhere } from '../common/sporting-scope';
+import {createRussianSeasonByYear} from '../common/season-year-scope';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 
 @Injectable()
@@ -62,18 +63,8 @@ export class SeasonsService {
     const name = dto.name.trim();
     if (!name) throw new BadRequestException('Название сезона обязательно');
 
-    const existing = await this.prisma.season.findUnique({ where: { year: dto.year } });
-    if (existing) throw new BadRequestException(`Сезон ${dto.year} уже существует`);
-
-    const season = await this.prisma.season.create({
-      data: {
-        seriesCode: 'RU',
-        year: dto.year,
-        name,
-        description: dto.description?.trim() || null,
-        status: 'DRAFT',
-        isActive: false,
-      },
+    const season = await createRussianSeasonByYear(this.prisma,{
+      year:dto.year,name,description:dto.description?.trim()||null,status:'DRAFT',isActive:false,
     });
 
     await this.audit.log({
