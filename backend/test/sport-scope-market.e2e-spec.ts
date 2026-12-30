@@ -105,17 +105,24 @@ suite('Market event series scope on disposable PostgreSQL 18',()=>{
     await tx.marketIssueGrant.createMany({data:keys.map(key=>({userId:ownerId,warehouseId,method:'EVENT',eventRef:stageIds[key],expiresAt:new Date('2099-07-01')}))});
     for(const [key,stageId] of Object.entries(stageIds)){
      const allowed=key==='legacy'||key==='ru';
+     // Legacy desk administration supports completed RU stages, independently
+     // of the PUBLISHED-only CMS/QR/provider admission rule. The fixture has
+     // no completed-stage grant, so buyer eligibility still remains false.
+     const deskAvailable=allowed||key==='completed';
+     const check=(gate:string,actual:unknown,expected:unknown)=>expect({stage:key,gate,value:actual}).toEqual({stage:key,gate,value:expected});
      const selection={stageId,warehouseId};
      const config=readMarketStorefront({eventPickup:selection});
      process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID=stageId;
      await tx.siteSettings.update({where:{id:'default'},data:{market:{eventPickup:selection}}});
      // Real service calls exercise preview and write-admission with actual Prisma and PostgreSQL.
      for(const mode of ['simulation','simulation-write','provider-preview','provider-write'] as const){
-      const event=await sandboxPickupEvent(tx,config,warehouseId,mode);expect(event?.id??null).toBe(allowed?stageId:null);
+      const event=await sandboxPickupEvent(tx,config,warehouseId,mode);check(mode,event?.id??null,allowed?stageId:null);
      }
-     for(const locked of [false,true])expect((await activeEventPickupScope(tx,locked))?.stageId??null).toBe(allowed?stageId:null);
-     expect((await desk.eligibility(buyer)).enabled).toBe(allowed);
-     expect((await desk.list(admin)).eventAvailable).toBe(allowed);
+     for(const locked of [false,true])check('active pickup locked='+locked,(await activeEventPickupScope(tx,locked))?.stageId??null,allowed?stageId:null);
+     check('buyer desk grant',(await desk.eligibility(buyer)).enabled,allowed);
+     check('admin desk availability',(await desk.list(admin)).eventAvailable,deskAvailable);
+     const deskRows=await exactSQL(tx,'market-desk.service.ts',"g.status IN ('PUBLISHED','COMPLETED')",{eventRef:stageId});
+     check('desk grant stage lock',deskRows.length,deskAvailable?1:0);
      // Real database query text for the remaining private admission helpers, without authorizing any payment or stock action.
      const cases=[
       ['market-sandbox-event.ts',{stageId,warehouseId},'CROSS JOIN "MarketWarehouse" w'],
@@ -126,7 +133,7 @@ suite('Market event series scope on disposable PostgreSQL 18',()=>{
      ] as const;
      for(const [file,bindings,marker] of cases){
       const rows=await exactSQL(tx,file,marker,bindings as Record<string,string>);
-      expect(rows).toHaveLength(allowed?1:0);
+      check(file,rows.length,allowed?1:0);
      }
      // The new simulation-write SQL has its own exact marker/bindings.
      // An environment-only legacy completed stage is deliberately allowed,
@@ -134,13 +141,13 @@ suite('Market event series scope on disposable PostgreSQL 18',()=>{
      for(const fallback of [false,true]){
       const eligible=allowed||(fallback&&key==='completed');
       const rows=await exactSQL(tx,'market-sandbox-event.ts',"g.status='COMPLETED'",{stageId,'!pickup':fallback});
-      expect(rows).toHaveLength(eligible?1:0);
+      check('simulation-write SQL fallback='+fallback,rows.length,eligible?1:0);
       const cfg=fallback?readMarketStorefront({}):config;
       for(const mode of ['simulation','simulation-write'] as const)
-       expect((await sandboxPickupEvent(tx,cfg,warehouseId,mode))?.id??null).toBe(eligible?stageId:null);
+       check(mode+' fallback='+fallback,(await sandboxPickupEvent(tx,cfg,warehouseId,mode))?.id??null,eligible?stageId:null);
      }
-     expect(await sandboxPickupEvent(tx,readMarketStorefront({}),warehouseId,'provider-write')).toBeNull();
-     expect(await sandboxPickupEvent(tx,readMarketStorefront({eventPickup:null}),warehouseId,'simulation-write')).toBeNull();
+     check('provider no CMS',await sandboxPickupEvent(tx,readMarketStorefront({}),warehouseId,'provider-write'),null);
+     check('simulation explicit disable',await sandboxPickupEvent(tx,readMarketStorefront({eventPickup:null}),warehouseId,'simulation-write'),null);
     }
     expect((await sandbox.pickupSettingsOptions()).stages.map(row=>row.id).sort()).toEqual([stageIds.legacy,stageIds.ru].sort());
     await tx.siteSettings.update({where:{id:'default'},data:{market:freshMarket}});
