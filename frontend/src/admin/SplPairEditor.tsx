@@ -2,17 +2,17 @@ import {useJudgingExit} from '../navigation/judgingExit';
 import {useLayoutEffect,useRef,useState} from 'react';
 import {ChevronLeft,CheckCircle2,ClipboardCheck,RefreshCw,Trophy} from 'lucide-react';
 import {apiPost} from '../api';
-import {isMeasurementReceipt,matchSavedMeasurement,needsWriteReadback} from './competition-write-recovery';
+import {isMeasurementReceipt,measurementPostProcessingWarnings,matchSavedMeasurement,needsWriteReadback} from './competition-write-recovery';
 import {canSubmitSplPair,searchSplParticipants,judgingEntryClasses,automaticJudgingClass,submitSplPair,type SplEntry} from './results-operations-model';
 import type {SplInspectionDraft} from './judging-inspection-return';
 import './spl-pair-editor.css';
 
 const empty=():SplEntry=>({registrationId:'',registrationClassId:'',value:''});
-type Props={onGuardChange?:(locked:boolean)=>void;registrations:any[];results:any[];initialId?:string;initialSlots?:SplEntry[];onInspection?:(registrationId:string,draft:SplInspectionDraft)=>void;onClose:()=>void;onSingle?:()=>void;reload:()=>Promise<any[]|null>;actorId:string};
+type Props={onPostProcessingWarnings:(warnings:string[])=>void;onGuardChange?:(locked:boolean)=>void;registrations:any[];results:any[];initialId?:string;initialSlots?:SplEntry[];onInspection?:(registrationId:string,draft:SplInspectionDraft)=>void;onClose:()=>void;onSingle?:()=>void;reload:()=>Promise<any[]|null>;actorId:string};
 const person=(r:any)=>[r?.participant?.lastName,r?.participant?.firstName,r?.participant?.middleName].filter(Boolean).join(' ');
 const number=(r:any)=>r?.participantNumber??'—';
 
-export default function SplPairEditor({onGuardChange,registrations,results,initialId,initialSlots,onInspection,onClose,onSingle,reload,actorId}:Props){
+export default function SplPairEditor({onPostProcessingWarnings,onGuardChange,registrations,results,initialId,initialSlots,onInspection,onClose,onSingle,reload,actorId}:Props){
  const [slots,setSlots]=useState<SplEntry[]>(()=>{
   if(initialSlots?.length===2)return initialSlots.map(s=>({...s}));
   const reg=registrations.find(r=>r.id===initialId),classes=judgingEntryClasses(reg,results,'spl');
@@ -83,6 +83,8 @@ export default function SplPairEditor({onGuardChange,registrations,results,initi
       value:Number(slot.value.replace(',','.')),confirmed:true,
      });
      if(!isMeasurementReceipt(receipt,slot,actorId))throw new Error('Сервер не подтвердил точную запись замера');
+     const warnings=measurementPostProcessingWarnings(receipt);
+     if(warnings.length)onPostProcessingWarnings(warnings);
     }catch(error){
      const index=pending.indexOf(slot);
      if(index>=0&&needsWriteReadback(error))unresolved.current.set(index,{...slot});

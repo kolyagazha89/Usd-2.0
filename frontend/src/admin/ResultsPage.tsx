@@ -19,7 +19,7 @@ import {EventOperationsNavigation} from './EventOperationsNavigation';
 import BassRaceTextImport from './BassRaceTextImport';
 import SplPairEditor from './SplPairEditor';
 import {hasDayPermission} from './event-day-model';
-import {isMeasurementReceipt,matchSavedMeasurement,needsWriteReadback,recoveryRows,type MeasurementAttempt} from './competition-write-recovery';
+import {isMeasurementReceipt,measurementPostProcessingWarnings,matchSavedMeasurement,needsWriteReadback,recoveryRows,type MeasurementAttempt} from './competition-write-recovery';
 import {inspectionFromJudgingLink,rememberJudgingReturn,takeJudgingReturn,restoreSplInspectionSlots,type SplInspectionDraft} from './judging-inspection-return';
 import {
  canJudgeRegistration,judgingInspectionStatus,judgingNumbers,
@@ -93,6 +93,7 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
 }){
  const [results,setResults]=useState<any[]>([]),[registrations,setRegistrations]=useState<any[]>([]);
  const [loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [postProcessingWarnings,setPostProcessingWarnings]=useState<string[]>([]);
  const [editor,setEditor]=useState<any|null>(null),[detail,setDetail]=useAdminDetail(results),[editorError,setEditorError]=useState('');
  const [saving,setSaving]=useState(false),[deleteTarget,setDeleteTarget]=useState<{row:any;trigger:HTMLButtonElement}|null>(null);
  const [deleteReason,setDeleteReason]=useState(''),[deleteError,setDeleteError]=useState('');
@@ -185,9 +186,10 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
   if(readOnly||saving||savePending.current||unresolvedMeasurement.current||(!v.id&&(!pendingReady||!hasDayPermission(user,'results','create'))))return;
   savePending.current=true;setSaving(true);setEditorError('');setNotice('');
   try{
+   let receipt:unknown;
    if(v.id){
     if(user.role!=='ADMIN')throw new Error('Исправить результат может только администратор');
-    await apiPatch('/results/'+encodeURIComponent(v.id),{
+    receipt=await apiPatch('/results/'+encodeURIComponent(v.id),{
      value:Number(v.value),place:v.place===''?null:Number(v.place),notes:v.notes?.trim()||null,
     });
    }else{
@@ -195,7 +197,7 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
     if(!selected||!canJudgeRegistration(selected))throw new Error('Регистрация должна иметь действующий допуск');
     if(!directionJudgingClasses(selected,results,editor.direction).some(c=>c.id===v.registrationClassId))
      throw new Error('Результат для этого класса уже существует или класс не выбран');
-    const receipt=await apiPost('/results',{
+    receipt=await apiPost('/results',{
      registrationId:v.registrationId,registrationClassId:v.registrationClassId,value:Number(v.value),
      ...(v.place===''||v.place==null?{}:{place:Number(v.place)}),
      ...(v.notes?.trim()?{notes:v.notes.trim()}:{}),
@@ -203,6 +205,8 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
     });
     if(!isMeasurementReceipt(receipt,v,user.id))throw new Error('Сервер не подтвердил точную запись замера');
    }
+   const warnings=measurementPostProcessingWarnings(receipt);
+   if(warnings.length)setPostProcessingWarnings(old=>[...new Set([...old,...warnings])]);
    const refreshed=await load();
    if(v.id)closeEditor();
    else nextMeasurement();
@@ -260,10 +264,11 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
  return <>
   <EventOperationsNavigation current="results" locked={guardStageLinks} stageId={stageId} stageName={stage.name} registrationId={selectedRegistration?.id} participantNumber={selectedRegistration?.participantNumber} showListJump={!editor&&!detail} compact={editor===null} go={go}/>
   {readOnly&&<p className="notice">Этап в архиве. Результаты доступны для просмотра.</p>}
+  {!!postProcessingWarnings.length&&<p className="judging-data-error" role="alert">{postProcessingWarnings.join(' ')} Повторно сохранять замер не нужно.</p>}
   {notice&&<div ref={actionFeedback} tabIndex={-1} className="notice judging-notice" role="status"><CheckCircle2 size={16}/>{notice}</div>}
   {error&&!needsResultCheck&&!(editor?.mode==='spl'&&pairLocked)&&<ErrorPanel message={error} retry={load}/>}
   {editor?.mode==='directions'?<section className="panel resource-editor-page judging-direction-picker" aria-label="Выбор направления"><div className="resource-editor-heading"><div><span className="eyebrow">USD · СУДЕЙСТВО</span><h2>Выберите направление</h2><p>Выбор действует для следующих замеров.</p></div><button type="button" className="secondary-button" onClick={closeEditor}><ChevronLeft size={16}/>К протоколу</button></div><div className="judging-direction-grid">{directions.map(d=><button type="button" className="secondary-button" key={d.key} onClick={()=>chooseDirection(d.key)} disabled={loading||!pendingReady}><strong>{d.name}</strong><small>{d.count} · {d.key==='spl'?'парный замер':'одиночный замер'}</small><ChevronRight size={17}/></button>)}</div>{!directions.length&&<p>Нет доступных участников для замера.</p>}<p className="judging-quick-help">BassRace — импорт итогового протокола из действий этапа.</p></section>:
-   editor?.mode==='spl'?<SplPairEditor onGuardChange={setPairLocked} registrations={registrations} results={results} initialId={editor.registrationId} initialSlots={editor.initialSlots} onClose={closeEditor} reload={loadSnapshot} actorId={user.id} onSingle={chooseAnother} onInspection={hasDayPermission(user,'inspections','view')?openJudgingInspection:undefined}/>:
+   editor?.mode==='spl'?<SplPairEditor onPostProcessingWarnings={warnings=>setPostProcessingWarnings(old=>[...new Set([...old,...warnings])])} onGuardChange={setPairLocked} registrations={registrations} results={results} initialId={editor.registrationId} initialSlots={editor.initialSlots} onClose={closeEditor} reload={loadSnapshot} actorId={user.id} onSingle={chooseAnother} onInspection={hasDayPermission(user,'inspections','view')?openJudgingInspection:undefined}/>:
    editor!==null?<ResultEditor needsResultCheck={needsResultCheck} key={editor.id??editor.direction+':'+(editor.cycle??0)} value={editor} saving={saving} protocolReady={!!editor.id||(!loading&&pendingReady&&!needsResultCheck)} error={editorError} onReload={refreshResultEditor}
     registrations={registrations} results={results} enumLabel={enumLabel}
     displayCarName={displayCarName} onClose={closeEditor} onSubmit={save} onDirection={!editor.id&&!needsResultCheck?chooseAnother:undefined} onInspection={!editor.id&&!needsResultCheck&&hasDayPermission(user,'inspections','view')?openJudgingInspection:undefined} directionName={directions.find(d=>d.key===editor.direction)?.name??editor.directionLabel??editor.direction}/>:

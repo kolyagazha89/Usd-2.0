@@ -32,6 +32,11 @@ export function isMeasurementReceipt(value:unknown,attempt:MeasurementAttempt,ac
  return matchSavedMeasurement([value],attempt,actor)==='confirmed';
 }
 
+export function measurementPostProcessingWarnings(value:unknown):string[]{
+ const warnings=(value as Row|null)?.postProcessingWarnings;
+ return Array.isArray(warnings)?warnings.filter((item):item is string=>typeof item==='string'&&item.trim().length>0):[];
+}
+
 export function matchSavedInspection(row:Row|null|undefined,attempt:InspectionAttempt,actor:string):RecoveryState{
  if(!row)return 'missing';
  return actor&&row.id&&(row.checkedByUserId??row.createdByUserId)===actor&&row.status===attempt.status&&

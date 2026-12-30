@@ -523,6 +523,52 @@ describe('ResultsService', () => {
     return tx;
   }
 
+  it.each([
+    [true, false, 1],
+    [false, true, 1],
+    [true, true, 2],
+  ])('returns a committed create receipt when records=%s and ranking=%s fail', async (recordFault, rankingFault, warningCount) => {
+    const tx = setupCreateTx();
+    prisma.result.findUnique.mockResolvedValue({ id: 'result-1' });
+    if (recordFault) records.createFromResultIfEligible.mockRejectedValueOnce(new Error('record fault'));
+    if (rankingFault) ranking.recalculateByStageClass.mockRejectedValueOnce(new Error('ranking fault'));
+
+    const receipt = await service.create({
+      registrationId: 'registration-1', registrationClassId: 'registration-class-1',
+      value: 150.123, confirmed: true,
+    }, judgeRequest);
+    expect(receipt).toEqual(expect.objectContaining({
+      id: 'result-1', postProcessingWarnings: expect.any(Array),
+    }));
+    expect((receipt as any).postProcessingWarnings).toHaveLength(warningCount);
+    expect(records.createFromResultIfEligible).toHaveBeenCalledTimes(1);
+    expect(ranking.recalculateByStageClass).toHaveBeenCalledWith('stage-1', 'class-1');
+    expect(tx.result.create).toHaveBeenCalledTimes(1);
+    expect(tx.auditLog.create).toHaveBeenCalledTimes(1);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [true, false, 1],
+    [false, true, 1],
+    [true, true, 2],
+  ])('returns a committed correction receipt when records=%s and ranking=%s fail', async (recordFault, rankingFault, warningCount) => {
+    const tx = setupCorrectTx({status:'PASSED'},null);
+    if (recordFault) records.syncAfterResultUpdate.mockRejectedValueOnce(new Error('record fault'));
+    if (rankingFault) ranking.recalculateByStageClass.mockRejectedValueOnce(new Error('ranking fault'));
+
+    const receipt = await service.update('r-1', {value:152.5, notes:'Correction'}, adminRequest);
+    expect(receipt).toEqual(expect.objectContaining({
+      id: 'r-1', postProcessingWarnings: expect.any(Array),
+    }));
+    expect((receipt as any).postProcessingWarnings).toHaveLength(warningCount);
+    expect(records.syncAfterResultUpdate).toHaveBeenCalledTimes(1);
+    expect(ranking.recalculateByStageClass).toHaveBeenCalledWith('stage-1', 'class-1');
+    expect(tx.result.update).toHaveBeenCalledTimes(1);
+    expect(tx.auditLog.create).toHaveBeenCalledTimes(1);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
   it('allows an ADMIN correction on a registration with only the shared PASSED inspection', async () => {
     const tx=setupCorrectTx({status:'PASSED'},null);
     await expect(service.update('r-1',{value:152.5,notes:'Correction'},adminRequest)).resolves.toBeDefined();
