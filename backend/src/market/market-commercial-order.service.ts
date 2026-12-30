@@ -130,7 +130,9 @@ async function receivingScope(tx:Tx,s:Awaited<ReturnType<typeof settings>>,metho
  let stageName:string|null=null;
  if(method==='EVENT'){
   if(!stageId||s.eventPickup?.stageId!==stageId||s.eventPickup.warehouseId!==id)throw conflict('Выдача на этом этапе недоступна.');
-  const [stage]=await tx.$queryRaw<{name:string}[]>`SELECT name FROM "Stage" WHERE id=${stageId} AND "isDeleted"=false AND status='PUBLISHED' FOR SHARE`;
+  const [stage]=await tx.$queryRaw<{name:string}[]>`SELECT g.name FROM "Stage" g JOIN "Season" s ON s.id=g."seasonId"
+   WHERE g.id=${stageId} AND g."isDeleted"=false AND g.status='PUBLISHED'
+   AND (s."seriesCode" IS NULL OR s."seriesCode"='RU') FOR SHARE OF g`;
   if(!stage)throw conflict('Выдача на этом этапе недоступна.');
   stageName=stage.name;
  }

@@ -1,3 +1,4 @@
+import {russianStageWhere} from '../common/sporting-scope';
 import {studioPublicOwnerIds} from './studio-public-owner';
 import {publicationVersion as studioPublicationVersion} from '../participants/publication-consent';
 import {newsPhotoReferences,readNewsBlocks} from './news-article';
@@ -733,7 +734,7 @@ export class SiteSettingsService{
       const eventPickup=market.eventPickup;
       if(eventPickup&&(current.market.eventPickup?.stageId!==eventPickup.stageId||current.market.eventPickup?.warehouseId!==eventPickup.warehouseId)){
         const [stage,warehouse]=await Promise.all([
-          tx.stage.findFirst({where:{id:eventPickup.stageId,isDeleted:false,status:{in:[...pickupStageStatus]}},select:{id:true}}),
+          tx.stage.findFirst({where:{id:eventPickup.stageId,...russianStageWhere(),isDeleted:false,status:{in:[...pickupStageStatus]}},select:{id:true}}),
           tx.marketWarehouse.findFirst({where:{id:eventPickup.warehouseId,isActive:true},select:{id:true}}),
         ]);
         if(!stage||!warehouse)throw new BadRequestException('Выберите опубликованный этап и действующую точку выдачи.');

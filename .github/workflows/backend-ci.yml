@@ -257,6 +257,22 @@ jobs:
           createdb -T usd_market_template usd_country_scope_test
           npm run test:e2e -- --runInBand --runTestsByPath test/sport-scope-sanctions.e2e-spec.ts
           dropdb usd_country_scope_test
+      - name: Verify sporting notification provenance and queued source suppression on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          npm run test:e2e -- --runInBand --runTestsByPath test/sport-scope-push.e2e-spec.ts
+          dropdb usd_country_scope_test
+      - name: Verify event pickup isolation and committed order preservation on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          npm run test:e2e -- --runInBand --runTestsByPath test/sport-scope-market.e2e-spec.ts
+          dropdb usd_country_scope_test
       - name: Build the exact real Nest routes for authenticated HTTP fixtures
         run: npx --no-install nest build
       - name: Exercise isolated commercial stores on the exact production database major

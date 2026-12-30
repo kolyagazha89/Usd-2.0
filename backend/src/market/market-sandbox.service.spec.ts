@@ -135,7 +135,7 @@ test('admin options mark only published rows accepted by the test desk without e
  const expected=(eligible:boolean)=>({stages:[{...rows[0],sandboxEligible:false},{...rows[1],sandboxEligible:eligible}],warehouses});
  await expect(service.pickupSettingsOptions()).resolves.toEqual(expected(true));
  expect(db.stage.findMany).toHaveBeenCalledWith(expect.objectContaining({
-  where:{isDeleted:false,status:{in:['PUBLISHED']}},
+  where:{season:{OR:[{seriesCode:'RU'},{seriesCode:null}]},isDeleted:false,status:{in:['PUBLISHED']}},
   select:{id:true,name:true,city:true,date:true},take:100,
  }));
  expect(db.marketWarehouse.findMany).toHaveBeenCalledWith(expect.objectContaining({where:{isActive:true}}));

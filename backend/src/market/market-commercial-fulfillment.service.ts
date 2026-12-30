@@ -1,3 +1,4 @@
+import {russianStageWhere} from '../common/sporting-scope';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {BadRequestException,ConflictException,ForbiddenException,HttpException,Injectable,NotFoundException,ServiceUnavailableException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
@@ -83,8 +84,9 @@ async function scopeLocation(tx:Tx,scope:DeskScope){
  scopeValid(scope);
  // A paid order stays pinned to its original location even when future checkout offers a different event.
  if(scope.stageId){
-  const [stage]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "Stage" WHERE id=${scope.stageId}
-   AND "isDeleted"=false AND status='PUBLISHED' FOR SHARE`;
+  const [stage]=await tx.$queryRaw<{id:string}[]>`SELECT g.id FROM "Stage" g JOIN "Season" s ON s.id=g."seasonId" WHERE g.id=${scope.stageId}
+   AND g."isDeleted"=false AND g.status='PUBLISHED'
+   AND (s."seriesCode" IS NULL OR s."seriesCode"='RU') FOR SHARE OF g`;
   if(!stage)throw conflict('Этап выдачи недоступен.');
  }
  const [warehouse]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "MarketWarehouse" WHERE id=${scope.warehouseId} AND "isActive"=true FOR SHARE`;
@@ -272,9 +274,11 @@ export class MarketCommercialFulfillmentService {
     JOIN "MarketCommercialFulfillment" f ON f."orderId"=o.id
     JOIN "MarketWarehouse" w ON w.id=o."warehouseId" AND w."isActive"
     LEFT JOIN "Stage" s ON s.id=o."stageId"
+    LEFT JOIN "Season" e ON e.id=s."seasonId"
     WHERE o."ownerId"=${actor.sub} AND o.state='FUNDS_CONFIRMED' AND f."assembledAt"<=${now} AND f."prepaymentState"='REGISTERED'
      AND ((o."receivingMethod"='PICKUP' AND o."stageId" IS NULL) OR
-          (o."receivingMethod"='EVENT' AND s.status='PUBLISHED' AND NOT s."isDeleted"))
+          (o."receivingMethod"='EVENT' AND s.status='PUBLISHED' AND NOT s."isDeleted"
+          AND e.id IS NOT NULL AND (e."seriesCode" IS NULL OR e."seriesCode"='RU')))
      AND NOT EXISTS(SELECT 1 FROM "MarketCommercialHandover" h WHERE h."orderId"=o.id)
      AND NOT EXISTS(SELECT 1 FROM "MarketCommercialRefundIntent" r WHERE r."orderId"=o.id AND r.kind='PRE_ISSUE_FULL')
     GROUP BY o."warehouseId",o."stageId" ORDER BY o."warehouseId",o."stageId" NULLS FIRST LIMIT 101`);
@@ -284,7 +288,7 @@ export class MarketCommercialFulfillmentService {
     // Recheck the locked scope and actual signed payment, receipt and stock linkage.
     try{await scopeLocation(tx,scope);}catch(error){if(error instanceof ConflictException)continue;throw error;}
     if(!(await eligibleOrders(tx,actor.sub,scope,now)).length)continue;
-    const location=scope.stageId?await tx.stage.findUnique({where:{id:scope.stageId},select:{name:true}}):
+    const location=scope.stageId?await tx.stage.findUnique({where:{id:scope.stageId,AND:[russianStageWhere()]},select:{name:true}}):
      await tx.marketWarehouse.findUnique({where:{id:scope.warehouseId},select:{name:true}});
     if(location)scopes.push({...scope,label:location.name});
    }

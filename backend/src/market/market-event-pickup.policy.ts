@@ -1,3 +1,4 @@
+import {russianStageWhere} from '../common/sporting-scope';
 import {marketConnectionUsesUtc} from './market-connection-clock';
 import {BadRequestException,NotFoundException,ServiceUnavailableException} from '@nestjs/common';
 import {createHash,randomBytes} from 'node:crypto';
@@ -27,13 +28,15 @@ export async function activeEventPickupScope(tx:Prisma.TransactionClient,lock=fa
  if(!scope||scope.stageId!==process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID||!await marketPilotEnabled(tx))return null;
  if(!lock){
   const [stage,warehouse]=await Promise.all([
-   tx.stage.findFirst({where:{id:scope.stageId,isDeleted:false,status:'PUBLISHED'},select:{name:true}}),
+   tx.stage.findFirst({where:{id:scope.stageId,...russianStageWhere(),isDeleted:false,status:'PUBLISHED'},select:{name:true}}),
    tx.marketWarehouse.findFirst({where:{id:scope.warehouseId,isActive:true},select:{name:true}}),
   ]);
   return stage&&warehouse?{...scope,stageName:stage.name,warehouseName:warehouse.name}:null;
  }
  const [stage]=await tx.$queryRaw<{name:string}[]>`
-  SELECT name FROM "Stage" WHERE id=${scope.stageId} AND "isDeleted"=false AND status='PUBLISHED' FOR SHARE`;
+  SELECT g.name FROM "Stage" g JOIN "Season" s ON s.id=g."seasonId"
+  WHERE g.id=${scope.stageId} AND g."isDeleted"=false AND g.status='PUBLISHED'
+   AND (s."seriesCode" IS NULL OR s."seriesCode"='RU') FOR SHARE OF g`;
  const [warehouse]=await tx.$queryRaw<{name:string}[]>`
   SELECT name FROM "MarketWarehouse" WHERE id=${scope.warehouseId} AND "isActive"=true FOR SHARE`;
  return stage&&warehouse?{...scope,stageName:stage.name,warehouseName:warehouse.name}:null;

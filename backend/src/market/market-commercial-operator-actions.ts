@@ -1,3 +1,4 @@
+import {russianStageWhere} from '../common/sporting-scope';
 import { ConflictException, ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { Prisma } from '../generated/prisma/client';
@@ -103,7 +104,7 @@ export class MarketCommercialOperatorActionService {
     await this.authorize(actor, p => p.fulfillment && p.providerWrite);
     return this.db.$transaction(async tx => {
       await requireActiveAdmin(tx, actor);
-      const stage = await tx.stage.findFirst({where:{id:stageId,isDeleted:false,status:'PUBLISHED'},select:{name:true}});
+      const stage = await tx.stage.findFirst({where:{id:stageId,...russianStageWhere(),isDeleted:false,status:'PUBLISHED'},select:{name:true}});
       if (!stage) throw commercialOperatorNotFound();
       const configured = readMarketStorefront((await tx.siteSettings.findUnique({where:{id:'default'},select:{market:true}}))?.market).eventPickup;
       // A settings change cannot move existing orders. Include historical
@@ -134,7 +135,7 @@ export class MarketCommercialOperatorActionService {
       const [clock] = await tx.$queryRaw<{now:Date}[]>`SELECT transaction_timestamp() AS "now"`;
       if (!clock || !Number.isFinite(clock.now.getTime())) throw unavailable();
       const stage = order.receivingMethod === 'EVENT' && order.stageId
-        ? await tx.stage.findFirst({where:{id:order.stageId,isDeleted:false,status:'PUBLISHED'},select:{id:true}}) : null;
+        ? await tx.stage.findFirst({where:{id:order.stageId,...russianStageWhere(),isDeleted:false,status:'PUBLISHED'},select:{id:true}}) : null;
       let externalScope=false,externalLedgerScope=false;
       const [refund]=order.refundIntents;
       if(policy.refund&&externalFullRefundEvidenceConfigured(this.env)&&

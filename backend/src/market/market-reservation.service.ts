@@ -1,3 +1,4 @@
+import {russianStageWhere} from '../common/sporting-scope';
 import {siteFeatureEnabled} from '../site-settings/feature-controls';
 import {marketConnectionUsesUtc} from './market-connection-clock';
 import {getMarketStorefront,lockMarketStorefront,pickupStageStatus,requireMarketStorefrontOpen} from './market-storefront-policy';
@@ -117,7 +118,7 @@ export class MarketReservationService implements OnModuleInit,OnModuleDestroy{
      where:{skuId:{in:basket.map(item=>item.skuId)},sku:{isActive:true,product:{isActive:true}}},
      select:{skuId:true,onHand:true,reserved:true,sku:{select:{priceMinor:true,currency:true}}},
     }}}),
-   event&&sandboxStageAvailable(event.stageId)?this.db.stage.findFirst({where:{id:event.stageId,isDeleted:false,status:{in:[...pickupStageStatus]}},
+   event&&sandboxStageAvailable(event.stageId)?this.db.stage.findFirst({where:{id:event.stageId,...russianStageWhere(),isDeleted:false,status:{in:[...pickupStageStatus]}},
     select:{id:true,name:true}}):null,
   ]);
   const options:ReceivingOption[]=[];
@@ -174,7 +175,7 @@ export class MarketReservationService implements OnModuleInit,OnModuleDestroy{
    if(receivingMethod==='EVENT'){
     const pickup=storefront.eventPickup;
     if(!sandboxStageAvailable(receivingStageId)||pickup?.stageId!==receivingStageId||pickup.warehouseId!==warehouseId||
-     !(await tx.$queryRaw<{id:string}[]>`SELECT id FROM "Stage" WHERE id=${receivingStageId} AND "isDeleted"=FALSE AND status='PUBLISHED' FOR SHARE`).length)
+     !(await tx.$queryRaw<{id:string}[]>`SELECT g.id FROM "Stage" g JOIN "Season" s ON s.id=g."seasonId" WHERE g.id=${receivingStageId} AND g."isDeleted"=FALSE AND g.status='PUBLISHED' AND (s."seriesCode" IS NULL OR s."seriesCode"='RU') FOR SHARE OF g`).length)
      throw receivingUnavailable('На этом этапе больше нельзя получить заказ. Выберите другой способ получения.');
    }else if(receivingMethod==='COURIER'&&!marketSandboxEnabled()){
     throw receivingUnavailable('Тестовая доставка недоступна. Выберите другой способ получения.');

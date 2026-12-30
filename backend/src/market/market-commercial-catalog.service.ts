@@ -1,3 +1,4 @@
+import {russianStageWhere} from '../common/sporting-scope';
 import {BadRequestException,ConflictException,ForbiddenException,NotFoundException,ServiceUnavailableException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
@@ -224,7 +225,7 @@ export class MarketCommercialCatalogService{
    const order=orderPriceSnapshot(request.basket,rows.map(row=>({id:row.id,sku:row.code,title:row.product.title,variant:frozenSkuVariant(row),
     currency:row.currency,priceMinor:row.priceMinor,active:row.isActive&&row.product.isActive})));
    if(order.totalMinor!==request.quotedGoodsMinor)throw changed();
-   const event=storefront.eventPickup,stage=event?await tx.stage.findFirst({where:{id:event.stageId,isDeleted:false,status:'PUBLISHED'},select:{id:true,name:true}}):null;
+   const event=storefront.eventPickup,stage=event?await tx.stage.findFirst({where:{id:event.stageId,...russianStageWhere(),isDeleted:false,status:'PUBLISHED'},select:{id:true,name:true}}):null;
    const warehouses=await wholeWarehouses(tx,request.basket,stage?event?.warehouseId:undefined);
    const localOptions:{method:'PICKUP'|'EVENT';warehouseId:string;stageId?:string;label:string}[]=warehouses.map(w=>({method:'PICKUP',warehouseId:w.id,label:w.name}));
    if(event&&stage&&warehouses.some(w=>w.id===event.warehouseId))localOptions.push({method:'EVENT',warehouseId:event.warehouseId,stageId:stage.id,label:stage.name});

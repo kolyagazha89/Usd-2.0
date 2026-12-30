@@ -1,3 +1,4 @@
+import {russianStageWhere} from '../common/sporting-scope';
 import {acceptedCdekForCheckout,CDEK_DESTINATION} from './delivery/accepted-delivery';
 import {sandboxPickupEvent} from './market-sandbox-event';
 import {providerTestEnabled} from './provider-sandbox/provider-test.policy';
@@ -30,7 +31,7 @@ export class MarketSandboxService{
 
  async pickupSettingsOptions(){
   const [stages,warehouses]=await Promise.all([
-   this.db.stage.findMany({where:{isDeleted:false,status:{in:[...pickupStageStatus]}},
+   this.db.stage.findMany({where:{...russianStageWhere(),isDeleted:false,status:{in:[...pickupStageStatus]}},
     select:{id:true,name:true,city:true,date:true},orderBy:[{date:'desc'},{id:'desc'}],take:100}),
    this.db.marketWarehouse.findMany({where:{isActive:true},select:{id:true,name:true},orderBy:[{name:'asc'},{id:'asc'}],take:100}),
   ]);

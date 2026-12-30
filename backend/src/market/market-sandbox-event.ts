@@ -1,3 +1,4 @@
+import {russianStageWhere} from '../common/sporting-scope';
 import type {Prisma} from '../generated/prisma/client';
 import {marketKey} from './market-reservation.service';
 import {sandboxStageAvailable} from './market-sandbox-policy';
@@ -18,11 +19,12 @@ export async function sandboxPickupEvent(
   // CMS is already locked; keep warehouse and stage eligible through local
   // attempt creation, without keeping any DB transaction open over HTTP.
   const [event]=await tx.$queryRaw<{id:string;name:string}[]>`
-   SELECT s.id,s.name FROM "Stage" s CROSS JOIN "MarketWarehouse" w
-   WHERE s.id=${stageId} AND w.id=${warehouseId} AND w."isActive"
-   AND NOT s."isDeleted" AND s.status='PUBLISHED' FOR SHARE OF s,w`;
+   SELECT g.id,g.name FROM "Stage" g JOIN "Season" s ON s.id=g."seasonId" CROSS JOIN "MarketWarehouse" w
+   WHERE g.id=${stageId} AND w.id=${warehouseId} AND w."isActive"
+   AND NOT g."isDeleted" AND g.status='PUBLISHED'
+   AND (s."seriesCode" IS NULL OR s."seriesCode"='RU') FOR SHARE OF g,w`;
   return event??null;
  }
- return tx.stage.findFirst({where:{id:stageId,isDeleted:false,status:{in:pickup?[...pickupStageStatus]:['PUBLISHED','COMPLETED']}},
+ return tx.stage.findFirst({where:{id:stageId,...russianStageWhere(),isDeleted:false,status:{in:pickup?[...pickupStageStatus]:['PUBLISHED','COMPLETED']}},
   select:{id:true,name:true}});
 }
