@@ -10,7 +10,7 @@ describe('safe stage templates',()=>{
  beforeEach(()=>{jest.clearAllMocks();prisma.stage.findUnique.mockResolvedValue(null);prisma.stage.findFirst.mockResolvedValue(template)});
  it('copies only allowlisted active class settings in the same nested create, not old results or dates',async()=>{
   await new StagesService(prisma,audit).create(dto,request);
-  expect(prisma.stage.findFirst).toHaveBeenCalledWith(expect.objectContaining({where:{id:'old',isDeleted:false},select:{stageClasses:expect.objectContaining({where:{isActive:true,class:{isActive:true,direction:{isActive:true}}}})}}));
+  expect(prisma.stage.findFirst).toHaveBeenCalledWith(expect.objectContaining({where:{id:'old',isDeleted:false,season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}},select:{stageClasses:expect.objectContaining({where:{isActive:true,class:{isActive:true,direction:{isActive:true}}}})}}));
   const data=(create.mock.calls[0][0] as any).data;
   expect(data).toMatchObject({status:'DRAFT',registrationOpen:false,seasonId:'new-season',stageNumber:5,stageClasses:{create:[{classId:'spl',sortOrder:2,participantLimit:30,customName:null,description:null}]}});
   for(const field of ['registrations','resultsPublishedAt','rulesSnapshot','legacyId','registrationNumbers'])expect(data).not.toHaveProperty(field);

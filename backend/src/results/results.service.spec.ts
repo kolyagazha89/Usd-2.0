@@ -17,6 +17,7 @@ describe('ResultsService', () => {
   const records: any = {
     createFromResultIfEligible: jest.fn(),
     syncAfterResultUpdate: jest.fn(),
+    lockRecordPair:jest.fn().mockResolvedValue(undefined),
   };
 
   const ranking: any = {
@@ -60,9 +61,10 @@ describe('ResultsService', () => {
 
     expect(prisma.result.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: {
+        registrationClass:{registration:{stage:{season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}}},number:{stage:{season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}},registration:{stage:{season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}}}}}, 
         registration: {
           stageId: 'stage-1',
-          stage: { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } },
+          stage: { season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}, isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } },
         },
       },
       include: expect.any(Object),
@@ -203,6 +205,7 @@ describe('ResultsService', () => {
         findUnique: jest.fn().mockResolvedValue({
           id: 'registration-class-1',
           registrationId: 'registration-1',
+          numberId:'number-1',number:{id:'number-1',registrationId:'registration-1',stageId:'stage-1'},
           classId: 'class-1',
           class: {
             id: 'class-1',
@@ -330,7 +333,7 @@ describe('ResultsService', () => {
 
   it('direct result creation respects a recorded failed BassRace class inspection', async () => {
     const tx=setupCreateTx();
-    const bass={id:'registration-class-1',registrationId:'registration-1',classId:'bass',
+    const bass={id:'registration-class-1',registrationId:'registration-1',classId:'bass',numberId:'number-1',number:{id:'number-1',registrationId:'registration-1',stageId:'stage-1'},
       class:{id:'bass',name:'BassRace 129.9',unit:'DB',isActive:true,direction:{name:'BassRace'}},inspection:{status:'FAILED'}};
     tx.registrationClass.findUnique.mockResolvedValue(bass);
     await expect(service.create({registrationId:'registration-1',registrationClassId:'registration-class-1',value:129,confirmed:true},judgeRequest))
@@ -433,11 +436,12 @@ describe('ResultsService', () => {
           notes: 'old',
           registrationId: 'registration-1',
           registration: {
-            status: 'ACTIVE',
+            id:'registration-1',status: 'ACTIVE',
             participantId: 'participant-1',
             stageId: 'stage-1',
             inspection: { status: 'PASSED' },
             stage: {
+              id:'stage-1',season:{id:'season-1',seriesCode:null},
               isDeleted: false,
               status: 'PUBLISHED',
               seasonId: 'season-1',
@@ -445,6 +449,7 @@ describe('ResultsService', () => {
           },
           registrationClassId: 'registration-class-1',
           registrationClass: {
+            id:'registration-class-1',registrationId:'registration-1',numberId:'number-1',number:{id:'number-1',registrationId:'registration-1',stageId:'stage-1'},
             classId: 'class-1',
             class: { name: 'Limited 2.0' },
           },
@@ -503,12 +508,12 @@ describe('ResultsService', () => {
     const tx: any = {
       result: {
         findUnique: jest.fn().mockResolvedValue({
-          id: 'r-1', value: {toString:()=> '151.25'}, unit:'DB',place:1,notes:null,
+          id: 'r-1', registrationId:'registration-1',registrationClassId:'registration-class-1',value: {toString:()=> '151.25'}, unit:'DB',place:1,notes:null,
           registration:{
-            status:'ACTIVE',participantId:'p-1',stageId:'stage-1',inspection,stageInspection,
-            stage:{id:'stage-1',status:'COMPLETED',isDeleted:false,seasonId:'season-1'},
+            id:'registration-1',status:'ACTIVE',participantId:'p-1',stageId:'stage-1',inspection,stageInspection,
+            stage:{id:'stage-1',status:'COMPLETED',isDeleted:false,seasonId:'season-1',season:{id:'season-1',seriesCode:null}},
           },
-          registrationClass:{classId:'class-1',class:{id:'class-1',name:'Limited 2.0'}},
+          registrationClass:{id:'registration-class-1',registrationId:'registration-1',numberId:'number-1',number:{id:'number-1',registrationId:'registration-1',stageId:'stage-1'},classId:'class-1',class:{id:'class-1',name:'Limited 2.0'}},
         }),
         update: jest.fn().mockResolvedValue({
           id:'r-1',value:{toString:()=> '152.5'},unit:'DB',place:1,notes:'Correction',

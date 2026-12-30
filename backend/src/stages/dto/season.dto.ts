@@ -1,4 +1,4 @@
-import { IsEnum, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { IsEnum, IsInt, IsOptional, IsString, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 
 export enum SeasonStatusDto {
   DRAFT = 'DRAFT',
@@ -7,6 +7,11 @@ export enum SeasonStatusDto {
 }
 
 export class CreateSeasonDto {
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString()
+  @MaxLength(32)
+  scope?: string;
+
   @IsInt()
   @Min(2000)
   @Max(3000)
@@ -23,6 +28,11 @@ export class CreateSeasonDto {
 }
 
 export class UpdateSeasonDto {
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString()
+  @MaxLength(32)
+  scope?: string;
+
   @IsOptional()
   @IsString()
   @MaxLength(160)

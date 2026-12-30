@@ -1,3 +1,4 @@
+import { russianSeasonWhere, russianStageWhere, russianRegistrationClassWhere, russianResultWhere } from '../common/sporting-scope';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { compareSeasons, summarizeSeason } from './season-summary';
@@ -27,23 +28,24 @@ export class SeasonReportsService {
   const numberFilter=selected.size?{stageNumber:{in:stageNumbers}}:{};
   const ids=[...new Set([seasonId,comparisonSeasonId].filter((id):id is string=>Boolean(id)))];
   const [seasons,stages,registrations,records]=await Promise.all([
-   this.prisma.season.findMany({where:{id:{in:ids}},select:{id:true,name:true,year:true}}),
-   this.prisma.stage.findMany({where:{seasonId:{in:ids},isDeleted:false},select:{id:true,seasonId:true,stageNumber:true,name:true,status:true,date:true,city:true},orderBy:[{seasonId:'asc'},{stageNumber:'asc'}]}),
+   this.prisma.season.findMany({where:{id:{in:ids},...russianSeasonWhere()},select:{id:true,name:true,year:true}}),
+   this.prisma.stage.findMany({where:{seasonId:{in:ids},isDeleted:false,...russianStageWhere()},select:{id:true,seasonId:true,stageNumber:true,name:true,status:true,date:true,city:true},orderBy:[{seasonId:'asc'},{stageNumber:'asc'}]}),
    this.prisma.registration.findMany({
-    where:{stage:{seasonId:{in:ids},isDeleted:false}},
+    where:{stage:{seasonId:{in:ids},isDeleted:false,...russianStageWhere()}},
     select:{id:true,stageId:true,participantId:true,status:true,source:true,participantNumber:true,teamIdAtInspection:true,teamNameAtInspection:true,
      participant:{select:{createdAt:true,city:true,team:true}},
-     classes:{select:{id:true,classId:true,numberId:true,
+     classes:{where:russianRegistrationClassWhere(),select:{id:true,classId:true,numberId:true,
       class:{select:{id:true,name:true,sortOrder:true,direction:{select:{id:true,name:true,sortOrder:true}}}},
-      results:{select:{id:true,place:true,value:true,unit:true,verificationStatus:true,isHistorical:true}},
+      results:{where:russianResultWhere(),select:{id:true,place:true,value:true,unit:true,verificationStatus:true,isHistorical:true}},
      }},
     },
    }),
    this.prisma.record.findMany({
-    where:{seasonId:{in:ids},...(selected.size?{stage:{isDeleted:false,...numberFilter}}:{})},
+    where:{seasonId:{in:ids},AND:[{OR:[{seriesCode:'RU'},{seriesCode:null}]},{OR:[{resultId:null},{result:russianResultWhere()}]},{OR:[{stageId:null},{stage:russianStageWhere()}]}],...(selected.size?{stage:{isDeleted:false,...numberFilter}}:{})},
     select:{id:true,seasonId:true,stageId:true,classId:true,resultId:true,class:{select:{direction:{select:{id:true,name:true}}}}},
    }),
   ]);
+  if (ids.some(id => !seasons.some(season => season.id === id))) throw new NotFoundException('Сезон не найден');
   const currentStages=stages.filter(stage=>stage.seasonId===seasonId);
   const currentNumbers=new Set(currentStages.map(stage=>stage.stageNumber));
   if(stageNumbers.some(number=>!currentNumbers.has(number))){

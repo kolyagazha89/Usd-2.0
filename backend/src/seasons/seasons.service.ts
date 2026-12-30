@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit/audit.service';
 import { CreateSeasonDto, UpdateSeasonDto } from '../stages/dto/season.dto';
+import { requireRussianSportScope, russianSeasonWhere } from '../common/sporting-scope';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 
 @Injectable()
@@ -11,8 +12,10 @@ export class SeasonsService {
     private readonly audit: AuditService,
   ) {}
 
-  async findAll() {
+  async findAll(scope?: unknown) {
+    requireRussianSportScope(scope);
     return this.prisma.season.findMany({
+      where: russianSeasonWhere(),
       orderBy: { year: 'desc' },
       include: {
         stages: {
@@ -32,9 +35,10 @@ export class SeasonsService {
     });
   }
 
-  async findOne(id: string) {
+  async findOne(id: string, scope?: unknown) {
+    requireRussianSportScope(scope);
     const season = await this.prisma.season.findUnique({
-      where: { id },
+      where: { id, AND: [russianSeasonWhere()] },
       include: {
         stages: {
           where: { isDeleted: false },
@@ -53,7 +57,8 @@ export class SeasonsService {
     return season;
   }
 
-  async create(dto: CreateSeasonDto, request: AuthenticatedRequest) {
+  async create(dto: CreateSeasonDto, request: AuthenticatedRequest, scope?: unknown) {
+    requireRussianSportScope(scope, dto.scope);
     const name = dto.name.trim();
     if (!name) throw new BadRequestException('Название сезона обязательно');
 
@@ -62,6 +67,7 @@ export class SeasonsService {
 
     const season = await this.prisma.season.create({
       data: {
+        seriesCode: 'RU',
         year: dto.year,
         name,
         description: dto.description?.trim() || null,
@@ -82,8 +88,9 @@ export class SeasonsService {
     return season;
   }
 
-  async update(id: string, dto: UpdateSeasonDto, request: AuthenticatedRequest) {
-    const season = await this.prisma.season.findUnique({ where: { id } });
+  async update(id: string, dto: UpdateSeasonDto, request: AuthenticatedRequest, scope?: unknown) {
+    requireRussianSportScope(scope, dto.scope);
+    const season = await this.prisma.season.findUnique({ where: { id, AND: [russianSeasonWhere()] } });
     if (!season) throw new NotFoundException('Сезон не найден');
 
     if (dto.name !== undefined && !dto.name.trim()) {
@@ -100,7 +107,7 @@ export class SeasonsService {
       throw new BadRequestException('Архивный сезон нельзя вернуть в черновик');
     }
 
-    const updated = await this.prisma.season.update({ where: { id }, data });
+    const updated = await this.prisma.season.update({ where: { id, AND: [russianSeasonWhere()] }, data });
 
     await this.audit.log({
       userId: request.user.sub,

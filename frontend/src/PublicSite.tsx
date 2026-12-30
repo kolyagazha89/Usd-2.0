@@ -1,3 +1,4 @@
+import {isSportingRoute,readSportingSelection} from './public/sporting-context';
 import {stageCalendarCaption} from './public/stage-calendar-number';
 import CollapsibleFilters from './CollapsibleFilters';
 import {legalDocumentParagraphs} from './public/legal-document-text';
@@ -32,6 +33,7 @@ import {usePublicResource} from './public/use-public-resource';
 import {usePublicLive} from './public/use-public-live';
 import {useHomeLivePhase,useHomeLiveMetadataRefresh} from './public/use-home-live-phase';
 
+const SportingScopeUnavailableContent=lazy(()=>import('./public/SportingScopeUnavailableContent'));
 const HallOfFame=lazy(()=>import('./public/HallOfFame'));
 const PublicScoreboard=lazy(()=>import('./public/PublicScoreboard'));
 const ResultsStagePicker=lazy(()=>import('./public/PublicScoreboard').then(module=>({default:module.ResultsStagePicker})));
@@ -47,7 +49,37 @@ const PublicEventCenter=lazy(()=>import('./public/PublicEventCenter'));
 const EMPTY_SETTINGS = {};
 const EMPTY_ROWS: any[] = [];
 
-export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>void;user?:User|null}){
+type PublicSiteProps={path:string;go:(p:string)=>void;user?:User|null};
+// Phase 1 deliberately does not enable scoped API reads. Guard before mounting
+// the reader so an explicit unavailable scope can never fetch/display legacy RU sports data.
+export default function PublicSite(props:PublicSiteProps){
+ const selection=isSportingRoute(props.path)?readSportingSelection(props.path,null):null;
+ if(selection?.state==='unsupported'||selection?.state==='invalid')return <UnavailableSportingScope {...props} invalid={selection.state==='invalid'}/>;
+ return <PublicSiteContent {...props}/>;
+}
+function UnavailableSportingScope({path,go,user,invalid}:PublicSiteProps&{invalid:boolean}){
+ useEffect(()=>{
+  // PublicMetadata does not own cleanup on unmount. An SPA transition from a
+  // published stage must not leave the previous series' share card or JSON-LD.
+  const title=invalid?'USD · Неверная спортивная серия':'USD · Спортивная серия недоступна';
+  const description='Календарь, результаты и рекорды выбранной спортивной серии пока недоступны.';
+  document.title=title;
+  const set=(name:string,content:string,attribute:'name'|'property'='name')=>{let node=document.querySelector<HTMLMetaElement>(`meta[${attribute}="${name}"]`);if(!node){node=document.createElement('meta');node.setAttribute(attribute,name);document.head.append(node)}node.content=content};
+  set('robots','noindex,nofollow');set('description',description);set('keywords','');
+  set('og:title',title,'property');set('og:description',description,'property');set('og:type','website','property');
+  set('twitter:title',title);set('twitter:description',description);set('twitter:card','summary');
+  for(const name of ['og:url','og:image','og:image:type','og:image:width','og:image:height','og:image:alt'])document.querySelector(`meta[property="${name}"]`)?.remove();
+  document.querySelector('meta[name="twitter:image"]')?.remove();
+  document.querySelector('link[rel="canonical"]')?.remove();
+  document.getElementById('usd-public-structured-data')?.remove();
+  // Do not restore stale metadata on cleanup: the next mounted normal
+  // PublicMetadata rebuilds canonical, OG, Twitter and JSON-LD for its route.
+ },[invalid]);
+ // The guard owns metadata immediately, even while the optional layout and
+ // styles load. Suspense never mounts the normal RU sports reader.
+ return <Suspense fallback={<div className="usd usd-live"><main id="public-content" className="u-container" aria-busy="true"><section className="p-empty" role="status">Загрузка…</section></main></div>}><SportingScopeUnavailableContent path={path} go={go} user={user} invalid={invalid}/></Suspense>;
+}
+function PublicSiteContent({path,go,user}:PublicSiteProps){
  useEffect(()=>{
   const record=()=>{void recordConsentedTrafficVisit(path)};
   record();

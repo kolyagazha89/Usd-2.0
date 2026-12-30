@@ -1,3 +1,4 @@
+import {russianStageWhere} from '../common/sporting-scope';
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -208,6 +209,12 @@ export class HistoricalImportResetService {
         await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${stageId}))::text AS locked`;
       }
       const plan = await this.plan(tx);
+      const scopedStageCount=await tx.stage.count({where:{id:{in:plan.stageIds},...russianStageWhere()}});
+      if(scopedStageCount!==plan.stageIds.length)throw new BadRequestException('Сброс затрагивает другую спортивную серию');
+      const affectedClassIds=await this.recordsService.assertRussianDestructivePlan(tx,plan.resultIds);
+      for(const classId of affectedClassIds)await this.recordsService.lockRecordPair(tx,'RU',classId);
+      const confirmedClasses=await this.recordsService.assertRussianDestructivePlan(tx,plan.resultIds);
+      if(JSON.stringify(confirmedClasses)!==JSON.stringify(affectedClassIds))throw new BadRequestException('Принадлежность рекордов изменилась');
       const deletedRecords = plan.resultIds.length
         ? await tx.record.deleteMany({ where: { resultId: { in: plan.resultIds } } })
         : { count: 0 };
@@ -279,7 +286,7 @@ export class HistoricalImportResetService {
         mode: 'RESET_HISTORICAL_IMPORT',
         ...counts,
         message: 'Тестовые исторические импорты очищены; этапы и справочники сохранены для повторного импорта.',
-        affectedClassIds: plan.affectedClassIds,
+        affectedClassIds,
       };
     }, { maxWait: 15000, timeout: 120000 });
 
@@ -287,7 +294,7 @@ export class HistoricalImportResetService {
     let recalculatedRecordClasses = 0;
     for (const classId of removal.affectedClassIds) {
       try {
-        await this.recordsService.recalculateCurrentRecord(classId);
+        await this.recordsService.recalculateCurrentRecord('RU',classId);
         recalculatedRecordClasses += 1;
       } catch {
         postProcessingWarnings.push('Не удалось пересчитать рекорды класса ' + classId);

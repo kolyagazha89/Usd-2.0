@@ -1,3 +1,4 @@
+import {requireRussianSportScope,russianResultWhere,russianSeasonWhere,russianStageWhere} from '../common/sporting-scope';
 import {
   BadRequestException,
   ConflictException,
@@ -160,10 +161,11 @@ export class HistoricalResultsService {
     };
   }
 
-  async findPublic(stageId?: string) {
+  async findPublic(stageId?: string,scope?:unknown) {
+    requireRussianSportScope(scope);
     if (stageId) {
       const stage = await this.prisma.stage.findUnique({
-        where: { id: stageId },
+        where: { id: stageId,AND:[russianStageWhere()] },
         select: { id: true, status: true, isDeleted: true },
       });
       if (!stage || stage.isDeleted || !['PUBLISHED', 'COMPLETED'].includes(stage.status)) {
@@ -173,6 +175,7 @@ export class HistoricalResultsService {
 
     return this.prisma.result.findMany({
       where: {
+        AND:[russianResultWhere()],
         isHistorical: true,
         verificationStatus: 'VERIFIED',
         registration: {
@@ -189,10 +192,12 @@ export class HistoricalResultsService {
     }).then((results) => results.map((result) => this.sanitizePublicResult(result)));
   }
 
-  async findPublicOne(id: string) {
+  async findPublicOne(id: string,scope?:unknown) {
+    requireRussianSportScope(scope);
     const result = await this.prisma.result.findFirst({
       where: {
         id,
+        AND:[russianResultWhere()],
         isHistorical: true,
         verificationStatus: 'VERIFIED',
         registration: {
@@ -209,7 +214,7 @@ export class HistoricalResultsService {
     return this.sanitizePublicResult(result);
   }
 
-  async findPending(query: {season?:string;page?:string;limit?:string} = {}) {
+  async findPending(query: {season?:string;page?:string;limit?:string;scope?:unknown} = {}) {
     return this.findAllAdmin({...query,status:'PENDING'});
   }
 
@@ -220,25 +225,27 @@ export class HistoricalResultsService {
       registrationClass:{select:{id:true,classId:true,class:{select:{id:true,name:true,code:true,unit:true}}}},
     } satisfies Prisma.ResultSelect;
   }
-  async findAllAdmin(query: {season?:string;page?:string;limit?:string;status?:string} = {}) {
+  async findAllAdmin(query: {season?:string;page?:string;limit?:string;status?:string;scope?:unknown} = {}) {
+    requireRussianSportScope(query.scope);
     if(query.season!==undefined&&!/^\d{4}$/.test(query.season))throw new BadRequestException('Укажите год сезона из четырёх цифр');
     const page=Number(query.page??1),limit=Number(query.limit??50);
     if(!Number.isInteger(page)||page<1||page>1000000||!Number.isInteger(limit)||limit<1||limit>100)throw new BadRequestException('Размер страницы должен быть от 1 до 100, номер страницы — положительное целое число');
     if(query.status!==undefined&&!['PENDING','VERIFIED'].includes(query.status))throw new BadRequestException('Некорректный статус проверки');
-    const scope:Prisma.ResultWhereInput={isHistorical:true,...(query.season?{registration:{stage:{season:{year:Number(query.season)}}}}:{})};
+    const scope:Prisma.ResultWhereInput={AND:[russianResultWhere()],isHistorical:true,...(query.season?{registration:{stage:{season:{year:Number(query.season)}}}}:{})};
     const where:Prisma.ResultWhereInput={...scope,...(query.status?{verificationStatus:query.status as 'PENDING'|'VERIFIED'}:{})};
     const [items,total,pending,seasons]=await Promise.all([
       this.prisma.result.findMany({where,select:this.listSelect(),take:limit,skip:(page-1)*limit,orderBy:[{createdAt:'desc'},{id:'asc'}]}),
       this.prisma.result.count({where}),
       this.prisma.result.count({where:{...scope,verificationStatus:'PENDING'}}),
-      this.prisma.season.findMany({where:{stages:{some:{registrations:{some:{results:{some:{isHistorical:true}}}}}}},select:{year:true},orderBy:{year:'desc'}}),
+      this.prisma.season.findMany({where:{...russianSeasonWhere(),stages:{some:{registrations:{some:{results:{some:{isHistorical:true}}}}}}},select:{year:true},orderBy:{year:'desc'}}),
     ]);
     return {items,total,pending,page,limit,seasons:seasons.map(s=>String(s.year))};
   }
 
-  async findOneAdmin(id: string) {
+  async findOneAdmin(id: string,scope?:unknown) {
+    requireRussianSportScope(scope);
     const result = await this.prisma.result.findFirst({
-      where: { id, isHistorical: true },
+      where: { id, AND:[russianResultWhere()],isHistorical: true },
       include: this.include(),
     });
 
@@ -312,7 +319,8 @@ export class HistoricalResultsService {
     return version.id;
   }
 
-  async create(data: CreateHistoricalResultDto, request: AuthenticatedRequest) {
+  async create(data: CreateHistoricalResultDto, request: AuthenticatedRequest,scope?:unknown) {
+    requireRussianSportScope(scope);
     if (request.user.role !== 'ADMIN') {
       throw new ForbiddenException('Исторические результаты может вносить только администратор');
     }
@@ -322,7 +330,7 @@ export class HistoricalResultsService {
 
     const result = await this.prisma.$transaction(async (tx) => {
       const stage = await tx.stage.findUnique({
-        where: { id: data.stageId },
+        where: { id: data.stageId,AND:[russianStageWhere()] },
         include: { season: true },
       });
       if (!stage || stage.isDeleted) throw new NotFoundException('Этап не найден');
@@ -521,7 +529,8 @@ export class HistoricalResultsService {
     return result;
   }
 
-  async verifyAll(request: AuthenticatedRequest, season?: string) {
+  async verifyAll(request: AuthenticatedRequest, season?: string,scope?:unknown) {
+    requireRussianSportScope(scope);
     if (request.user.role !== 'ADMIN') {
       throw new ForbiddenException('Подтверждать исторические результаты может только администратор');
     }
@@ -533,7 +542,7 @@ export class HistoricalResultsService {
     // implementation recalculated records/rankings for every row, repeatedly
     // touching the same classes and often exceeding the proxy request timeout.
     const pending = await this.prisma.result.findMany({
-      where: { isHistorical: true, verificationStatus: 'PENDING', ...(season ? { registration: { stage: { season: { year: Number(season) } } } } : {}) },
+      where: { AND:[russianResultWhere()],isHistorical: true, verificationStatus: 'PENDING', ...(season ? { registration: { stage: { season: { year: Number(season) } } } } : {}) },
       select: {
         id: true,
         createdByUserId: true,
@@ -551,9 +560,11 @@ export class HistoricalResultsService {
     const now = new Date();
     const ids = pending.map((item) => item.id);
     await this.prisma.$transaction(async (tx) => {
+      for(const classId of [...new Set(pending.map(row=>row.registrationClass.classId))].sort())await this.recordsService.lockRecordPair(tx,'RU',classId);
       await tx.result.updateMany({
         where: {
           id: { in: ids },
+          AND:[russianResultWhere()],
           isHistorical: true,
           verificationStatus: 'PENDING',
         },
@@ -595,7 +606,7 @@ export class HistoricalResultsService {
     let recordErrors = 0;
     for (const classId of classIds) {
       try {
-        await this.recordsService.recalculateCurrentRecord(classId);
+        await this.recordsService.recalculateCurrentRecord('RU',classId);
       } catch (error) {
         // Keep verification durable even if a concurrent record update races.
         // A later recalculation can safely rebuild the current record.
@@ -616,24 +627,26 @@ export class HistoricalResultsService {
       success: true,
       processed: pending.length,
       total: pending.length,
-      remaining: await this.prisma.result.count({where:{isHistorical:true,verificationStatus:'PENDING',...(season?{registration:{stage:{season:{year:Number(season)}}}}:{})}}),
+      remaining: await this.prisma.result.count({where:{AND:[russianResultWhere()],isHistorical:true,verificationStatus:'PENDING',...(season?{registration:{stage:{season:{year:Number(season)}}}}:{})}}),
       recordRecalculationWarnings: recordErrors,
     };
   }
 
-  async verify(id: string, request: AuthenticatedRequest) {
+  async verify(id: string, request: AuthenticatedRequest,scope?:unknown) {
+    requireRussianSportScope(scope);
     if (request.user.role !== 'ADMIN') {
       throw new ForbiddenException('Подтверждать исторические результаты может только администратор');
     }
 
     const result = await this.prisma.$transaction(async (tx) => {
       const existing = await tx.result.findUnique({
-        where: { id },
+        where: { id,AND:[russianResultWhere()] },
         select: {
           id: true,
           isHistorical: true,
           verificationStatus: true,
           createdByUserId: true,
+          registrationClass:{select:{classId:true}},
         },
       });
 
@@ -643,8 +656,9 @@ export class HistoricalResultsService {
       if (existing.verificationStatus !== 'PENDING') {
         throw new ConflictException('Исторический результат не ожидает подтверждения');
       }
+      await this.recordsService.lockRecordPair(tx,'RU',existing.registrationClass.classId);
       const updated = await tx.result.update({
-        where: { id },
+        where: { id,AND:[russianResultWhere()] },
         data: {
           verificationStatus: 'VERIFIED',
           verifiedByUserId: request.user.sub,
@@ -678,7 +692,8 @@ export class HistoricalResultsService {
     return this.findOneAdmin(result.id);
   }
 
-  async update(id: string, data: UpdateHistoricalResultDto, request: AuthenticatedRequest) {
+  async update(id: string, data: UpdateHistoricalResultDto, request: AuthenticatedRequest,scope?:unknown) {
+    requireRussianSportScope(scope);
     if (request.user.role !== 'ADMIN') {
       throw new ForbiddenException('Исправлять исторические результаты может только администратор');
     }
@@ -688,9 +703,10 @@ export class HistoricalResultsService {
 
     await this.prisma.$transaction(async (tx) => {
       const existing = await tx.result.findUnique({
-        where: { id },
+        where: { id,AND:[russianResultWhere()] },
         include: {
           registration: { include: { stage: true } },
+          registrationClass:{select:{classId:true}},
         },
       });
 
@@ -702,6 +718,7 @@ export class HistoricalResultsService {
         throw new ConflictException('Редактировать можно только подтверждённый исторический результат');
       }
 
+      await this.recordsService.lockRecordPair(tx,'RU',existing.registrationClass.classId);
       const before = {
         value: existing.value.toString(),
         place: existing.place,
@@ -709,7 +726,7 @@ export class HistoricalResultsService {
       };
 
       const updated = await tx.result.update({
-        where: { id },
+        where: { id,AND:[russianResultWhere()] },
         data: {
           value: data.value ?? existing.value,
           place: data.place !== undefined ? data.place : existing.place,
@@ -742,7 +759,7 @@ export class HistoricalResultsService {
 
     await this.recordsService.syncAfterResultUpdate(id);
     const refreshed = await this.prisma.result.findUniqueOrThrow({
-      where: { id },
+      where: { id,AND:[russianResultWhere()] },
       select: { registration: { select: { stageId: true } }, registrationClass: { select: { classId: true } } },
     });
     await this.rankingService.recalculateByStageClass(

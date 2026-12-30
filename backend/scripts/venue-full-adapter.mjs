@@ -37,12 +37,36 @@ export function postgresFullVenueAdapter(client){
     await client.query("SET LOCAL lock_timeout = '12000ms'");
     let cachedParticipantFios=null;
     let cachedCarPlates=null;
+    const recordPairClasses=new Set();
+    async function detachRecord(resultId){
+      const {rows:[source]}=await client.query(
+       `SELECT rc."classId",r."stageId",st."seasonId" FROM "Result" res JOIN "Registration" r ON r.id=res."registrationId" JOIN "RegistrationClass" rc ON rc.id=res."registrationClassId" AND rc."registrationId"=r.id JOIN "RegistrationNumber" n ON n.id=rc."numberId" AND n."registrationId"=r.id AND n."stageId"=r."stageId" JOIN "Stage" st ON st.id=r."stageId" JOIN "Season" s ON s.id=st."seasonId" WHERE res.id=$1 AND (s."seriesCode" IS NULL OR s."seriesCode"='RU')`,[resultId]);
+      if(!source||!recordPairClasses.has(source.classId))throw Error('VENUE DB: unproven record pair');
+      const {rows:conflict}=await client.query(
+       `SELECT id FROM "Record" WHERE "resultId"=$1 AND (("seriesCode" IS NOT NULL AND "seriesCode"<>'RU') OR "classId"<>$2 OR ("stageId" IS NOT NULL AND "stageId"<>$3) OR ("seasonId" IS NOT NULL AND "seasonId"<>$4))`,[resultId,source.classId,source.stageId,source.seasonId]);
+      if(conflict.length)throw Error('VENUE DB: contradictory record provenance');
+      await client.query(`UPDATE "Record" SET "seriesCode"='RU',"resultId"=NULL,"isCurrent"=false,"isManualOverride"=false WHERE "resultId"=$1`,[resultId]);
+    }
     const tx={
      async stage(stageId){
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[stageId]);
-      const {rows}=await client.query(
-       'SELECT id,status,"isDeleted","resultsPublishedAt" FROM "Stage" WHERE id=$1 FOR UPDATE',[stageId]);
-      return rows[0]??null;
+      const stageSql=`SELECT st.id,st.status,st."isDeleted",st."resultsPublishedAt" FROM "Stage" st JOIN "Season" s ON s.id=st."seasonId" WHERE st.id=$1 AND (s."seriesCode" IS NULL OR s."seriesCode"='RU')`;
+      const {rows:[before]}=await client.query(stageSql,[stageId]);
+      if(!before)return null;
+      const classSql='SELECT "classId" FROM "StageClass" WHERE "stageId"=$1 UNION SELECT rc."classId" FROM "RegistrationClass" rc JOIN "Registration" r ON r.id=rc."registrationId" WHERE r."stageId"=$1 ORDER BY "classId"';
+      const {rows:classes}=await client.query(classSql,[stageId]);
+      // Take record pairs before any Stage FOR UPDATE or Result row lock.
+      // A record writer takes its pair before the Stage FK's KEY SHARE;
+      // reversing that order here can deadlock with a record creation.
+      for(const item of classes){
+       await client.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))',['usd-record:RU',item.classId]);
+       recordPairClasses.add(item.classId);
+      }
+      const {rows:[current]}=await client.query(stageSql+' FOR UPDATE OF st',[stageId]);
+      if(!current)return null;
+      const {rows:checkedClasses}=await client.query(classSql,[stageId]);
+      if(JSON.stringify(checkedClasses)!==JSON.stringify(classes))throw Error('VENUE DB: stage classes changed during record locking');
+      return current;
      },
      async linkedIds(stageId){
       const {rows}=await client.query(
@@ -126,7 +150,7 @@ export function postgresFullVenueAdapter(client){
       if(table==='Result'){
        // A previously computed central record must not keep pointing at an
        // obsolete measurement. Final ranking/record rebuild follows import.
-       await client.query('UPDATE "Record" SET "resultId"=NULL,"isCurrent"=false WHERE "resultId"=$1',[displaced.id]);
+       await detachRecord(displaced.id);
       }
       const allowed=new Set(['Result','Inspection','ParticipantStageInspection','RegistrationClassInspection']);
       if(!allowed.has(table))throw Error('VENUE DB: unsafe stage-slot replacement');
@@ -228,8 +252,7 @@ export function postgresFullVenueAdapter(client){
         [JSON.stringify(row),row.id]);
        if(rowCount!==1)throw Error('VENUE DB: updated row disappeared');
       }else if(kind==='DELETE'){
-       if(table==='Result')await client.query(
-        'UPDATE "Record" SET "resultId"=NULL,"isCurrent"=false WHERE "resultId"=$1',[before.id]);
+       if(table==='Result')await detachRecord(before.id);
        const {rowCount}=await client.query('DELETE FROM '+name+' WHERE id=$1',[before.id]);
        if(rowCount!==1)throw Error('VENUE DB: deleted row disappeared');
       }else throw Error('VENUE DB: invalid operation');
