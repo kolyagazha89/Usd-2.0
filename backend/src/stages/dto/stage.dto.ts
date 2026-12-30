@@ -11,12 +11,18 @@ import {
   MaxLength,
   Matches,
   Min,
+  ValidateIf,
 } from 'class-validator';
 
 const stageKinds = ['OPENING','REGULAR','FINAL','WINTER_CUP'] as const;
 type StageKind = (typeof stageKinds)[number];
 
 export class CreateStageDto {
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString()
+  @MaxLength(32)
+  scope?: string;
+
   @IsOptional()
   @IsUUID()
   templateStageId?: string;
@@ -105,6 +111,11 @@ export class CreateStageDto {
 }
 
 export class UpdateStageDto {
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString()
+  @MaxLength(32)
+  scope?: string;
+
   @IsOptional()
   @IsIn(stageKinds)
   stageKind?: StageKind;

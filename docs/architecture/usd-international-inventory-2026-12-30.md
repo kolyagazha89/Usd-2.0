@@ -159,3 +159,11 @@ These are implementation gates, not completed functionality.
    payments/reconciliation, QR wrong region and no cross-border delivery.
 6. Actual pre-release backup and database restore, exact current main CI
    and independent code review; no dormant branch or fixture declared live.
+
+## Phase 2a — Russian-only season and stage API boundary
+
+- Default omitted sporting scope remains RU, including the pre-foundation NULL season provenance. Explicit `scope=RU` is equivalent; `KZ` and `INT` return 404 `SPORT_SCOPE_UNAVAILABLE` even if the corresponding DB flags are changed. Invalid, aliased or repeated scope returns 400 `SPORT_SCOPE_INVALID`. Query and body scope cannot both be supplied.
+- Seasons and stages core list/detail/write, stage template source, results-publication command, final programme confirmation and critical notice operations enforce RU scope at the database query. New RU seasons persist `seriesCode=RU`. Existing season and stage identities, statuses, stored historical timestamps and Moscow-time legacy fields are not rewritten; global season-year uniqueness remains.
+- Calendar accepts optional exact `seasonId` and existing `season` selectors; explicit conflicting year returns 400, an inaccessible ID returns an empty page without substituting another season. A page cursor must belong to the same filtered RU calendar. Existing pagination, display ordinal and response layout stay compatible.
+- Native PostgreSQL 18 + Nest HTTP fixture tests the real query parsing, validation, nested relation filters, cross-scope mutations, canonical new RU seasons, legacy positive writes and cursor pagination in a disposable database. Mock regression suite is supplemental, not a substitute.
+- Not yet isolated: stage-class endpoints, all result/record/statistics readers and writers, scoped role authority, sanctions, offline packages/venue replay, qualification and international awards. Keep KZ/INT production capabilities disabled, do not allow foreign data entry, and do not relax global year uniqueness until every dependent path has passed the native fixtures.
