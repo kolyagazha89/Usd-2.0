@@ -45,7 +45,7 @@ async function testWidth(width){
    if(unavailable)return json({message:'Unavailable'},404);
    const name=code==='INT'?'Международный':n===2?'Второй':'Первый';
    const count=empty?0:large&&pageNo===1&&kind==='RESULTS'?50:4;
-   const items=Array.from({length:count},(_,i)=>({classCode:'SPL-1',className:'Любитель · до 2 сабвуферов',directionName:'SPL',value:(150.500+i/10).toFixed(3),unit:'DB',athlete:{firstName:name,lastName:'Участник '+(pageNo===2?'Страница2':String(i+1))},...(kind==='RESULTS'?{place:i===1?4:i+1,isBest:i===0}:{isCurrent:i===0})}));
+   const items=Array.from({length:count},(_,i)=>({classCode:'SPL-1',className:'Любитель · до 2 сабвуферов',directionName:'SPL',value:(150.500+i/10).toFixed(3),unit:'DB',athlete:{firstName:name,lastName:'Участник '+(pageNo===2?'Страница2':String(i+1))},...(kind==='RESULTS'?{place:i===0?1:i===1?3:i+3,isBest:i===0}:{isCurrent:i===0})}));
    if(invalid&&items.length)items[0].athlete.id='HIDDEN_IDENTIFIER';
    return json({...resultFlags,kind,seriesCode:code,seasonId,stageId,items,pagination:{page:pageNo,limit:50,hasMore:large&&pageNo===1&&kind==='RESULTS',windowLimitReached:false}});
   }
@@ -75,10 +75,20 @@ async function testWidth(width){
   await main.getByText('Первый Участник 1',{exact:true}).waitFor();
   assert.match(await main.innerText(),/Частичная витрина, не официальный протокол/);
   assert.match(await main.innerText(),/Место в протоколе/);
+  assert.equal(await main.locator('.usd-perf-row').nth(1).locator('.usd-perf-position>span').innerText(),'3','Stored placement gaps must not be re-ranked');
   assert.match(await main.innerText(),/150,500/);
   assert.equal(await main.locator('a[href^="/admin"],a[href^="/participant"],a[href^="/stages/"]').count(),0);
   assert.equal(await page.locator('meta[name=robots]').getAttribute('content'),'noindex,nofollow');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+  if(width<=430){
+   await page.evaluate(()=>window.scrollTo(0,0));
+   const layout=await page.evaluate(()=>{const rank=document.querySelector('.usd-perf-position small'),word=rank?.firstChild,range=document.createRange(),offset=word?.textContent?.lastIndexOf('протоколе')??-1;let rankWordFits=false;if(word&&offset>=0){range.setStart(word,offset);range.setEnd(word,offset+'протоколе'.length);const lines=range.getClientRects();rankWordFits=lines.length===1&&lines[0].right<=rank.getBoundingClientRect().right+1;}return {header:document.querySelector('.usd-perf-top')?.getBoundingClientRect().top,row:document.querySelector('.usd-perf-row')?.getBoundingClientRect().top,stage:document.querySelector('.usd-perf-stage-heading')?.getBoundingClientRect().top,rankWordFits};});
+   assert.ok(typeof layout.header==='number'&&Math.abs(layout.header)<=4,'Custom header must not leave fixed-header gap: '+JSON.stringify(layout));
+   assert.ok(typeof layout.row==='number'&&layout.row<950,'First result must be visible early on mobile: '+JSON.stringify(layout));
+   assert.ok(typeof layout.stage==='number'&&layout.stage<760,'Stage title must be visible early on mobile: '+JSON.stringify(layout));
+   assert.equal(layout.rankWordFits,true,'Rank word must stay intact inside its column: '+JSON.stringify(layout));
+   console.log(engine,width,'performance geometry',JSON.stringify(layout));
+  }
   if(width===390||width===1440){await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:join(out,width+'-performance-results.png'),fullPage:true})}
   await main.getByRole('link',{name:'Рекорды',exact:true}).click();
   await main.getByText('Текущая запись',{exact:true}).waitFor();

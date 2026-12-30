@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
 import {flushSync} from 'react-dom';
-import {ArrowLeft,ArrowRight,BarChart3,CalendarDays,ChevronDown,Globe2,Info,RefreshCw,Trophy} from 'lucide-react';
+import {ArrowLeft,ArrowRight,BarChart3,CalendarDays,ChevronDown,Info,RefreshCw,Trophy} from 'lucide-react';
 import type {User} from '../api';
 import {PageSkeleton} from '../ui/PageSkeleton';
 import {PremiumProvider} from './PremiumShell';
@@ -117,8 +117,8 @@ function PerformancePane({initial,stage,season}:{initial:PerformanceSelection;st
   <header className="usd-perf-stage-heading"><div><Eyebrow>{season.year} · Этап {stage.stageNumber}</Eyebrow><h2 id="usd-perf-stage-title">{stage.name}</h2><p>{day} · {stage.city?stage.city+' · ':''}{stage.status==='COMPLETED'?'Завершён':'Опубликован'}</p><p>Страна проведения: {hostName(stage.hostCountryCode)}</p></div><div className="usd-perf-stage-actions"><div className="usd-perf-tabs" aria-label="Вид витрины">
    <Link to={publicPerformanceHref('RESULTS',initial.seriesCode,initial.seasonId,initial.stageId)} aria-current={initial.kind==='RESULTS'?'page':undefined}><BarChart3 size={17} aria-hidden/>Результаты</Link>
    <Link to={publicPerformanceHref('RECORDS',initial.seriesCode,initial.seasonId,initial.stageId)} aria-current={initial.kind==='RECORDS'?'page':undefined}><Trophy size={17} aria-hidden/>Рекорды</Link>
-  </div><button className="u-btn u-quiet" type="button" onClick={read.retry} disabled={read.loading}><RefreshCw size={16} aria-hidden/>Обновить</button></div></header>
-  <div className="usd-perf-disclosure" role="note"><Info size={20} aria-hidden/><div><strong>Частичная витрина, не официальный протокол</strong><p>Показаны только записи участников с разрешением на публикацию имени и результатов. Места сохранены из протокола и не пересчитаны; в списке могут быть пропуски.</p></div></div>
+  </div><button className="u-btn u-quiet usd-perf-refresh" type="button" aria-label="Обновить" title="Обновить" onClick={read.retry} disabled={read.loading}><RefreshCw size={17} aria-hidden/><span>Обновить</span></button></div></header>
+  <div className="usd-perf-disclosure" role="note"><Info size={20} aria-hidden/><div><strong>Частичная витрина, не официальный протокол</strong><p>Только записи с согласием на публикацию имени и результата. Места из протокола не пересчитаны, возможны пропуски.</p></div></div>
   <div className="usd-perf-content" aria-busy={read.loading} aria-label={kindName+' этапа'}>
    {read.loading?<PageSkeleton layout="table" label={'Загружаем '+kindName.toLowerCase()}/>:read.failure?<ErrorBox kind={read.failure} retry={read.retry}>Не удалось загрузить витрину. Проверьте соединение и повторите попытку.</ErrorBox>:read.data?.items.length?<div className="usd-perf-list">{read.data.items.map((row,index)=><ResultRow key={page+':'+index} row={row}/>)}</div>:<EmptyState title={initial.kind==='RESULTS'?'Нет доступных результатов':'Нет доступных рекордов'}>Для выбранного этапа пока нет записей, разрешённых к показу в этой витрине.</EmptyState>}
   </div>
@@ -166,8 +166,8 @@ export default function PublicPerformanceV1({route,go}:{path:string;route:ReadyR
  const choice=choices.find(row=>row.code===route.seriesCode);
  return <PremiumProvider go={go}><div className="usd usd-live usd-perf-shell"><header className="usd-perf-top"><div className="u-container usd-perf-top-inner"><div className="usd-perf-brand"><img src="/usd/usd-emblem-192.webp" alt="USD" width={58} height={52}/><span>СПОРТИВНЫЕ ДАННЫЕ</span></div><Link className="u-btn u-quiet" to={publicCalendarHref(choice?.code??null,choice?route.seasonId:null)}><ArrowLeft size={16} aria-hidden/>К календарю по сериям</Link></div></header>
  <main id="public-content" className="u-container usd-perf-main" tabIndex={-1}>
-  <header className="usd-perf-hero"><div><Eyebrow>USD · Национальные и международные серии</Eyebrow><h1>{route.kind==='RESULTS'?'Результаты этапов':'Рекорды этапов'}</h1><p>Выберите серию, сезон и опубликованный этап, чтобы открыть его доступную витрину.</p></div><div className="usd-perf-hero-symbol" aria-hidden>{route.kind==='RESULTS'?<BarChart3 size={56} strokeWidth={1.2}/>:<Trophy size={56} strokeWidth={1.2}/>}</div></header>
-  <section className="usd-perf-control" aria-label="Выбор спортивной серии"><div className="usd-perf-control-heading"><Globe2 size={22} aria-hidden/><div><h2>Спортивная серия</h2><p>Календарь подтверждает выбранную страну и этап.</p></div></div>
+  <header className="usd-perf-hero"><div><Eyebrow>USD · Спортивные серии</Eyebrow><h1>{route.kind==='RESULTS'?'Результаты этапов':'Рекорды этапов'}</h1><p>Выберите серию, сезон и опубликованный этап.</p></div><div className="usd-perf-hero-symbol" aria-hidden>{route.kind==='RESULTS'?<BarChart3 size={56} strokeWidth={1.2}/>:<Trophy size={56} strokeWidth={1.2}/>}</div></header>
+  <section className="usd-perf-control" aria-label="Выбор спортивной серии">
    {catalog.loading?<PageSkeleton layout="form" compact label="Загружаем спортивные серии"/>:catalog.failure?<ErrorBox kind={catalog.failure} retry={catalog.retry}>Не удалось загрузить справочник опубликованного календаря.</ErrorBox>:choices.length?<SelectField label="Страна или международная серия" value={choice?.code??''} onChange={value=>go(publicPerformanceHref(route.kind,value||null))}><option value="">Выберите спортивную серию</option>{choices.map(row=><option key={row.code} value={row.code}>{row.label} · {row.countryCode??'Международная'}</option>)}</SelectField>:<EmptyState title="Витрина по сериям пока недоступна">Нет доступных иностранных или международных серий в опубликованном календаре.</EmptyState>}
   </section>
   {catalog.data&&route.seriesCode&&!choice&&<EmptyState title="Спортивная серия недоступна">Выберите доступную серию. Данные другой страны не подставляются.</EmptyState>}
