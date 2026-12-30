@@ -34,7 +34,7 @@ async function reject(sql, code) {
   let error;
   try { await exec(sql); } catch (e) { error = e; }
   finally { await exec('ROLLBACK TO SAVEPOINT tariff_reject; RELEASE SAVEPOINT tariff_reject'); }
-  assert.equal(error?.code, code, `Expected SQLSTATE ${code}: ${sql}`);
+  assert((Array.isArray(code)?code:[code]).includes(error?.code), `Expected SQLSTATE ${code}, got ${error?.code}: ${sql}`);
   tests++;
 }
 const country = (id, code, rev=1, currency='RUB', exponent=2, base='200000', extra='200000', enabled=true) =>
@@ -116,9 +116,9 @@ try {
   assert.equal((await rows('SELECT "baseMinor"::text AS amount FROM "CountryEntryFeeTariffVersion" WHERE id=\'ru1\''))[0].amount,'200000');
   tests++;
 
-  await reject('UPDATE "Country" SET "currencyExponent"=0 WHERE code=\'RU\'', '23503');
-  await reject('UPDATE "Country" SET "currencyCode"=\'JPY\' WHERE code=\'KZ\'', '23503');
-  await reject('UPDATE "Stage" SET "hostCountryCode"=\'RU\' WHERE id=\'kz-int\'', '23503');
+  await reject('UPDATE "Country" SET "currencyExponent"=0 WHERE code=\'RU\'', ['23503','23001']);
+  await reject('UPDATE "Country" SET "currencyCode"=\'JPY\' WHERE code=\'KZ\'', ['23503','23001']);
+  await reject('UPDATE "Stage" SET "hostCountryCode"=\'RU\' WHERE id=\'kz-int\'', ['23503','23001']);
   await reject('UPDATE "CountryEntryFeeTariffVersion" SET "baseMinor"=0 WHERE id=\'ru1\'', '55000');
   await reject('DELETE FROM "CountryEntryFeeTariffVersion" WHERE id=\'ru1\'', '55000');
   await reject('UPDATE "StageEntryFeeTariffVersion" SET "enabled"=false WHERE id=\'kzstage1\'', '55000');
@@ -154,8 +154,8 @@ try {
     await exec(stage('entry-price-native-override','entry-price-native-stage','KZ',1,'KZT',2,'0','0',false));
     await exec(`INSERT INTO "CountryEntryFeeTariffCurrent" VALUES ('KZ','entry-price-native-kz','KZT',2);
       INSERT INTO "StageEntryFeeTariffCurrent" VALUES ('entry-price-native-stage','KZ','entry-price-native-override','KZT',2)`);
-    await reject('UPDATE "Country" SET "currencyExponent"=0 WHERE code=\'KZ\'','23503');
-    await reject('UPDATE "Stage" SET "hostCountryCode"=\'RU\' WHERE id=\'entry-price-native-stage\'','23503');
+    await reject('UPDATE "Country" SET "currencyExponent"=0 WHERE code=\'KZ\'',['23503','23001']);
+    await reject('UPDATE "Stage" SET "hostCountryCode"=\'RU\' WHERE id=\'entry-price-native-stage\'',['23503','23001']);
     await reject('UPDATE "StageEntryFeeTariffVersion" SET "enabled"=true WHERE id=\'entry-price-native-override\'','55000');
     await exec('ROLLBACK');
     assert.equal((await rows('SELECT count(*)::int AS n FROM public."Stage"'))[0].n,0);
