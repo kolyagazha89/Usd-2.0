@@ -36,13 +36,29 @@ class CountryBundleTest(unittest.TestCase):
             spec = importlib.util.spec_from_file_location("active_review_for_prefix_fixture",active_path)
             active = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(active)
-            active.classify(cls.old,rows,cls.lock,cls.lock)
+            if len(rows) == active.FULL_COUNT:
+                active.classify(cls.old,rows,cls.lock,cls.lock)
+            else:
+                judge_spec = importlib.util.spec_from_file_location("judge_review_for_prefix_fixture",HERE / "country-judge-inspection-bundle-preflight.py")
+                judge = importlib.util.module_from_spec(judge_spec)
+                judge_spec.loader.exec_module(judge)
+                if len(rows)==judge.FULL_COUNT:
+                    judge.classify(cls.old,rows,cls.lock,cls.lock)
+                else:
+                    partner_spec=importlib.util.spec_from_file_location("combined_review_for_nine_fixture",HERE/"country-partner-proposal-bundle-preflight.py")
+                    partner=importlib.util.module_from_spec(partner_spec)
+                    partner_spec.loader.exec_module(partner)
+                    partner.classify(cls.old,rows,cls.lock,cls.lock,mode=partner.MODES[1])
+                    with unittest.TestCase().assertRaises(judge.Refused):
+                        judge.classify(cls.old,rows,cls.lock,cls.lock)
+                with unittest.TestCase().assertRaises(active.Refused):
+                    active.classify(cls.old,rows,cls.lock,cls.lock)
             try:
                 m.classify(cls.old,rows,cls.lock,cls.lock)
             except m.Refused:
                 pass
             else:
-                raise AssertionError("Nine-file verifier accepted the full 164-file tree")
+                raise AssertionError("Nine-file verifier accepted a later full tree")
             cls.full_active_rows = rows
             prefix = Path(cls.work.name) / "exact-163-prefix-fixture"
             prefix.mkdir()
@@ -93,7 +109,7 @@ class CountryBundleTest(unittest.TestCase):
     def test_full_active_tree_never_admitted_by_nine_file_verifier(self):
         if self.full_active_rows is None:
             self.skipTest("Exact earlier 163-file source export; no tenth SQL")
-        self.assertEqual(len(self.full_active_rows),164)
+        self.assertIn(len(self.full_active_rows),(164,165,166))
         self.assertEqual(len(self.new),163)
         with self.assertRaisesRegex(m.Refused,"UNREVIEWED_SUFFIX"):
             self.classify(new=self.full_active_rows)

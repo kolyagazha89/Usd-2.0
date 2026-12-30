@@ -42,6 +42,12 @@ model User {
   regionalReadAuthorityRevision String? @db.Uuid
   regionalStaffReadAuthorityReceipts RegionalStaffReadAuthority[] @relation("RegionalStaffReadTarget")
   regionalStaffReadAuthorityActs RegionalStaffReadAuthority[] @relation("RegionalStaffReadActor")
+  regionalJudgeInspectionReceipts RegionalJudgeInspectionAuthority[] @relation("RegionalJudgeInspectionTarget")
+  regionalJudgeInspectionActs RegionalJudgeInspectionAuthority[] @relation("RegionalJudgeInspectionActor")
+  partnerEventDraftAuthorityReceipts PartnerEventDraftAuthority[] @relation("PartnerDraftAuthorityTarget")
+  partnerEventDraftAuthorityActs PartnerEventDraftAuthority[] @relation("PartnerDraftAuthorityActor")
+  partnerEventDraftProposals PartnerEventDraftProposal[]
+  partnerEventDraftOperations PartnerEventDraftOperation[]
   isActive                 Boolean                  @default(true)
   createdAt                DateTime                 @default(now()) @db.Timestamptz(3)
   updatedAt                DateTime                 @updatedAt @db.Timestamptz(3)
@@ -790,6 +796,8 @@ model CompetitionSeries {
   records              Record[]
   userRoleGrants       UserSeriesRoleGrant[]
   regionalStaffDrafts  RegionalStaffAssignmentDraft[]
+  partnerEventDraftProposals PartnerEventDraftProposal[]
+
   @@unique([code, countryCode], map: "CompetitionSeries_regional_staff_scope_key")
   entryFeeParticipationCycles EntryFeeParticipationCycle[]
 }
@@ -826,6 +834,8 @@ model Season {
   qualificationRules Json?
 
   entryFeeParticipationCycles EntryFeeParticipationCycle[]
+
+  partnerEventDraftProposals PartnerEventDraftProposal[]
 
   @@index([seriesCode])
 }
@@ -1934,6 +1944,122 @@ model RegionalStaffReadAuthority {
 
   @@unique([userId,generation])
   @@index([actorId])
+}
+
+
+// Exact stage-only vehicle inspection creation, independently activated.
+enum RegionalJudgeInspectionAuthorityKind {
+  ACTIVE_INSPECTION_CREATE
+  REVOKED_INSPECTION_CREATE
+}
+
+model RegionalJudgeInspectionAuthority {
+  operationId String @id @db.Uuid
+  userId String
+  actorId String?
+  generation Int
+  kind RegionalJudgeInspectionAuthorityKind
+  previousOperationId String? @db.Uuid
+  previousReceiptDigest String? @db.Char(64)
+  calendarOperationId String @db.Uuid
+  calendarReceiptDigest String @db.Char(64)
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  stageId String
+  draftRevision String @db.Uuid
+  policyDigest String @db.Char(64)
+  activationReleaseSha String @db.Char(40)
+  requestDigest String @db.Char(64)
+  revokedSessionCount Int
+  receiptDigest String @db.Char(64)
+  createdAt DateTime @db.Timestamptz(3)
+  user User @relation("RegionalJudgeInspectionTarget", fields:[userId], references:[id], onDelete:Cascade, onUpdate:Restrict)
+  actor User? @relation("RegionalJudgeInspectionActor", fields:[actorId], references:[id], onDelete:SetNull, onUpdate:Restrict)
+
+  @@unique([userId,generation])
+  @@index([actorId])
+}
+
+// Proposal-only delegated capability, separate from calendar read and Stage.
+enum PartnerEventDraftAuthorityKind {
+  ACTIVE_DRAFT_ONLY
+  REVOKED_DRAFT_ONLY
+}
+enum PartnerEventDraftOperationKind {
+  CREATE
+  EDIT
+}
+model PartnerEventDraftAuthority {
+  operationId String @id @db.Uuid
+  userId String
+  actorId String?
+  generation Int
+  kind PartnerEventDraftAuthorityKind
+  previousOperationId String? @db.Uuid
+  previousReceiptDigest String? @db.Char(64)
+  calendarOperationId String @db.Uuid
+  calendarReceiptDigest String @db.Char(64)
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  draftRevision String @db.Uuid
+  policyDigest String @db.Char(64)
+  activationReleaseSha String @db.Char(40)
+  requestDigest String @db.Char(64)
+  revokedSessionCount Int
+  receiptDigest String @db.Char(64)
+  createdAt DateTime @db.Timestamptz(3)
+  user User @relation("PartnerDraftAuthorityTarget",fields:[userId],references:[id],onDelete:Cascade,onUpdate:Restrict)
+  actor User? @relation("PartnerDraftAuthorityActor",fields:[actorId],references:[id],onDelete:SetNull,onUpdate:Restrict)
+  @@unique([userId,generation])
+  @@index([actorId])
+}
+model PartnerEventDraftProposal {
+  id String @id @db.Uuid
+  ownerId String
+  seasonId String
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  authorityOperationId String @db.Uuid
+  name String @db.VarChar(160)
+  city String? @db.VarChar(120)
+  calendarDate DateTime @db.Date
+  revision String @db.Uuid
+  generation Int
+  lastOperationId String @db.Uuid
+  receiptDigest String @db.Char(64)
+  createdAt DateTime @db.Timestamptz(3)
+  updatedAt DateTime @db.Timestamptz(3)
+  owner User @relation(fields:[ownerId],references:[id],onDelete:Cascade,onUpdate:Restrict)
+  season Season @relation(fields:[seasonId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  series CompetitionSeries @relation(fields:[seriesCode,countryCode],references:[code,countryCode],onDelete:Restrict,onUpdate:Restrict,map:"PartnerEventDraftProposal_series_scope_fkey")
+  operations PartnerEventDraftOperation[]
+  @@index([ownerId])
+  @@index([seasonId])
+  @@index([seriesCode,countryCode],map:"PartnerEventDraftProposal_series_scope_idx")
+}
+model PartnerEventDraftOperation {
+  operationId String @id @db.Uuid
+  proposalId String @db.Uuid
+  ownerId String
+  kind PartnerEventDraftOperationKind
+  authorityOperationId String @db.Uuid
+  seasonId String
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  generation Int
+  previousRevision String? @db.Uuid
+  previousReceiptDigest String? @db.Char(64)
+  revision String @db.Uuid
+  name String @db.VarChar(160)
+  city String? @db.VarChar(120)
+  calendarDate DateTime @db.Date
+  requestDigest String @db.Char(64)
+  receiptDigest String @db.Char(64)
+  createdAt DateTime @db.Timestamptz(3)
+  owner User @relation(fields:[ownerId],references:[id],onDelete:Cascade,onUpdate:Restrict)
+  proposal PartnerEventDraftProposal @relation(fields:[proposalId],references:[id],onDelete:Cascade,onUpdate:Restrict)
+  @@unique([proposalId,generation])
+  @@index([ownerId])
 }
 
 enum RegistrationSource {

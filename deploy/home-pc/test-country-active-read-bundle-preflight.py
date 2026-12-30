@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import sys
 import subprocess
+import shutil
 import tempfile
 import unittest
 
@@ -21,8 +22,53 @@ class ActiveReadBundleTest(unittest.TestCase):
         cls.source = Path(os.environ.get("USD_ACTIVE_CANDIDATE_MIGRATIONS",
                                          HERE.parent.parent / "backend/prisma/migrations"))
         cls.rows, cls.lock = m.filesystem_snapshot(cls.source)
+        cls.full_judge_rows = None
+        cls.work = tempfile.TemporaryDirectory()
+        original = cls.rows[:m.base.PREDECESSOR_COUNT]
+        if len(cls.rows) == m.FULL_COUNT:
+            m.classify(original, cls.rows, cls.lock, cls.lock)
+        else:
+            judge_spec = importlib.util.spec_from_file_location("judge_review_for_active_fixture",HERE / "country-judge-inspection-bundle-preflight.py")
+            judge = importlib.util.module_from_spec(judge_spec)
+            judge_spec.loader.exec_module(judge)
+            if len(cls.rows)==judge.FULL_COUNT:
+                judge.classify(original,cls.rows,cls.lock,cls.lock)
+            else:
+                partner_spec=importlib.util.spec_from_file_location("combined_review_for_ten_fixture",HERE/"country-partner-proposal-bundle-preflight.py")
+                partner=importlib.util.module_from_spec(partner_spec)
+                partner_spec.loader.exec_module(partner)
+                partner.classify(original,cls.rows,cls.lock,cls.lock,mode=partner.MODES[1])
+                with unittest.TestCase().assertRaises(judge.Refused):
+                    judge.classify(original,cls.rows,cls.lock,cls.lock)
+            with unittest.TestCase().assertRaises(m.Refused):
+                m.classify(original,cls.rows,cls.lock,cls.lock)
+            cls.full_judge_rows = cls.rows
+            prefix = Path(cls.work.name) / "exact-164-prefix-fixture"
+            prefix.mkdir()
+            shutil.copyfile(cls.source / "migration_lock.toml", prefix / "migration_lock.toml")
+            for name, *_ in cls.rows[:m.FULL_COUNT]:
+                entry = prefix / name
+                entry.mkdir()
+                shutil.copyfile(cls.source / name / "migration.sql", entry / "migration.sql")
+            cls.source = prefix
+            cls.rows, prefix_lock = m.filesystem_snapshot(prefix)
+            if prefix_lock != cls.lock or cls.rows != cls.full_judge_rows[:m.FULL_COUNT]:
+                raise AssertionError("Exact ten-file prefix fixture changed during copy")
+            m.classify(original,cls.rows,cls.lock,cls.lock)
         cls.nine = cls.rows[:-1]
         cls.old = cls.rows[:m.base.PREDECESSOR_COUNT]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.work.cleanup()
+
+    def test_full_judge_tree_never_admitted_by_ten_file_verifier(self):
+        if self.full_judge_rows is None:
+            self.skipTest("Exact earlier 164-file source export; no eleventh SQL")
+        self.assertIn(len(self.full_judge_rows),(165,166))
+        with self.assertRaises(m.Refused):
+            self.classify(self.old,self.full_judge_rows)
+        self.assertFalse(self.classify(self.old,self.rows)["admit_release"])
 
     def classify(self, old, rows, after_nine=False):
         result = m.classify(old, rows, self.lock, self.lock, after_nine=after_nine)

@@ -34,3 +34,21 @@ body .regional-calendar-workspace.usd-member .regional-calendar-content>.regiona
  body .regional-calendar-workspace.usd-member .regional-calendar-intro .participant-section-head>div{flex:1 1 158px;min-width:0}
  body .regional-calendar-workspace.usd-member .regional-calendar-intro .participant-section-head h1{font-size:26px!important}
 }
+
+/* The standard cabinet forces a single flex row; these private regional
+   workspaces have a separate centered title and two independent actions. */
+body .participant-portal.usd-member.regional-calendar-workspace .regional-calendar-header{
+ display:grid!important;grid-template-columns:minmax(0,1fr) max-content minmax(0,1fr);align-items:center!important;gap:12px!important
+}
+body .participant-portal.usd-member.regional-calendar-workspace .regional-calendar-header>button:first-child{justify-self:start}
+body .participant-portal.usd-member.regional-calendar-workspace .regional-calendar-header>button:last-child{justify-self:end}
+body .participant-portal.usd-member.regional-calendar-workspace .regional-calendar-header>button{max-width:100%;min-width:0;white-space:normal;gap:7px}
+body .participant-portal.usd-member.regional-calendar-workspace .regional-calendar-header>button svg{flex:none}
+body .participant-portal.usd-member.regional-calendar-workspace .regional-calendar-header>strong{max-width:100%;min-width:0;overflow-wrap:anywhere;white-space:normal;text-align:center;justify-self:center}
+@media(max-width:760px){
+ body .participant-portal.usd-member.regional-calendar-workspace{--usd-member-header-min-size:calc(94px + env(safe-area-inset-top,0px));padding-top:var(--usd-member-header-size,var(--usd-member-header-min-size))!important}
+ body .participant-portal.usd-member.regional-calendar-workspace .regional-calendar-header{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px!important;min-height:var(--usd-member-header-min-size)!important}
+ body .participant-portal.usd-member.regional-calendar-workspace .regional-calendar-header>button:first-child{grid-column:1;grid-row:1}
+ body .participant-portal.usd-member.regional-calendar-workspace .regional-calendar-header>button:last-child{grid-column:2;grid-row:1}
+ body .participant-portal.usd-member.regional-calendar-workspace .regional-calendar-header>strong{grid-column:1/-1;grid-row:2;order:0}
+}

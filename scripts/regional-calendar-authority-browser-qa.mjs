@@ -54,6 +54,8 @@ async function testAdmin(width){
   if(p==='/auth/admin/roles')return json([]);
   if(p===base&&method==='GET')return json({version:1,capability:'REGIONAL_STAFF_DRAFT_ONLY',activationAuthorized:false,userId:target.id,editable:!active,roles,countries,assignment:{role:scope.role,countryCode:scope.countryCode,seriesCode:scope.seriesCode,stageId:scope.stageId,revision}});
   if(p===holdPath&&method==='GET')return json(hold());
+  if(p===base+'/inspection-create-authority'&&method==='GET')return json({status:'NONE',preparation:null,releaseEnabled:false,globalAuthority:false,resultWriteAuthorized:false});
+  if(p===base+'/event-draft-authority'&&method==='GET')return json({capability:'OWN_NATIONAL_EVENT_PROPOSAL_DRAFT_V1',stageCreationAuthorized:false,publishAuthorized:false,financialAuthority:false,globalAuthority:false,status:'NONE',userId:target.id,preparation:null,releaseEnabled:false});
   if(p===authorityPath){
    assert.equal(u.search,'');requests.push(method);
    if(mode==='denied')return json({message:'Forbidden'},width===390?401:403);
@@ -107,6 +109,11 @@ async function testAdmin(width){
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);assert.deepEqual(errors,[]);assert.deepEqual(unexpectedWrites,[]);
  }finally{await ctx.close();}
 }
+async function verifyRegionalHeader(page){
+ await page.evaluate(()=>window.scrollTo(0,0));
+ await page.waitForFunction(()=>{const header=document.querySelector('.regional-calendar-header'),main=document.querySelector('.regional-calendar-content');if(!header||!main)return false;
+ const box=header.getBoundingClientRect();return header.scrollWidth<=header.clientWidth+1&&[...header.children].every(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=box.left-1&&r.right<=box.right+1&&r.top>=box.top-1&&r.bottom<=box.bottom+1})&&main.getBoundingClientRect().top>=box.bottom-1;},null,{timeout:3000});
+}
 async function testRecipient(width,empty=false){
  const ctx=await context(width),errors=[],calendarReads=[],unexpectedWrites=[];let mode='ok';
  const user={...target,sportAuthorityMode:'SCOPED',id:empty?'synthetic-empty':'synthetic-reader',email:'reader@example.invalid'};
@@ -135,8 +142,8 @@ async function testRecipient(width,empty=false){
   if(enabled){await link.waitFor();await page.getByRole('heading',{name:/Все ваши выступления/}).waitFor();assert.equal(await link.getAttribute('href'),workspace);assert.equal(calendarReads.length,1);assert.deepEqual(unexpectedWrites,[]);const entry=page.getByRole('region',{name:'Доступный региональный календарь'});assert.equal(await entry.count(),1);assert.doesNotMatch(await entry.innerText(),/USD_BY|stage-by/);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);if(width===390||width===1440)await capture(page,entry,join(out,width+'-no-profile-entry.png'));await link.click();}
   else{await page.getByRole('button',{name:'Выйти',exact:true}).waitFor();await page.getByRole('heading',{name:/Все ваши выступления/}).waitFor();assert.equal(await link.count(),0);assert.equal(calendarReads.length,0);await page.goto(origin+workspace);}
   const content=page.getByRole('region',{name:'Региональный календарь (только просмотр)'});
-  if(!enabled){await page.getByText('Календарь недоступен',{exact:true}).waitFor();assert.equal(calendarReads.length,0);return;}
-  await content.getByText('Беларусь',{exact:true}).waitFor();await page.getByText('Назначенный национальный этап',{exact:true}).waitFor();assert.match(await page.locator('main').innerText(),/Минск/);assert.doesNotMatch(await page.locator('main').innerText(),/stage-by|USD_BY/);assert.match(await page.locator('main').innerText(),/Судья · Один назначенный этап/);if(width<=430)assert.ok(await page.locator('.regional-calendar-stage h3').evaluate(el=>el.getBoundingClientRect().top)<680,'Recipient stage below compact mobile target');assert.equal(await page.locator('time[datetime="2027-06-05"]').count(),1);
+  if(!enabled){await page.getByText('Календарь недоступен',{exact:true}).waitFor();await verifyRegionalHeader(page);assert.equal(calendarReads.length,0);return;}
+  await content.getByText('Беларусь',{exact:true}).waitFor();await verifyRegionalHeader(page);await page.getByText('Назначенный национальный этап',{exact:true}).waitFor();assert.match(await page.locator('main').innerText(),/Минск/);assert.doesNotMatch(await page.locator('main').innerText(),/stage-by|USD_BY/);assert.match(await page.locator('main').innerText(),/Судья · Один назначенный этап/);if(width<=430)assert.ok(await page.locator('.regional-calendar-stage h3').evaluate(el=>el.getBoundingClientRect().top)<680,'Recipient stage below compact mobile target');assert.equal(await page.locator('time[datetime="2027-06-05"]').count(),1);
   assert.equal(await page.getByRole('button',{name:/админ-панель|редактировать|регистрация на этап/i}).count(),0);assert.equal(await page.getByRole('link',{name:/админ-панель|редактировать|регистрация на этап/i}).count(),0);
   if(width===390||width===1440)await capture(page,page.locator('main'),join(out,width+'-recipient-calendar.png'));
   if(width===390){

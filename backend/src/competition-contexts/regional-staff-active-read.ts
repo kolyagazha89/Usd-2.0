@@ -144,3 +144,44 @@ export async function readAuthorizedRegionalStaffCalendar(db:Db,req:Credential){
   return {capability,role:current.role,countryCode:current.countryCode,seriesCode:current.seriesCode,stageId:current.stageId,readAuthorized:true as const,writeAuthorized:false as const,globalAuthority:false as const,stages:stages.map(st=>({id:st.id,seasonId:st.seasonId,seasonName:st.seasonName,year:st.year,stageNumber:st.stageNumber,name:st.name,city:st.city,date:st.date.toISOString(),status:st.status}))};
  },{isolationLevel:'ReadCommitted',maxWait:3000,timeout:10000});}catch(e){if(e instanceof UnauthorizedException)throw e;throw denied();}
 }
+
+/** Internal composition boundary for a separately gated, explicit operation
+ * capability. A calendar receipt alone does not grant any write. The caller
+ * must verify its own immutable capability receipt and canonical target in
+ * the same transaction. These functions are not mounted as API routes. */
+export type RegionalCalendarCredential=Credential;
+export type RegionalCalendarAuthorityScope=Scope&{operationId:string;receiptDigest:string};
+export function requireRegionalCalendarRelease(){return operatorGate();}
+export function withRegionalCalendarAdministrator<T>(db:Db,req:Credential,targetId:string,run:(tx:Tx,c:ReturnType<typeof credential>)=>Promise<T>){return withAdmin(db,req,targetId,run);}
+export function revokeRegionalStaffRefreshSessions(tx:Tx,userId:string){return revokeAllRefreshSessions(tx,userId);}
+async function currentCalendarScope(tx:Tx,userId:string):Promise<RegionalCalendarAuthorityScope>{
+ const current=await head(tx,userId);if(!current)throw denied();await validateCurrentScope(tx,userId,current);
+ return {operationId:current.operationId,receiptDigest:current.receiptDigest,role:current.role,countryCode:current.countryCode,seriesCode:current.seriesCode,stageId:current.stageId,draftRevision:current.draftRevision};
+}
+export async function requireCalendarSubjectForCapabilityAdmin(tx:Tx,userId:string){
+ // Caller holds target NO KEY UPDATE under the central authority protocol.
+ const row=await tx.user.findUnique({where:{id:userId},select:{id:true,role:true,sportAuthorityMode:true,customRoleId:true,isActive:true,emailVerifiedAt:true}});
+ if(!row||row.id!==userId||row.role!=='PARTICIPANT'||row.sportAuthorityMode!=='SCOPED'||row.customRoleId!==null||row.isActive!==true||!date(row.emailVerifiedAt))throw denied();
+ return currentCalendarScope(tx,userId);
+}
+export async function requireAuthenticatedCalendarSubjectForCapability(tx:Tx,req:Credential){
+ operatorGate();const c=credential(req);if(c.user.role!=='PARTICIPANT'||c.user.sportAuthorityMode!=='SCOPED'||c.user.customRoleId)throw denied();
+ const rows=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id=${c.user.sub} AND role='PARTICIPANT' AND "sportAuthorityMode"='SCOPED' AND "customRoleId" IS NULL AND "isActive"=true AND "emailVerifiedAt" IS NOT NULL FOR SHARE NOWAIT`;
+ if(rows.length!==1||rows[0].id!==c.user.sub)throw denied();await freshSession(tx,c);
+ return {actorId:c.user.sub,authority:await currentCalendarScope(tx,c.user.sub)};
+}
+
+/** Shared transaction-bound authentication only. Calendar receipt is an
+ * identity prerequisite, never a grant of a different capability. */
+export const readRegionalStaffCredential=credential;
+export const assertFreshRegionalStaffCredential=freshSession;
+export const withRegionalStaffCentralAdmin=withAdmin;
+export async function currentPartnerCalendarIdentity(tx:Tx,userId:string){
+ operatorGate();
+ const subject=await tx.user.findUnique({where:{id:userId},select:{id:true,role:true,sportAuthorityMode:true,customRoleId:true,isActive:true,emailVerifiedAt:true}});
+ if(!subject||subject.id!==userId||subject.role!=='PARTICIPANT'||subject.sportAuthorityMode!=='SCOPED'||subject.customRoleId!==null||subject.isActive!==true||!date(subject.emailVerifiedAt))throw denied();
+ const current=await head(tx,userId);
+ if(!current||current.role!=='PARTNER'||current.stageId!==null||current.seriesCode==='RU'||current.countryCode==='RU')throw denied();
+ await validateCurrentScope(tx,userId,current);
+ return {calendarOperationId:current.operationId,calendarReceiptDigest:current.receiptDigest,countryCode:current.countryCode,seriesCode:current.seriesCode,draftRevision:current.draftRevision};
+}

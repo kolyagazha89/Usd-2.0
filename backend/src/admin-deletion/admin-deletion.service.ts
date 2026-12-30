@@ -1,3 +1,5 @@
+import {regionalJudgeInspectionErasureSnapshot,type RegionalJudgeInspectionErasureRow} from '../competition-contexts/regional-judge-inspection-erasure';
+import {partnerEventDraftErasureSnapshot,type PartnerEventDraftErasureSnapshot} from '../competition-contexts/partner-event-draft-erasure';
 import {regionalStaffReadErasureSnapshot,type RegionalStaffReadErasureRow} from '../competition-contexts/regional-staff-active-read-erasure';
 import {regionalStaffHoldErasureSnapshot,type RegionalStaffHoldErasureRow} from '../competition-contexts/regional-staff-hold-erasure';
 import {regionalStaffDraftSelect,type RegionalStaffDraftSnapshot} from '../competition-contexts/regional-staff-draft';
@@ -129,7 +131,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
       throw new ConflictException('Не удалось проверить сохранность коммерческих заказов. Удаление не выполнено.');
     }
   }
-  private async assertFreshLegacyUserRemoval(tx:Tx,id:string,actorId:string,expectedDraft:RegionalStaffDraftSnapshot|null,expectedHolds:RegionalStaffHoldErasureRow[],expectedReadAuthorities:RegionalStaffReadErasureRow[]){
+  private async assertFreshLegacyUserRemoval(tx:Tx,id:string,actorId:string,expectedDraft:RegionalStaffDraftSnapshot|null,expectedHolds:RegionalStaffHoldErasureRow[],expectedReadAuthorities:RegionalStaffReadErasureRow[],expectedJudgeInspection:RegionalJudgeInspectionErasureRow[],expectedPartnerDrafts:PartnerEventDraftErasureSnapshot){
     // The outer SERIALIZABLE transaction already holds the authority gate and
     // all existing stage/identity locks. Take actor/target row locks only now
     // to preserve the established stage-before-User order. A conflicting row
@@ -157,6 +159,10 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
         if(JSON.stringify(currentHolds)!==JSON.stringify(expectedHolds))throw new ConflictException('Журнал региональных назначений изменился. Заново откройте подтверждение удаления');
         const currentReadAuthorities=await regionalStaffReadErasureSnapshot(fresh,id);
         if(JSON.stringify(currentReadAuthorities)!==JSON.stringify(expectedReadAuthorities))throw new ConflictException('Журнал регионального доступа изменился. Заново откройте подтверждение удаления');
+        const currentJudgeInspection=await regionalJudgeInspectionErasureSnapshot(fresh,id);
+        if(JSON.stringify(currentJudgeInspection)!==JSON.stringify(expectedJudgeInspection))throw new ConflictException('Журнал полномочий судьи изменился. Заново откройте подтверждение удаления');
+        const currentPartnerDrafts=await partnerEventDraftErasureSnapshot(fresh,id);
+        if(JSON.stringify(currentPartnerDrafts)!==JSON.stringify(expectedPartnerDrafts))throw new ConflictException('Черновики партнёра изменились. Заново откройте подтверждение удаления');
       },{isolationLevel:'ReadCommitted',maxWait:3000,timeout:5000});
     } catch (error) {
       if(error instanceof ForbiddenException||error instanceof NotFoundException||error instanceof ConflictException)throw error;
@@ -234,6 +240,8 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
       : null;
     const regionalStaffHolds=user?await regionalStaffHoldErasureSnapshot(tx,id):[];
     const regionalStaffReadAuthorities=user?await regionalStaffReadErasureSnapshot(tx,id):[];
+    const regionalJudgeInspection=user?await regionalJudgeInspectionErasureSnapshot(tx,id):[];
+    const partnerEventDrafts=user?await partnerEventDraftErasureSnapshot(tx,id):{authorities:[],proposals:[],operations:[]};
     await this.assertNoCommercialOrders(tx,kind,id);
     // Merged profiles are historical aliases: deleting either side would break
     // the redirect and its rollback manifest. Recover the merge first.
@@ -459,6 +467,12 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
       regionalStaffActivationActs: regionalStaffHolds.filter(row=>row.actorId===id).length,
       regionalStaffReadAuthorityReceipts: regionalStaffReadAuthorities.filter(row=>row.userId===id).length,
       regionalStaffReadAuthorityActs: regionalStaffReadAuthorities.filter(row=>row.actorId===id).length,
+      regionalJudgeInspectionReceipts: regionalJudgeInspection.filter(row=>row.userId===id).length,
+      regionalJudgeInspectionActs: regionalJudgeInspection.filter(row=>row.actorId===id).length,
+      partnerEventDraftAuthorityReceipts:partnerEventDrafts.authorities.filter(row=>row.userId===id).length,
+      partnerEventDraftAuthorityActs:partnerEventDrafts.authorities.filter(row=>row.actorId===id).length,
+      partnerEventDraftProposals:partnerEventDrafts.proposals.length,
+      partnerEventDraftOperations:partnerEventDrafts.operations.length,
       participants: participant ? 1 : 0,
       accounts: user ? 1 : 0,
       teamMemberships: teamMemberships.length,
@@ -490,6 +504,8 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
           regionalStaffDraft,
           regionalStaffHolds,
           regionalStaffReadAuthorities,
+          regionalJudgeInspection,
+          partnerEventDrafts,
           stage,
           participant,
           teamMemberships,
@@ -525,6 +541,8 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
       regionalStaffDraft,
       regionalStaffHolds,
       regionalStaffReadAuthorities,
+      regionalJudgeInspection,
+      partnerEventDrafts,
       stage,
       participant,
       teamMemberships,
@@ -645,11 +663,13 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
           const confirmedClasses=await this.records.assertRussianDestructivePlan(tx,resultIds,ids(plan.records));
           if(JSON.stringify(confirmedClasses)!==JSON.stringify(affectedClasses))throw new ConflictException('Принадлежность рекордов изменилась');
           if(kind==='user'){
-            await this.assertFreshLegacyUserRemoval(tx,id,request.user.sub,plan.regionalStaffDraft,plan.regionalStaffHolds,plan.regionalStaffReadAuthorities);
+            await this.assertFreshLegacyUserRemoval(tx,id,request.user.sub,plan.regionalStaffDraft,plan.regionalStaffHolds,plan.regionalStaffReadAuthorities,plan.regionalJudgeInspection,plan.partnerEventDrafts);
             // The new ledger's FK-erasure trigger requires the confirmed user
             // marker. An older image cannot silently delete/unlink hold history.
             await tx.$queryRaw`SELECT set_config('usd.regional_staff_hold_erase_user',${id},true)`;
             await tx.$queryRaw`SELECT set_config('usd.regional_staff_read_erase_user',${id},true)`;
+            await tx.$queryRaw`SELECT set_config('usd.regional_judge_inspection_erase_user',${id},true)`;
+            await tx.$queryRaw`SELECT set_config('usd.partner_event_draft_erase_user',${id},true)`;
           }
           await tx.record.deleteMany({
             where: { id: { in: ids(plan.records) } },
@@ -825,6 +845,12 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
               WHERE (h."userId"=${id} OR h."actorId"=${id}) AND a.action IN ('REGIONAL_STAFF_ACTIVATION_HOLD_PREPARED','REGIONAL_STAFF_ACTIVATION_HOLD_CANCELLED') AND a.metadata->>'operationId'=h."operationId"::text`;
             await tx.$executeRaw`DELETE FROM "AuditLog" a USING "RegionalStaffReadAuthority" h
               WHERE (h."userId"=${id} OR h."actorId"=${id}) AND a.action IN ('REGIONAL_STAFF_READ_AUTHORITY_ACTIVATED','REGIONAL_STAFF_READ_AUTHORITY_REVOKED') AND a.metadata->>'operationId'=h."operationId"::text`;
+            await tx.$executeRaw`DELETE FROM "AuditLog" a USING "RegionalJudgeInspectionAuthority" h
+              WHERE (h."userId"=${id} OR h."actorId"=${id}) AND a.action IN ('REGIONAL_JUDGE_INSPECTION_AUTHORITY_ACTIVATED','REGIONAL_JUDGE_INSPECTION_AUTHORITY_REVOKED') AND a.metadata->>'operationId'=h."operationId"::text`;
+            await tx.$executeRaw`DELETE FROM "AuditLog" a USING "PartnerEventDraftAuthority" h
+              WHERE (h."userId"=${id} OR h."actorId"=${id}) AND a.action IN ('PARTNER_EVENT_PROPOSAL_AUTHORITY_GRANTED','PARTNER_EVENT_PROPOSAL_AUTHORITY_REVOKED') AND a.metadata->>'operationId'=h."operationId"::text`;
+            await tx.$executeRaw`DELETE FROM "AuditLog" a USING "PartnerEventDraftOperation" h
+              WHERE h."ownerId"=${id} AND a.action IN ('PARTNER_EVENT_PROPOSAL_CREATED','PARTNER_EVENT_PROPOSAL_EDITED') AND a.metadata->>'operationId'=h."operationId"::text`;
             await tx.user.delete({ where: { id } });
           }
           const entityIds = [

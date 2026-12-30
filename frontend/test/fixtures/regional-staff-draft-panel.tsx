@@ -99,6 +99,8 @@ export async function runActiveAuthorityParent(){
  const active={...scope,status:'ACTIVE_READ_ONLY',operationId:operation,generation:1,previousOperationId:null,previousReceiptDigest:null,holdOperationId:holdId,holdReceiptDigest:hold.receiptDigest,readPolicyDigest:'d'.repeat(64),activationReleaseSha:'e'.repeat(40),receiptDigest:'f'.repeat(64),createdAt:'2026-12-30T21:40:00.000Z',revokedSessionCount:1,replayed:false,capability:'NATIONAL_CALENDAR_READ_ONLY_V1',preparation:null,currentReadAuthority:'DISABLED',releaseEnabled:false,writeAuthorized:false,globalAuthority:false};
  let current:any=active,mode='ok';const writes:any[]=[];
  testGlobal.__regionalRequest=async(method:string,p:string,body:any)=>{
+  if(p===path+'/event-draft-authority'){if(mode==='deny-partner')throw Object.assign(Error('forbidden'),{status:403});return {capability:'OWN_NATIONAL_EVENT_PROPOSAL_DRAFT_V1',stageCreationAuthorized:false,publishAuthorized:false,financialAuthority:false,globalAuthority:false,status:'NONE',userId:'u1',preparation:null,releaseEnabled:false};}
+  if(p===path+'/inspection-create-authority')throw Object.assign(Error('inspection route unavailable'),{status:mode==='deny-inspection'?403:404});
   if(p===path+'/calendar-authority'){
    if(method==='GET'){if(mode==='deny')throw Object.assign(Error('forbidden'),{status:403});return current;}
    assert.equal(method,'POST');writes.push(body);assert.deepEqual(body,{kind:'REVOKED_READ_ONLY',operationId:body.operationId,expectedGeneration:1,previousOperationId:operation,previousReceiptDigest:active.receiptDigest,holdOperationId:holdId,holdReceiptDigest:hold.receiptDigest,draftRevision:revision,readPolicyDigest:active.readPolicyDigest});
@@ -121,5 +123,11 @@ export async function runActiveAuthorityParent(){
   assert.equal(button('Включить календарь (только просмотр)'),undefined);
   await click('Отозвать доступ к календарю');assert.equal(writes.length,0);await click('Подтвердить отзыв и завершение сеансов');assert.equal(writes.length,1);assert.match(host.textContent!,/Учётная запись остаётся SCOPED/);assert.equal(button('Отозвать доступ к календарю'),undefined);assert.equal(button('Включить календарь (только просмотр)'),undefined);assert.equal(button('Отозвать черновик')?.disabled,true);
   mode='deny';await click('Обновить полномочие');assert.match(host.textContent!,/Недостаточно прав/);assert.doesNotMatch(host.textContent!,/stage-by|Беларусь/);assert.equal(host.querySelector('select[aria-label="Региональная роль"]'),null);assert.equal(button('Отозвать черновик'),undefined);
+  mode='deny-inspection';current=active;
+  await act(async()=>root.render(<RegionalStaffDraftPanel key="inspection-denial" userId="u1" actorId="central" targetMode="SCOPED"/>));await flush();
+  assert.match(host.textContent!,/Недостаточно прав/);assert.doesNotMatch(host.textContent!,/stage-by|Беларусь/);assert.equal(host.querySelector('select[aria-label="Региональная роль"]'),null);assert.equal(button('Отозвать доступ к календарю'),undefined);
+  mode='deny-partner';
+  await act(async()=>root.render(<RegionalStaffDraftPanel key="partner-denial" userId="u1" actorId="central" targetMode="SCOPED"/>));await flush();
+  assert.match(host.textContent!,/Недостаточно прав/);assert.doesNotMatch(host.textContent!,/stage-by|Беларусь/);assert.equal(host.querySelector('select[aria-label="Региональная роль"]'),null);assert.equal(button('Отозвать доступ к календарю'),undefined);
  }finally{await act(async()=>root.unmount());host.remove();delete testGlobal.__regionalRequest}
 }
