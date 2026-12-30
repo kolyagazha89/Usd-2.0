@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Header, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { Roles } from '../auth/roles.decorator';
 import { Public } from '../auth/public.decorator';
 import { HistoricalResultsService } from './historical-results.service';
@@ -10,18 +10,21 @@ export class HistoricalResultsController {
   constructor(private readonly service: HistoricalResultsService) {}
 
   @Public()
+  @Header('Cache-Control', 'no-store')
   @Get('public')
   findPublic() {
     return this.service.findPublic();
   }
 
   @Public()
+  @Header('Cache-Control', 'no-store')
   @Get('public/stage/:stageId')
   findPublicByStage(@Param('stageId') stageId: string) {
     return this.service.findPublic(stageId);
   }
 
   @Public()
+  @Header('Cache-Control', 'no-store')
   @Get('public/:id')
   findPublicOne(@Param('id') id: string) {
     return this.service.findPublicOne(id);

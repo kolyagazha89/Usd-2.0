@@ -191,7 +191,7 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
 
   if(path==='/media/complete'&&method==='POST')return true;
   if(path==='/media/upload'&&method==='PUT')return true;
-  if(/^\/media\/view\/(participant_photo|car_photo)\/[^/]+$/.test(path)&&method==='GET')return true;
+  if(/^\/media\/(?:view|private-file)\/(participant_photo|car_photo)\/[^/]+$/.test(path)&&method==='GET')return true;
   if(/^\/media\/private-file\/external_achievement_proof\/[^/]+$/.test(path)&&method==='GET')return true;
   if(/^\/media\/private-file\/site_asset\/(?:team-post-|garage-journal-)[^/]+$/.test(path)&&method==='GET')return true;
   return false;

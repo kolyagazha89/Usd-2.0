@@ -9,6 +9,7 @@ import {
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../generated/prisma/client';
+import { mayPublish, publicationVersion } from '../participants/publication-consent';
 import { teamPostIdFromAssetKey } from './team-photo-keys';
 import { groupPublishedTeamPerformances } from './team-standings';
 import type {
@@ -96,6 +97,15 @@ const personSelect = {
   city: true,
 } as const;
 const publicPersonSelect = { ...personSelect, photoUrl: true } as const;
+const publicConsentSelect = {isPublic:true,publicationConsent:true,publicationConsentAt:true,
+  publicationConsentVersion:true,publicationRestrictions:true} as const;
+const consentPersonSelect = {...publicPersonSelect,...publicConsentSelect} as const;
+function publicTeamPerson(row: Prisma.ParticipantGetPayload<{select:typeof consentPersonSelect}>, version: string | null) {
+  if (!mayPublish(row,'identity',version) || !mayPublish(row,'team',version)) return null;
+  return {id:row.id,firstName:row.firstName,lastName:row.lastName,
+    city:mayPublish(row,'city',version)?row.city:null,
+    photoUrl:mayPublish(row,'profilePhoto',version)?row.photoUrl:null};
+}
 export const teamNameKey = (name: string) =>
   name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru');
 
@@ -586,25 +596,28 @@ export class TeamsService {
    * team to which a participant belonged at the time of that stage.
    */
   async publicStageAchievements(teamId: string) {
-    const team = await this.prisma.team.findUnique({
+    return this.prisma.$transaction(async db => {
+    const settings = await db.siteSettings.findUnique({where:{id:'default'},select:{legal:true}});
+    const version = publicationVersion(settings?.legal);
+    const team = await db.team.findUnique({
       where: { id: teamId },
       select: {
         id: true, name: true,
         memberships: {
-          where: { status: 'APPROVED' },
-          select: { participantId: true },
+          where: { status: 'APPROVED', participant: {isPublic:true,mergeAsSource:{is:null}} },
+          select: { participant: {select:consentPersonSelect} },
         },
       },
     });
     if (!team) throw new NotFoundException('Команда не найдена');
-    const memberIds = team.memberships.map(row => row.participantId);
+    const memberIds = team.memberships.filter(({participant})=>publicTeamPerson(participant,version) && mayPublish(participant,'results',version)).map(row=>row.participant.id);
     if (!memberIds.length) return {
       teamId: team.id, teamName: team.name, scope: 'CURRENT_PUBLIC_MEMBERS',
       total: 0, truncated: false, stages: [],
       summary: { participants: 0, podiums: 0, firstPlaces: 0, directions: [] },
     };
     const limit = 500;
-    const results = await this.prisma.result.findMany({
+    const results = await db.result.findMany({
       where: {
         registration: {
           participantId: { in: memberIds },
@@ -630,6 +643,7 @@ export class TeamsService {
       take: limit + 1,
     });
     return formatTeamAchievements(team.id, team.name, 'CURRENT_PUBLIC_MEMBERS', results);
+    }, {isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead});
   }
 
   /**
@@ -737,8 +751,11 @@ export class TeamsService {
   }
 
   async publicTeams() {
+    return this.prisma.$transaction(async db => {
+    const settings = await db.siteSettings.findUnique({where:{id:'default'},select:{legal:true}});
+    const version = publicationVersion(settings?.legal);
     const [teams, people] = await Promise.all([
-      this.prisma.team.findMany({
+      db.team.findMany({
         orderBy: { name: 'asc' },
         select: {
           id: true,
@@ -747,8 +764,8 @@ export class TeamsService {
           description: true,
           isActive: true,
           memberships: {
-            where: { status: 'APPROVED', participant: { isPublic: true } },
-            select: { participant: { select: publicPersonSelect } },
+            where: { status: 'APPROVED', participant: { isPublic: true, mergeAsSource:{is:null} } },
+            select: { participant: { select: consentPersonSelect } },
           },
           posts: {
             where: { status: 'PUBLISHED' },
@@ -764,9 +781,9 @@ export class TeamsService {
           },
         },
       }),
-      this.prisma.participant.findMany({
-        where: { isPublic: true, team: { not: null } },
-        select: { ...publicPersonSelect, team: true },
+      db.participant.findMany({
+        where: { isPublic: true, mergeAsSource:{is:null}, team: { not: null } },
+        select: { ...consentPersonSelect, team: true },
       }),
     ]);
     const directory = new Map<
@@ -776,8 +793,8 @@ export class TeamsService {
         name: string;
         description: string;
         isActive: boolean;
-        members: Omit<(typeof people)[number], 'team'>[];
-        historicalMembers: Omit<(typeof people)[number], 'team'>[];
+        members: NonNullable<ReturnType<typeof publicTeamPerson>>[];
+        historicalMembers: NonNullable<ReturnType<typeof publicTeamPerson>>[];
         posts: unknown[];
       }
     >();
@@ -787,11 +804,13 @@ export class TeamsService {
         name: team.name,
         description: team.description,
         isActive: team.isActive,
-        members: team.memberships.map((m) => m.participant),
+        members: team.memberships.flatMap(m=>{const person=publicTeamPerson(m.participant,version);return person?[person]:[]}),
         historicalMembers: [],
         posts: team.posts,
       });
     for (const person of people) {
+      const publicPerson = publicTeamPerson(person,version);
+      if (!publicPerson) continue;
       const name = person.team?.trim();
       if (!name) continue;
       const key = teamNameKey(name);
@@ -807,12 +826,12 @@ export class TeamsService {
         });
       const team = directory.get(key)!;
       if (!team.members.some((member) => member.id === person.id)) {
-        const { team: _archiveName, ...publicPerson } = person;
         team.historicalMembers.push(publicPerson);
       }
     }
     return [...directory.values()].sort((a, b) =>
       a.name.localeCompare(b.name, 'ru'),
     );
+    }, {isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead});
   }
 }
