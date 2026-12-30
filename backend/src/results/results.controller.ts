@@ -11,6 +11,7 @@ import {
   Query,
 } from '@nestjs/common';
 
+import { sportScopeFromQuery } from '../common/sporting-scope';
 import { ResultsService } from './results.service';
 import { Roles } from '../auth/roles.decorator';
 import { Public } from '../auth/public.decorator';
@@ -45,57 +46,64 @@ export class ResultsController {
   @Public()
   @Header('Cache-Control', 'no-store, max-age=0')
   @Get('venue-live')
-  venueLive() {
-    return this.resultsService.findVenueLive();
+  venueLive(@Query() query: Record<string,unknown> = {}) {
+    return this.resultsService.findVenueLive(sportScopeFromQuery(query));
   }
 
   @Public()
   @Get('stage/:stageId')
-  findByStage(@Param('stageId') stageId: string) {
-    return this.resultsService.findByStage(stageId);
+  @Header('Cache-Control','no-store')
+  findByStage(@Param('stageId') stageId: string, @Query() query: Record<string,unknown> = {}) {
+    return this.resultsService.findByStage(stageId, sportScopeFromQuery(query));
   }
 
   @Roles('ADMIN')
   @Get('admin/stage/:stageId')
-  findByStageAdmin(@Param('stageId') stageId: string) {
-    return this.resultsService.findByStageAdmin(stageId);
+  findByStageAdmin(@Param('stageId') stageId: string, @Query() query: Record<string,unknown> = {}) {
+    return this.resultsService.findByStageAdmin(stageId, sportScopeFromQuery(query));
   }
 
   @Public()
   @Get('registration/:registrationId')
+  @Header('Cache-Control','no-store')
   findByRegistration(
     @Param('registrationId') registrationId: string,
+    @Query() query: Record<string,unknown> = {},
   ) {
-    return this.resultsService.findByRegistration(registrationId);
+    return this.resultsService.findByRegistration(registrationId, sportScopeFromQuery(query));
   }
 
   @Public()
   @Get('registration-class/:registrationClassId')
+  @Header('Cache-Control','no-store')
   findByRegistrationClass(
     @Param('registrationClassId') registrationClassId: string,
+    @Query() query: Record<string,unknown> = {},
   ) {
     return this.resultsService.findByRegistrationClass(
-      registrationClassId,
+      registrationClassId, sportScopeFromQuery(query),
     );
   }
 
   @Roles('ADMIN')
   @Get('admin/:id')
-  findOneAdmin(@Param('id') id: string) {
-    return this.resultsService.findOneAdmin(id);
+  findOneAdmin(@Param('id') id: string, @Query() query: Record<string,unknown> = {}) {
+    return this.resultsService.findOneAdmin(id, sportScopeFromQuery(query));
   }
 
   @Public()
   @Header('Cache-Control', 'no-store')
   @Get('season-board')
-  publicSeasonBoard(@Query('year') year?: string, @Query('class') group?: string, @Query('offset') offset?: string) {
-    return this.resultsService.publicSeasonBoard(year, typeof group === 'string' ? group.slice(0,100) : undefined, Number(offset));
+  publicSeasonBoard(@Query() query: Record<string,unknown> = {}) {
+    const {year,class:group,offset}=query;
+    return this.resultsService.publicSeasonBoard(typeof year==='string'?year:year===undefined?undefined:'invalid', typeof group === 'string' ? group.slice(0,100) : undefined, Number(offset), sportScopeFromQuery(query));
   }
 
   @Public()
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.resultsService.findOne(id);
+  @Header('Cache-Control','no-store')
+  findOne(@Param('id') id: string, @Query() query: Record<string,unknown> = {}) {
+    return this.resultsService.findOne(id, sportScopeFromQuery(query));
   }
 
   @Roles('ADMIN')

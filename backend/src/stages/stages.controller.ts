@@ -1,4 +1,5 @@
 import { BadRequestException, Body, Controller, Delete, Get, Header, Headers, Param, Patch, Post, Query, Req, StreamableFile } from '@nestjs/common';
+import { requireRussianSportScope, sportScopeFromQuery } from '../common/sporting-scope';
 import { Roles } from '../auth/roles.decorator';
 import { Public } from '../auth/public.decorator';
 import {VenueAutoSyncService} from './venue-auto-sync.service';
@@ -19,20 +20,30 @@ export class StagesController {
 
   @Roles('ADMIN')
   @Get()
-  findAll() {
-    return this.stagesService.findAll();
+  findAll(@Query() query: Record<string, unknown> = {}) {
+    return this.stagesService.findAll(sportScopeFromQuery(query));
   }
 
   @Public()
   @Get('public')
-  findPublished(@Query() query: {view?: string; season?: string; status?: string; q?: string; cursor?: string; ids?: string; day?: string} = {}) {
-    return query.view === 'calendar' ? this.stagesService.findPublishedCalendar(query) : this.stagesService.findPublished();
+  @Header('Cache-Control','no-store')
+  findPublished(@Query() query: Record<string, unknown> & {view?: string; scope?:unknown; seasonId?:unknown; season?:unknown; status?: string; q?: string; cursor?: string; ids?: string; day?: string} = {}) {
+    const scope=sportScopeFromQuery(query);
+    const calendarKeys=['view','seasonId','season','cursor'];
+    if(Object.keys(query).some(key=>calendarKeys.some(field=>key!==field &&
+      [key.toLowerCase(),key.toLowerCase().split(/[.\[]/,1)[0]].includes(field.toLowerCase()))))
+      throw new BadRequestException('Некорректный параметр календаря');
+    if(query.view!==undefined&&typeof query.view!=='string')throw new BadRequestException('Укажите вид календаря только один раз');
+    if(query.view==='calendar')return this.stagesService.findPublishedCalendar({...query,scope});
+    if(query.seasonId!==undefined)throw new BadRequestException('Идентификатор сезона поддерживается только в календаре');
+    return this.stagesService.findPublished(scope);
   }
 
   @Public()
   @Get('public/:id')
-  findPublishedOne(@Param('id') id: string) {
-    return this.stagesService.findPublishedOne(id);
+  @Header('Cache-Control','no-store')
+  findPublishedOne(@Param('id') id: string, @Query() query: Record<string, unknown> = {}) {
+    return this.stagesService.findPublishedOne(id, sportScopeFromQuery(query));
   }
 
 
@@ -136,22 +147,22 @@ export class StagesController {
 
   @Roles('ADMIN')
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.stagesService.findOne(id);
+  findOne(@Param('id') id: string, @Query() query: Record<string, unknown> = {}) {
+    return this.stagesService.findOne(id, sportScopeFromQuery(query));
   }
 
   @Roles('ADMIN')
   @Post()
-  create(@Body() body: CreateStageDto, @Req() request: AuthenticatedRequest) {
-    return this.stagesService.create(body, request);
+  create(@Body() body: CreateStageDto, @Req() request: AuthenticatedRequest, @Query() query: Record<string, unknown> = {}) {
+    return this.stagesService.create(body, request, sportScopeFromQuery(query));
   }
 
   /** Manual service notice is never sent merely because a stage was saved. */
   @Roles('ADMIN')
   @Get(':id/critical-notice')
   @Header('Cache-Control', 'private, no-store, max-age=0')
-  criticalNoticeStatus(@Param('id') id: string) {
-    return this.stagesService.criticalNoticeStatus(id);
+  criticalNoticeStatus(@Param('id') id: string, @Query() query: Record<string, unknown> = {}) {
+    return this.stagesService.criticalNoticeStatus(id, sportScopeFromQuery(query));
   }
 
   @Roles('ADMIN')
@@ -159,26 +170,30 @@ export class StagesController {
   @Header('Cache-Control', 'private, no-store, max-age=0')
   criticalNoticeSend(
     @Param('id') id: string,
-    @Body() body: { revision?: number; confirmed?: boolean },
+    @Body() body: { revision?: number; confirmed?: boolean; scope?: unknown },
     @Req() request: AuthenticatedRequest,
+    @Query() query: Record<string, unknown> = {},
   ) {
-    return this.stagesService.sendCriticalNotice(id, body?.revision as number, body?.confirmed === true, request);
+    const scope=requireRussianSportScope(sportScopeFromQuery(query),sportScopeFromQuery(body??{}));
+    return this.stagesService.sendCriticalNotice(id, body?.revision as number, body?.confirmed === true, request, scope);
   }
 
   @Roles('ADMIN')
   @Post(':id/results-publication')
   setResultsPublication(
     @Param('id') id: string,
-    @Body() body: { published?: boolean; confirmed?: boolean; programmeRevision?: string },
+    @Body() body: { published?: boolean; confirmed?: boolean; programmeRevision?: string; scope?: unknown },
     @Req() request: AuthenticatedRequest,
+    @Query() query: Record<string, unknown> = {},
   ) {
+    const scope=requireRussianSportScope(sportScopeFromQuery(query),sportScopeFromQuery(body??{}));
     // A previous API rejects this command because it intentionally omits
     // "published". A stale browser must never re-publish a withdrawn result.
     if (body?.programmeRevision !== undefined) {
       if (body.published !== undefined || body.confirmed !== true ||
           typeof body.programmeRevision !== 'string' || !/^[a-f0-9]{64}$/.test(body.programmeRevision))
         throw new BadRequestException('Подтвердите проверенный состав классов BassRace');
-      return this.stagesService.confirmFinalProgramme(id, body.programmeRevision, request);
+      return this.stagesService.confirmFinalProgramme(id, body.programmeRevision, request, scope);
     }
     if (typeof body?.published !== 'boolean') {
       throw new BadRequestException('Поле published должно быть true или false');
@@ -188,18 +203,19 @@ export class StagesController {
       body.published,
       body.confirmed === true,
       request,
+      scope,
     );
   }
 
   @Roles('ADMIN')
   @Patch(':id')
-  update(@Param('id') id: string, @Body() body: UpdateStageDto, @Req() request: AuthenticatedRequest) {
-    return this.stagesService.update(id, body, request);
+  update(@Param('id') id: string, @Body() body: UpdateStageDto, @Req() request: AuthenticatedRequest, @Query() query: Record<string, unknown> = {}) {
+    return this.stagesService.update(id, body, request, sportScopeFromQuery(query));
   }
 
   @Roles('ADMIN')
   @Delete(':id')
-  remove(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
-    return this.stagesService.remove(id, request);
+  remove(@Param('id') id: string, @Req() request: AuthenticatedRequest, @Query() query: Record<string, unknown> = {}) {
+    return this.stagesService.remove(id, request, sportScopeFromQuery(query));
   }
 }

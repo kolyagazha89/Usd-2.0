@@ -25,6 +25,7 @@ describe('StagesService public visibility', () => {
     expect(prisma.stage.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: {
         isDeleted: false,
+        season: {OR:[{seriesCode:'RU'},{seriesCode:null}]},
         status: { in: ['PUBLISHED', 'COMPLETED'] },
       },
       orderBy: [{ date: 'desc' }, { stageNumber: 'asc' }],
@@ -60,6 +61,7 @@ describe('StagesService public visibility', () => {
       where: {
         id: 'private-stage',
         isDeleted: false,
+        season: {OR:[{seriesCode:'RU'},{seriesCode:null}]},
         status: { in: ['PUBLISHED', 'COMPLETED'] },
       },
     }));
@@ -147,7 +149,7 @@ describe('StagesService rules snapshots', () => {
     await expect(service.setResultsPublication('stage-1', true, false, request)).rejects.toThrow('Подтвердите изменение публикации результатов');
     expect(prisma.stage.update).not.toHaveBeenCalled();
     await service.setResultsPublication('stage-1', true, true, request);
-    expect(prisma.stage.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'stage-1' }, data: expect.objectContaining({ resultsPublishedAt: expect.any(Date) }) }));
+    expect(prisma.stage.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'stage-1', AND:[{season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}}] }, data: expect.objectContaining({ resultsPublishedAt: expect.any(Date) }) }));
     expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'STAGE_RESULTS_PUBLISHED', entityId: 'stage-1' }));
   });
 

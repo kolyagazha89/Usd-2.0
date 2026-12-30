@@ -1,3 +1,5 @@
+import { requireRussianSportScope } from '../common/sporting-scope';
+import { isProvenRussianRecord, russianPublicRecordWhere } from './record-series-provenance';
 import { publishSportLinks } from '../participants/public-sport-links';
 import { isRecordClassExcluded, recordClassVisibility } from './record-publication';
 import {
@@ -15,7 +17,7 @@ import type { AuthenticatedRequest } from '../auth/authenticated-request';
 const publicRecordStageSelect = {
   id: true, seasonId: true, stageNumber: true, name: true, city: true,
   date: true, status: true, resultsPublishedAt: true,
-  season: { select: { id: true, name: true, year: true, status: true } },
+  season: { select: { id: true, name: true, year: true, status: true, seriesCode:true } },
 } satisfies Prisma.StageSelect;
 
 @Injectable()
@@ -627,14 +629,11 @@ export class RecordsService {
     return updated;
   }
 
-  async findAll() {
+  async findAll(scope?:unknown) {
+    requireRussianSportScope(scope);
     return this.prisma.record.findMany({
       where: {
-        result: {
-          registration: {
-            stage: { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } },
-          },
-        },
+        ...russianPublicRecordWhere(),
       },
       include: this.publicInclude,
       orderBy: [
@@ -643,34 +642,32 @@ export class RecordsService {
         { achievedAt: 'desc' },
         { createdAt: 'desc' },
       ],
-    }).then(async (records) => (await this.filterPublicRecordVisibility(records)).map((record) => this.sanitizePublicRecord(record)));
+    }).then(async (records) => (await this.filterPublicRecordVisibility(records.filter(record=>isProvenRussianRecord(record)))).map((record) => this.sanitizePublicRecord(record)));
   }
 
-  async findCurrent(classId?: string) {
+  async findCurrent(classId?: string, scope?:unknown) {
+    requireRussianSportScope(scope);
     const startedAt = Date.now();
     return this.prisma.record.findMany({
       where: {
         isCurrent: true,
         ...(classId ? {classId} : {}),
-        result: {
-          registration: {
-            stage: { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } },
-          },
-        },
+        ...russianPublicRecordWhere(),
       },
       include: this.publicInclude,
       orderBy: [
         { class: { direction: { sortOrder: 'asc' } } },
         { class: { sortOrder: 'asc' } },
       ],
-    }).then(async (records) => (await this.filterPublicRecordVisibility(records)).map((record) => this.sanitizePublicRecord(record)))
+    }).then(async (records) => (await this.filterPublicRecordVisibility(records.filter(record=>isProvenRussianRecord(record)))).map((record) => this.sanitizePublicRecord(record)))
       .finally(() => {
         const elapsed = Date.now() - startedAt;
         if (elapsed > 2500) this.logger.warn('Public records/current DB read was slow: ' + elapsed + 'ms');
       });
   }
 
-  async findByClass(classId: string) {
+  async findByClass(classId: string, scope?:unknown) {
+    requireRussianSportScope(scope);
     const classItem = await this.prisma.class.findUnique({
       where: { id: classId },
       select: { id: true },
@@ -683,11 +680,7 @@ export class RecordsService {
     return this.prisma.record.findMany({
       where: {
         classId,
-        result: {
-          registration: {
-            stage: { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } },
-          },
-        },
+        ...russianPublicRecordWhere(),
       },
       include: this.publicInclude,
       orderBy: [
@@ -695,18 +688,15 @@ export class RecordsService {
         { achievedAt: 'desc' },
         { createdAt: 'desc' },
       ],
-    }).then(async (records) => (await this.filterPublicRecordVisibility(records)).map((record) => this.sanitizePublicRecord(record)));
+    }).then(async (records) => (await this.filterPublicRecordVisibility(records.filter(record=>isProvenRussianRecord(record)))).map((record) => this.sanitizePublicRecord(record)));
   }
 
-  async findBySeason(seasonId: string) {
+  async findBySeason(seasonId: string, scope?:unknown) {
+    requireRussianSportScope(scope);
     return this.prisma.record.findMany({
       where: {
         seasonId,
-        result: {
-          registration: {
-            stage: { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } },
-          },
-        },
+        ...russianPublicRecordWhere(seasonId),
       },
       include: this.publicInclude,
       orderBy: [
@@ -715,23 +705,20 @@ export class RecordsService {
         { achievedAt: 'desc' },
         { createdAt: 'desc' },
       ],
-    }).then(async (records) => (await this.filterPublicRecordVisibility(records)).map((record) => this.sanitizePublicRecord(record)));
+    }).then(async (records) => (await this.filterPublicRecordVisibility(records.filter(record=>isProvenRussianRecord(record,seasonId)))).map((record) => this.sanitizePublicRecord(record)));
   }
 
-  async findOne(id: string) {
+  async findOne(id: string, scope?:unknown) {
+    requireRussianSportScope(scope);
     const record = await this.prisma.record.findUnique({
       where: {
         id,
-        result: {
-          registration: {
-            stage: { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } },
-          },
-        },
+        AND:[russianPublicRecordWhere()],
       },
       include: this.publicInclude,
     });
 
-    if (!record) {
+    if (!record || !isProvenRussianRecord(record)) {
       throw new NotFoundException('Рекорд не найден');
     }
 
