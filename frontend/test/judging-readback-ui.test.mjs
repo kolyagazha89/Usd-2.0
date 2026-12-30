@@ -41,16 +41,16 @@ test('judging editors keep uncertain measurements until a read, not a second wri
  const slots=[slot('a','151'),slot('b','152')];
  let closed=0,reads=0,protocol=null,locked=false;
  const trackGuard=value=>{locked=value};
- const writes=[];
+ const writes=[],postProcessingWarnings=[];
  globalThis.__judgingPost=async(url,payload)=>{
   assert.equal(url,'/results');writes.push(payload.registrationId);
   if(writes.length<=2)throw Error('connection lost');
   protocol=[row(slots[0]),row(payload)];
-  return row(payload);
+  return {...row(payload),postProcessingWarnings:['Места не пересчитаны']};
  };
  function Fixture(){
   const [results,setResults]=useState([]);
-  return h(Pair,{onGuardChange:trackGuard,registrations:[reg('a'),reg('b')],results,initialSlots:slots,actorId:'judge',onClose:()=>closed++,
+  return h(Pair,{onPostProcessingWarnings:warnings=>postProcessingWarnings.push(...warnings),onGuardChange:trackGuard,registrations:[reg('a'),reg('b')],results,initialSlots:slots,actorId:'judge',onClose:()=>closed++,
    onSingle:()=>closed++,onInspection:()=>closed++,reload:async()=>{reads++;if(protocol)setResults(protocol);return protocol}});
  }
  const unloadBlocked=()=>!window.dispatchEvent(new window.Event('beforeunload',{cancelable:true}));
@@ -91,6 +91,7 @@ test('judging editors keep uncertain measurements until a read, not a second wri
   assert.equal(document.querySelector('.spl-pair-value').value,'152');
   await click(/Сохранить результат/);
   assert.deepEqual(writes,['a','b','b']);
+  assert.deepEqual(postProcessingWarnings,['Места не пересчитаны']);
   assert.equal(document.querySelectorAll('.spl-pair-value').length,2);
   assert.ok([...document.querySelectorAll('.spl-pair-value')].every(e=>!e.value));
   await click(/К протоколу/);assert.equal(closed,1);
