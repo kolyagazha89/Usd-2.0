@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,generateKeyPairSync,sign,randomUUID} from 'node:crypto';
+import {createRequire} from 'node:module';
+import {mkdirSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {planVenueStageImport,applyVenueStageImport} from './import-stage.mjs';
 import * as importer from './import-stage.mjs';
 
@@ -953,4 +957,54 @@ test('signed vehicle directory rejects extraneous settings, private fields and m
   data.venuePolicy.vehicleDirectory=directory;
   assert.throws(()=>planVenueStageImport(signed(data),publicPem,env,now),/справочник.*автомобил/i);
  }
+});
+
+// Current mounted scripts may face a historical API image. A hoisted newer
+// pg-pool cannot certify the actual nested dependency loaded by the adapter.
+function fakeUtcRuntime(versions){
+ const root=mkdtempSync(join(tmpdir(),'usd-venue-utc-runtime-'));
+ const packageAt=(parent,name,version)=>{
+  const directory=join(parent,'node_modules',name);
+  mkdirSync(directory,{recursive:true});
+  writeFileSync(join(directory,'package.json'),JSON.stringify({name,version,main:'index.js'}));
+  writeFileSync(join(directory,'index.js'),'module.exports = {};');
+  return directory;
+ };
+ try{
+  // The actual dependency chain is nested. Misleading newer hoisted copies
+  // must not allow the old selected package to proceed.
+  packageAt(root,'pg-pool','3.14.0');
+  packageAt(root,'pg','8.23.1');
+  const adapter=packageAt(root,'@prisma/adapter-pg',versions.adapter??'7.10.1');
+  const pg=packageAt(adapter,'pg',versions.pg??'8.23.1');
+  if(versions.pool!==null)packageAt(pg,'pg-pool',versions.pool??'3.14.0');
+  return {require:createRequire(join(root,'run.cjs')),cleanup:()=>rmSync(root,{recursive:true,force:true})};
+ }catch(error){rmSync(root,{recursive:true,force:true});throw error;}
+}
+test('UTC pool initializer refuses historical actual adapter/pg/nested pg-pool before checkout',()=>{
+ for(const versions of [{adapter:'7.9.9'},{pg:'8.22.0'},{pool:'3.13.0'}]){
+  const runtime=fakeUtcRuntime(versions);
+  try{assert.throws(()=>importer.venueUtcPoolConfig('postgres://fixture',runtime.require),/UTC runtime is unsupported/)}
+  finally{runtime.cleanup()}
+ }
+ assert.throws(()=>importer.venueUtcPoolConfig('postgres://fixture',{resolve(){throw Error('missing fixture')}}),/UTC runtime is unsupported/);
+});
+test('supported resolved runtime preserves the complete connection URL and waits for exact UTC initialization',async()=>{
+ const runtime=fakeUtcRuntime({});
+ try{
+  const url='postgresql://test:p%40ss@db:5432/usd_venue?sslmode=verify-full&options=-c%20application_name%3Dprobe';
+  const config=importer.venueUtcPoolConfig(url,runtime.require);
+  assert.equal(config.connectionString,url);
+  let called=false;
+  await config.onConnect({query:async query=>{
+   called=true;
+   assert.deepEqual(query,{text:"SELECT pg_catalog.set_config('TimeZone','UTC',false) AS timezone",query_timeout:5000});
+   return {rows:[{timezone:'UTC'}]};
+  }});
+  assert.equal(called,true);
+  for(const rows of [[],[{timezone:'Europe/Paris'}],[{timezone:'UTC'},{timezone:'UTC'}]]){
+   await assert.rejects(config.onConnect({query:async()=>({rows})}),/UTC session initialization failed/);
+  }
+  await assert.rejects(config.onConnect({query:async()=>{throw Error('denied')}}),/denied/);
+ }finally{runtime.cleanup()}
 });
