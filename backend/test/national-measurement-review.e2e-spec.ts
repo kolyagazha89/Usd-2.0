@@ -1,5 +1,4 @@
 import {RegionalJudgeMeasurementController} from '../src/competition-contexts/regional-judge-measurement.controller';
-import {writeMeasurementAuthority} from '../src/competition-contexts/regional-judge-measurement-authority';
 import {MEASUREMENT_GATE,MEASUREMENT_GATE_VALUE,MEASUREMENT_RELEASE} from '../src/competition-contexts/regional-judge-measurement-policy';
 import {privateMeasurementReceiptDigest,type HistoricalMeasurementCandidate} from '../src/competition-contexts/regional-judge-measurement';
 import {readNationalMeasurementQueue} from '../src/competition-contexts/national-measurement-review';
