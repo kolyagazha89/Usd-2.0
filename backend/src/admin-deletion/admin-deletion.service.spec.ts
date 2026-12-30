@@ -86,7 +86,9 @@ describe('admin permanent deletion boundary', () => {
         order.push(stageId + ':' + classId);
       },
     };
-    const service = new AdminDeletionService(db as any, {} as any, ranking as any, {} as any);
+    const records={assertRussianDestructivePlan:async()=>['class-a','class-z'],
+      lockRecordPair:async(_tx:unknown,series:string,classId:string)=>{order.push(series+':'+classId)}};
+    const service = new AdminDeletionService(db as any, records as any, ranking as any, {} as any);
     // Isolate the ordering boundary from collection and avoid any destructive writes.
     (service as any).collect = async () => ({
       label: 'Participant', fingerprint: 'fresh',
@@ -101,7 +103,7 @@ describe('admin permanent deletion boundary', () => {
     (service as any).assertFreshCommercialHistory = async () => {};
     await expect(service.remove('participant', 'id', { confirmation: 'Participant', fingerprint: 'fresh' }, request('ADMIN')))
       .rejects.toBe(stop);
-    expect(order).toEqual(['stage-a:class-a', 'stage-z:class-z', 'first delete']);
+    expect(order).toEqual(['stage-a:class-a', 'stage-z:class-z','RU:class-a','RU:class-z', 'first delete']);
   });
 
   it('keeps pending file cleanup durable and retries only failed object keys', async () => {

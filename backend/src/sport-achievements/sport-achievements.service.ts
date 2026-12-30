@@ -1,3 +1,4 @@
+import { russianSeasonWhere, requireRussianSportScope, sportScopeFromQuery } from '../common/sporting-scope';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { Prisma } from '../generated/prisma/client';
@@ -94,10 +95,11 @@ function awardScope(filters: Filters, participantId?: string) {
 export class SportAchievementsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async filters() {
+  async filters(query: PageQuery = {}) {
+    requireRussianSportScope(sportScopeFromQuery(query));
     const [seasons, classes] = await Promise.all([
       this.prisma.season.findMany({
-        where: {stages: {some: {isDeleted: false, status: {in: ['PUBLISHED','COMPLETED']}, resultsPublishedAt: {not: null}}}},
+        where: {...russianSeasonWhere(), stages: {some: {isDeleted: false, status: {in: ['PUBLISHED','COMPLETED']}, resultsPublishedAt: {not: null}}}},
         select: {year: true}, orderBy: {year: 'desc'},
       }),
       this.prisma.class.findMany({
@@ -109,6 +111,7 @@ export class SportAchievementsService {
   }
 
   async list(query: PageQuery) {
+    requireRussianSportScope(sportScopeFromQuery(query));
     const recordHistory = query.kind === 'RECORD_HISTORY';
     if (recordHistory && !await siteFeatureEnabled(this.prisma, 'sportShowcase')) {
       throw new NotFoundException('История рекордов недоступна');
@@ -117,15 +120,18 @@ export class SportAchievementsService {
   }
 
   forAthlete(id: string, query: PageQuery) {
+    requireRussianSportScope(sportScopeFromQuery(query));
     return this.page(query, id);
   }
 
   forOwner(actor: Actor, query: PageQuery) {
+    requireRussianSportScope(sportScopeFromQuery(query));
     if (!actor.participantId) throw new ForbiddenException('Сначала создайте спортивный профиль');
     return this.page(query, actor.participantId, true);
   }
 
   async totals(query: PageQuery) {
+    requireRussianSportScope(sportScopeFromQuery(query));
     const {metric} = query;
     if (metric !== 'wins' && metric !== 'podiums') throw new BadRequestException('Неизвестный вид статистики');
     const filters = readFilters(query);
@@ -155,6 +161,7 @@ export class SportAchievementsService {
   }
 
   async highlights(query: PageQuery): Promise<Highlight[]> {
+    requireRussianSportScope(sportScopeFromQuery(query));
     const {people, stageId, records} = query;
     if ([people, stageId, records].filter(flag => flag !== undefined).length !== 1) {
       throw new BadRequestException('Укажите один источник значков');
@@ -272,7 +279,7 @@ export class SportAchievementsService {
     return Prisma.sql`
       WITH eligible AS (
         SELECT m.id, m.place, m.value::text, m.unit::text, m."isHistorical" AS historical,
-          g.id AS "stageId", g.date, s.year AS season, p.id AS "participantId", c.id AS "classId",
+          g.id AS "stageId", g."seasonId", g.date, s.year AS season, p.id AS "participantId", c.id AS "classId",
           jsonb_build_object('id',p.id,'firstName',p."firstName",'lastName',p."lastName") AS participant,
           jsonb_build_object('id',g.id,'name',g.name) AS stage,
           jsonb_build_object('id',c.id,'name',c.name,'directionId',d.id,'direction',d.name) AS class ${historyFields}
@@ -287,6 +294,7 @@ export class SportAchievementsService {
         ${historyCar}
         WHERE (m.place BETWEEN 1 AND 3
           ${includeRecords ? Prisma.sql`OR EXISTS (SELECT 1 FROM "Record" r WHERE r."resultId" = m.id)` : Prisma.empty})
+          AND (s."seriesCode" = 'RU' OR s."seriesCode" IS NULL)
           AND ${verifiedSportResult()}
           ${publication}
           AND NOT EXISTS (SELECT 1 FROM "ParticipantMergeRedirect" x WHERE x."sourceId" = p.id)
@@ -307,7 +315,9 @@ export class SportAchievementsService {
           r."achievedAt", m."participantId", NULL, r.value::text, r.unit::text, m.participant, m.stage, m.class, m.season, m.historical ${recordHistory ? Prisma.sql`, m."rulesVersion", CASE WHEN r."carId" IS NULL OR r."carId" = (m.car->>'id') THEN m.car END` : Prisma.empty}
         FROM "Record" r
         JOIN eligible m ON m.id = r."resultId" AND m."classId" = r."classId"
-        WHERE true ${recordFilter}` : Prisma.empty}
+        WHERE (r."seriesCode" = 'RU' OR r."seriesCode" IS NULL)
+          AND (r."seasonId" IS NULL OR r."seasonId" = m."seasonId")
+          AND (r."stageId" IS NULL OR r."stageId" = m."stageId") ${recordFilter}` : Prisma.empty}
       )
     `;
   }

@@ -1,3 +1,4 @@
+import {russianStageWhere,russianSeasonWhere,russianResultWhere} from '../common/sporting-scope';
 import {
   BadRequestException,
   ConflictException,
@@ -121,7 +122,7 @@ export class DisqualificationsService {
       const stage =
         await this.prisma.stage.findUnique({
           where: {
-            id: body.stageId,
+            id: body.stageId,AND:[russianStageWhere()],
           },
         });
 
@@ -148,7 +149,7 @@ export class DisqualificationsService {
       const season =
         await this.prisma.season.findUnique({
           where: {
-            id: body.seasonId,
+            id: body.seasonId,AND:[russianSeasonWhere()],
           },
         });
 
@@ -256,7 +257,7 @@ export class DisqualificationsService {
   }) {
     if(process.env.USD_VENUE_LAN_MODE==='true'){
       const stage=await this.prisma.stage.findUnique({
-        where:{id:process.env.VENUE_STAGE_ID??''},
+        where:{id:process.env.VENUE_STAGE_ID??'',AND:[russianStageWhere()]},
         select:{id:true,seasonId:true,stageNumber:true,name:true,city:true,
           season:{select:{id:true,name:true,year:true}}},
       });
@@ -291,6 +292,7 @@ export class DisqualificationsService {
 
     return this.prisma.disqualification.findMany({
       where: {
+        AND:[{OR:[{scope:'FORMAT'},{scope:'STAGE',stage:russianStageWhere()},{scope:'SEASON',season:russianSeasonWhere()}]}],
         ...(filters?.participantId
           ? {
               participantId:
@@ -373,7 +375,7 @@ export class DisqualificationsService {
     const disqualification =
       await this.prisma.disqualification.findUnique({
         where: {
-          id,
+          id,AND:[{OR:[{scope:'FORMAT'},{scope:'STAGE',stage:russianStageWhere()},{scope:'SEASON',season:russianSeasonWhere()}]}],
         },
         include: this.detailInclude(),
       });
@@ -397,7 +399,7 @@ export class DisqualificationsService {
     if(process.env.USD_VENUE_LAN_MODE==='true'){
       const stageId=process.env.VENUE_STAGE_ID??'';
       const stage=await this.prisma.stage.findUnique({
-        where:{id:stageId},select:{id:true,seasonId:true},
+        where:{id:stageId,AND:[russianStageWhere()]},select:{id:true,seasonId:true},
       });
       if(!stage)throw new ServiceUnavailableException('Локальный этап не подтверждён');
       return readSignedVenueDisqualifications(this.prisma,participantId,stage.id,stage.seasonId);
@@ -419,7 +421,7 @@ export class DisqualificationsService {
     const stage =
       await this.prisma.stage.findUnique({
         where: {
-          id: stageId,
+          id: stageId,AND:[russianStageWhere()],
         },
         select: {
           id: true,
@@ -535,7 +537,7 @@ export class DisqualificationsService {
     const result =
       await this.prisma.result.findUnique({
         where: {
-          id: resultId,
+          id: resultId,AND:[russianResultWhere()],
         },
         select: {
           id: true,
@@ -602,7 +604,7 @@ export class DisqualificationsService {
     const result =
       await this.prisma.result.findUnique({
         where: {
-          id: resultId,
+          id: resultId,AND:[russianResultWhere()],
         },
         select: {
           id: true,
@@ -707,7 +709,7 @@ export class DisqualificationsService {
     const existing =
       await this.prisma.disqualification.findUnique({
         where: {
-          id,
+          id,AND:[{OR:[{scope:'FORMAT'},{scope:'STAGE',stage:russianStageWhere()},{scope:'SEASON',season:russianSeasonWhere()}]}],
         },
       });
 
@@ -726,7 +728,7 @@ export class DisqualificationsService {
     const revoked = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.disqualification.update({
         where: {
-          id,
+          id,AND:[{OR:[{scope:'FORMAT'},{scope:'STAGE',stage:russianStageWhere()},{scope:'SEASON',season:russianSeasonWhere()}]}],
         },
         data: {
           status: 'REVOKED',

@@ -716,13 +716,15 @@ integration('permanent admin deletion on isolated PostgreSQL', () => {
   it('rolls the entire deletion back if record recalculation fails', async () => {
     const f = await fixture(),
       a = f.people[0];
+    // Keep actual provenance and pair locks; inject failure at the final recalculation.
+    class FailingRecalculation extends RecordsService {
+      override async recalculateCurrentRecordForClass(): Promise<never> {
+        throw Error('recalc failed');
+      }
+    }
     const broken = new AdminDeletionService(
       db,
-      {
-        recalculateCurrentRecordForClass: async () => {
-          throw Error('recalc failed');
-        },
-      } as any,
+      new FailingRecalculation(db),
       new ResultsRankingService(db),
       new MediaService(db),
     );

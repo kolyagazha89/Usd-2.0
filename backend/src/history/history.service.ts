@@ -1,3 +1,5 @@
+import { russianRegistrationWhere, russianRegistrationClassWhere, russianResultWhere } from '../common/sporting-scope';
+import { russianRecordProjectionWhere } from '../common/sporting-projection-scope';
 import {
   Injectable,
   NotFoundException,
@@ -73,7 +75,7 @@ export class HistoryService {
     }
 
     const registrations = await this.prisma.registration.findMany({
-      where: { participantId },
+      where: { participantId, ...russianRegistrationWhere() },
       select: {
         id: true,
         participantNumber: true,
@@ -111,6 +113,7 @@ export class HistoryService {
           },
         },
         classes: {
+          where:russianRegistrationClassWhere(),
           select: {
             class: {
               select: {
@@ -137,6 +140,7 @@ export class HistoryService {
           },
         },
         results: {
+          where:russianResultWhere(),
           select: {
             id: true,
             value: true,
@@ -174,7 +178,7 @@ export class HistoryService {
     });
 
     const records = await this.prisma.record.findMany({
-      where: { participantId },
+      where: { participantId, ...russianRecordProjectionWhere() },
       select: {
         id: true,
         value: true,

@@ -37,7 +37,8 @@ export function readSeasonRetention(db:PrismaService,cohorts:Scope[]){
   FROM scope sc CROSS JOIN LATERAL jsonb_array_elements_text(sc."participantIds") AS p(id)
  ), prior_stages AS MATERIALIZED (
   SELECT st.id, s.year FROM "Stage" st JOIN "Season" s ON s.id=st."seasonId"
-  WHERE st.status='COMPLETED' AND NOT st."isDeleted" AND s.year < (SELECT max(year) FROM scope)
+  WHERE st.status='COMPLETED' AND NOT st."isDeleted"
+   AND (s."seriesCode" = 'RU' OR s."seriesCode" IS NULL) AND s.year < (SELECT max(year) FROM scope)
  ), coverage AS (
   SELECT ps.year, count(*)::int AS stages, count(*) FILTER (WHERE EXISTS (
    SELECT 1 FROM "Registration" r JOIN "Result" score ON score."registrationId"=r.id

@@ -1,3 +1,4 @@
+import { requireRussianSportScope, sportScopeFromQuery } from '../common/sporting-scope';
 import {
   Body,
   Controller,
@@ -72,21 +73,32 @@ export class TeamsController {
   }
   @Public()
   @Get('public/standings')
+  @Header('Cache-Control', 'no-store')
   publicStandings(
     @Query('stageId') stageId?: string,
     @Query('seasonId') seasonId?: string,
     @Query('direction') direction?: string,
+    @Query() sportQuery: Record<string, unknown> = {},
   ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery));
     return this.service.publicStandings({ stageId, seasonId, direction });
   }
   @Public()
   @Get('public/:teamId/achievements')
-  publicStageAchievements(@Param('teamId') teamId: string) {
+  @Header('Cache-Control', 'no-store')
+  publicStageAchievements(@Param('teamId') teamId: string,
+    @Query() sportQuery: Record<string, unknown> = {},
+  ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery));
     return this.service.publicStageAchievements(teamId);
   }
   @Public()
   @Get('public/:teamId/inspected-achievements')
-  inspectedAchievements(@Param('teamId') teamId: string) {
+  @Header('Cache-Control', 'no-store')
+  inspectedAchievements(@Param('teamId') teamId: string,
+    @Query() sportQuery: Record<string, unknown> = {},
+  ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery));
     return this.service.publicInspectedStageAchievements(teamId);
   }
   @Roles('ADMIN')

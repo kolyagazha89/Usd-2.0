@@ -1,3 +1,4 @@
+import {russianStageWhere} from '../common/sporting-scope';
 import 'dotenv/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client';
@@ -68,7 +69,7 @@ export async function finalizeVenueStage(stageId: string, connectionString: stri
       throw new Error('Нельзя пересчитывать локальную базу вместо центральной');
     }
     const stage=await prisma.stage.findUnique({
-      where:{id:stageId},
+      where:{id:stageId,AND:[russianStageWhere()]},
       select:{id:true,status:true,isDeleted:true,resultsPublishedAt:true},
     });
     if (!stage || stage.isDeleted || stage.resultsPublishedAt
@@ -102,8 +103,16 @@ export async function finalizeVenueStage(stageId: string, connectionString: stri
     const ranking=new ResultsRankingService(prisma as unknown as PrismaService);
     const records=new RecordsService(prisma as unknown as PrismaService);
     await ranking.recalculateByStage(stageId);
-    for (const id of ids) {
-      await retryVenueRecordTransaction(()=>records.createFromResultIfEligible(id));
+    // A DELETE-only return still has an affected class. Rebuild all classes
+    // declared for the verified stage, once each, rather than only survivors.
+    const [stageClasses,registrationClasses,recordHistory]=await Promise.all([
+      prisma.stageClass.findMany({where:{stageId,stage:russianStageWhere()},select:{classId:true}}),
+      prisma.registrationClass.findMany({where:{registration:{stageId,stage:russianStageWhere()}},select:{classId:true}}),
+      prisma.record.findMany({where:{stageId,OR:[{seriesCode:'RU'},{seriesCode:null}]},select:{classId:true}}),
+    ]);
+    const classes=[...stageClasses,...registrationClasses,...recordHistory];
+    for(const classId of [...new Set(classes.map(row=>row.classId))].sort()){
+      await retryVenueRecordTransaction(()=>records.recalculateCurrentRecord('RU',classId));
     }
     await prisma.auditLog.create({
       data:{

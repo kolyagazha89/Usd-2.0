@@ -92,7 +92,7 @@ describe('StatisticsService stage reporting with active registration inspections
   expect(report.stats.inspectionDetails.map(row=>row.status)).toEqual(['PASSED','FAILED']);
   expect(prisma.inspection).toBeUndefined();
   expect(prisma.registration.findMany).toHaveBeenCalledWith(expect.objectContaining({
-   where:{stageId:'s1',status:'ACTIVE'},
+   where:{stageId:'s1',status:'ACTIVE',stage:{season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}}},
    select:expect.objectContaining({stageInspection:{select:{status:true,notes:true}},configurationSnapshot:true}),
   }));
  });
@@ -109,7 +109,7 @@ describe('StatisticsService stage team enrolment',()=>{
  it('returns unique registered team people before any inspections or podiums',async()=>{
   const {service,prisma}=setup();const result=await service.getStage('stage');
   expect(result.stats.teamParticipation).toEqual({totalParticipants:2,preliminaryParticipants:2,teams:[{key:'name:team a',name:'Team A',participants:2,preliminaryParticipants:2}]});
-  expect(prisma.registration.findMany).toHaveBeenCalledWith(expect.objectContaining({where:{stageId:'stage',status:'ACTIVE'},select:expect.objectContaining({status:true,source:true,teamIdAtInspection:true,teamNameAtInspection:true,teamAffiliationCapturedAt:true,participant:{select:expect.objectContaining({teamMembership:expect.any(Object)})}})}));
+  expect(prisma.registration.findMany).toHaveBeenCalledWith(expect.objectContaining({where:{stageId:'stage',status:'ACTIVE',stage:{season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}}},select:expect.objectContaining({status:true,source:true,teamIdAtInspection:true,teamNameAtInspection:true,teamAffiliationCapturedAt:true,participant:{select:expect.objectContaining({teamMembership:expect.any(Object)})}})}));
  });
  it.each([{...stage,status:'COMPLETED'},{...stage,date:new Date('2020-01-01')},{...stage,resultsPublishedAt:new Date()}])('does not reconstruct historical teams from current profiles: %j',async history=>{
   const {service,prisma}=setup(history);const result=await service.getStage('stage');

@@ -209,7 +209,7 @@ describe('adopting empty test stages for archival import', () => {
    const updateMany = jest.fn(async () => ({ count: options.convertedCount ?? 1 }));
    const findUniqueOrThrow = jest.fn(async () => ({ ...target, legacyId: null, name: sourceStage.name, status: 'PUBLISHED' }));
    const db:any = {
-     season: { upsert: jest.fn(async () => ({ id: 'season' })) },
+     season: { upsert: jest.fn(async () => ({ id: 'season',seriesCode:null })),findUnique:jest.fn(async()=>({id:'season',seriesCode:null})) },
      stage: { findMany: jest.fn(async () => [target]), findUnique: jest.fn(async () => target), updateMany, findUniqueOrThrow },
      $executeRaw: jest.fn(async()=>0),
      registration: { count: jest.fn(async ({ where }:any) => where.source ? 0 : options.registrationCount ?? 0) },

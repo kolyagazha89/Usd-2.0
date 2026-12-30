@@ -739,6 +739,44 @@ model PasswordResetToken {
   @@index([usedAt])
 }
 
+// Physical countries are separate from sports series (INT is not an ISO country).
+enum CompetitionSeriesKind {
+  NATIONAL
+  INTERNATIONAL
+}
+
+model Country {
+  code                 String                  @id @db.VarChar(2)
+  name                 String
+  currencyCode         String                  @db.VarChar(3)
+  locales              String[]                @default([])
+  isEnabled            Boolean                 @default(false)
+  nationalSeries       CompetitionSeries?
+  hostedStages         Stage[]
+  eligibleSeasons      SeasonEligibleCountry[]
+}
+
+model CompetitionSeries {
+  code                 String                  @id @db.VarChar(32)
+  name                 String
+  kind                 CompetitionSeriesKind
+  countryCode          String?                 @unique @db.VarChar(2)
+  country              Country?                @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  isEnabled            Boolean                 @default(false)
+  seasons              Season[]
+  records              Record[]
+}
+
+model SeasonEligibleCountry {
+  seasonId             String
+  countryCode          String                  @db.VarChar(2)
+  season               Season                  @relation(fields: [seasonId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  country              Country                 @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([seasonId, countryCode])
+  @@index([countryCode])
+}
+
 model Season {
   id                String             @id @default(uuid())
   name              String
@@ -753,6 +791,14 @@ model Season {
   stages            Stage[]
   sportClassifications SeasonClassification[]
   activeFinal       SeasonActiveFinal?
+  // Nullable during expand-only migration; legacy readers remain RU-only.
+  seriesCode        String?            @db.VarChar(32)
+  series            CompetitionSeries? @relation(fields: [seriesCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  eligibleCountries SeasonEligibleCountry[]
+  // Draft configuration only; not an authority for admissions until validated.
+  qualificationRules Json?
+
+  @@index([seriesCode])
 }
 
 model Stage {
@@ -763,6 +809,11 @@ model Stage {
   city                 String?
   date                 DateTime
   startTimeMsk         String?
+  // The host country is independent from the series in which results count.
+  hostCountryCode      String?             @db.VarChar(2)
+  hostCountry          Country?            @relation(fields: [hostCountryCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  eventTimeZone        String?             @db.VarChar(64)
+  startsAt             DateTime?           @db.Timestamptz(3)
   description          String?
   venue                String?
   address              String?
@@ -799,6 +850,7 @@ model Stage {
   @@index([date])
   @@index([registrationOpen])
   @@index([status])
+  @@index([hostCountryCode])
   venueSyncAuthorizations VenueSyncAuthorization[]
   marketOfflineBatches MarketOfflineBatch[]
 
@@ -1090,6 +1142,8 @@ model Result {
 model Record {
   id            String     @id @default(uuid())
   classId       String
+  // Nullable until proven legacy provenance is backfilled and all writers are scoped.
+  seriesCode    String?    @db.VarChar(32)
   seasonId      String?
   stageId       String?
   participantId String?
@@ -1103,6 +1157,7 @@ model Record {
   notes         String?
   createdAt     DateTime   @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime   @updatedAt @db.Timestamptz(3)
+  series        CompetitionSeries? @relation(fields: [seriesCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
   class         Class      @relation(fields: [classId], references: [id])
   result        Result?    @relation(fields: [resultId], references: [id])
   stage         Stage?     @relation(fields: [stageId], references: [id])
@@ -1110,6 +1165,7 @@ model Record {
   @@unique([resultId])
   @@index([classId])
   @@index([classId, isCurrent])
+  @@index([seriesCode, classId, isCurrent])
   @@index([seasonId])
   @@index([stageId])
   @@index([participantId])
