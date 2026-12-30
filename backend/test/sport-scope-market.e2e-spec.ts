@@ -44,21 +44,21 @@ suite('Market event series scope on disposable PostgreSQL 18',()=>{
   }
  });
 
- // The five locked SQL templates are checked directly against the migrated database.
+ // The locked SQL templates are checked directly against the migrated database.
  // The test executes the exact static text from source with bound synthetic values;
  // no SQL copied into this fixture and no arbitrary input accepted.
- function sourceQuery(file:string,marker:string,bindings:Record<string,string|Date>){
+ function sourceQuery(file:string,marker:string,bindings:Record<string,string|Date|boolean>){
   const source=readFileSync(resolve(process.cwd(),'src','market',file),'utf8');
   const chunks=[...source.matchAll(/`([^`]*)`/g)].map(m=>m[1]).filter(x=>x.trim().startsWith('SELECT')&&x.includes(marker));
   if(chunks.length!==1)throw new Error('Expected exactly one static SQL template in '+file);
-  const values:(string|Date)[]=[];
+  const values:(string|Date|boolean)[]=[];
   const sql=chunks[0].replace(/\$\{([^}]+)\}/g,(_,name:string)=>{
    if(!Object.hasOwn(bindings,name))throw new Error('Unexpected SQL interpolation '+name+' in '+file);
    values.push(bindings[name]);return '$'+values.length;
   });
   return {sql,values};
  }
- async function exactSQL(tx:Prisma.TransactionClient,file:string,marker:string,bindings:Record<string,string|Date>){
+ async function exactSQL(tx:Prisma.TransactionClient,file:string,marker:string,bindings:Record<string,string|Date|boolean>){
   const {sql,values}=sourceQuery(file,marker,bindings);
   return tx.$queryRawUnsafe<Record<string,unknown>[]>(sql,...values);
  }
@@ -66,7 +66,7 @@ suite('Market event series scope on disposable PostgreSQL 18',()=>{
  it('allows only RU/legacy event offers and locks; preserves already paid orders and warehouse pickup',async()=>{
   // All fixture rows, flags, and settings writes roll back, including failed assertions.
   const rollback=new Error('Rollback synthetic fixture');
-  const stageIds={legacy:'market-scope-legacy',ru:'market-scope-ru',kz:'market-scope-kz',int:'market-scope-int',cancelled:'market-scope-cancelled',deleted:'market-scope-deleted'};
+  const stageIds={legacy:'market-scope-legacy',ru:'market-scope-ru',kz:'market-scope-kz',int:'market-scope-int',cancelled:'market-scope-cancelled',deleted:'market-scope-deleted',completed:'market-scope-completed'};
   try{
    await db.$transaction(async tx=>{
     const scopes=[null,'RU','KZ','INT'] as const;
@@ -85,6 +85,7 @@ suite('Market event series scope on disposable PostgreSQL 18',()=>{
       await tx.stage.createMany({data:[
        {id:stageIds.cancelled,name:'Synthetic cancelled',seasonId:season.id,stageNumber:2,date:now,status:'CANCELLED'},
        {id:stageIds.deleted,name:'Synthetic deleted',seasonId:season.id,stageNumber:3,date:now,status:'PUBLISHED',isDeleted:true},
+       {id:stageIds.completed,name:'Synthetic completed',seasonId:season.id,stageNumber:4,date:now,status:'COMPLETED'},
       ]});
      }
     }
@@ -109,7 +110,7 @@ suite('Market event series scope on disposable PostgreSQL 18',()=>{
      process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID=stageId;
      await tx.siteSettings.update({where:{id:'default'},data:{market:{eventPickup:selection}}});
      // Real service calls exercise preview and write-admission with actual Prisma and PostgreSQL.
-     for(const mode of ['simulation','provider-preview','provider-write'] as const){
+     for(const mode of ['simulation','simulation-write','provider-preview','provider-write'] as const){
       const event=await sandboxPickupEvent(tx,config,warehouseId,mode);expect(event?.id??null).toBe(allowed?stageId:null);
      }
      for(const locked of [false,true])expect((await activeEventPickupScope(tx,locked))?.stageId??null).toBe(allowed?stageId:null);
@@ -117,16 +118,29 @@ suite('Market event series scope on disposable PostgreSQL 18',()=>{
      expect((await desk.list(admin)).eventAvailable).toBe(allowed);
      // Real database query text for the remaining private admission helpers, without authorizing any payment or stock action.
      const cases=[
-      ['market-sandbox-event.ts',{stageId,warehouseId}],
-      ['market-reservation.service.ts',{receivingStageId:stageId}],
-      ['market-event-pickup.policy.ts',{'scope.stageId':stageId}],
-      ['market-commercial-order.service.ts',{stageId}],
-      ['market-commercial-fulfillment.service.ts',{'scope.stageId':stageId}],
+      ['market-sandbox-event.ts',{stageId,warehouseId},'CROSS JOIN "MarketWarehouse" w'],
+      ['market-reservation.service.ts',{receivingStageId:stageId},'FROM "Stage"'],
+      ['market-event-pickup.policy.ts',{'scope.stageId':stageId},'FROM "Stage"'],
+      ['market-commercial-order.service.ts',{stageId},'FROM "Stage"'],
+      ['market-commercial-fulfillment.service.ts',{'scope.stageId':stageId},'FROM "Stage"'],
      ] as const;
-     for(const [file,bindings] of cases){
-      const rows=await exactSQL(tx,file,'FROM "Stage"',bindings as Record<string,string>);
+     for(const [file,bindings,marker] of cases){
+      const rows=await exactSQL(tx,file,marker,bindings as Record<string,string>);
       expect(rows).toHaveLength(allowed?1:0);
      }
+     // The new simulation-write SQL has its own exact marker/bindings.
+     // An environment-only legacy completed stage is deliberately allowed,
+     // but configured CMS and all provider requests stay PUBLISHED-only.
+     for(const fallback of [false,true]){
+      const eligible=allowed||(fallback&&key==='completed');
+      const rows=await exactSQL(tx,'market-sandbox-event.ts',"g.status='COMPLETED'",{stageId,'!pickup':fallback});
+      expect(rows).toHaveLength(eligible?1:0);
+      const cfg=fallback?readMarketStorefront({}):config;
+      for(const mode of ['simulation','simulation-write'] as const)
+       expect((await sandboxPickupEvent(tx,cfg,warehouseId,mode))?.id??null).toBe(eligible?stageId:null);
+     }
+     expect(await sandboxPickupEvent(tx,readMarketStorefront({}),warehouseId,'provider-write')).toBeNull();
+     expect(await sandboxPickupEvent(tx,readMarketStorefront({eventPickup:null}),warehouseId,'simulation-write')).toBeNull();
     }
     expect((await sandbox.pickupSettingsOptions()).stages.map(row=>row.id).sort()).toEqual([stageIds.legacy,stageIds.ru].sort());
     await tx.siteSettings.update({where:{id:'default'},data:{market:freshMarket}});
