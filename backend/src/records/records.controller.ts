@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Header, Param, Patch, Query, Req } from '@nestjs/common';
-import { sportScopeFromQuery } from '../common/sporting-scope';
+import { sportScopeFromQuery, requireRussianSportScope } from '../common/sporting-scope';
 import { RecordsService } from './records.service';
 import { Public } from '../auth/public.decorator';
 import { Roles } from '../auth/roles.decorator';
@@ -52,18 +52,19 @@ export class RecordsController {
 
   @Roles('ADMIN')
   @Get('admin/candidates')
-  findManualCandidates(@Query('classId') classId: string) {
-    return this.recordsService.findManualCandidates(classId);
+  findManualCandidates(@Query('classId') classId: string,@Query() query:Record<string,unknown>={}) {
+    return this.recordsService.findManualCandidates(classId,sportScopeFromQuery(query));
   }
 
   @Roles('ADMIN')
   @Patch('admin/:id/assign')
   updateManualRecord(
     @Param('id') id: string,
-    @Body() body: { resultId: string; notes?: string | null },
+    @Body() body: { resultId: string; notes?: string | null; scope?:unknown },
     @Req() req: AuthenticatedRequest,
+    @Query() query:Record<string,unknown>={},
   ) {
-    return this.recordsService.updateManualRecord(id, body.resultId, body.notes, req);
+    return this.recordsService.updateManualRecord(id, body.resultId, body.notes, req,requireRussianSportScope(sportScopeFromQuery(query),sportScopeFromQuery(body)));
   }
 
   @Public()

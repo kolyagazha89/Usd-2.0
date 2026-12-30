@@ -1,3 +1,5 @@
+import pg from 'pg';
+import {postgresFullVenueAdapter} from '../scripts/venue-sync/venue-full-adapter.mjs';
 import {jest} from '@jest/globals';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -230,6 +232,95 @@ suite('sport scope isolation using real PostgreSQL 18 and HTTP query parsing',()
    const protocol=await request(app.getHttpServer()).get('/results/'+sportRows[1]).expect(200);
    expect(protocol.body.records).toEqual([]);
   } finally {await db.record.update({where:{id:sportRows[1]},data:{seriesCode:'RU'}});}
+ });
+
+ it('serializes RU record writers per class and leaves foreign scores and records byte-for-byte unchanged',async()=>{
+  const service=new RecordsService(db);
+  const foreign=async()=>JSON.stringify({
+   records:await db.record.findMany({where:{id:{in:sportRows.slice(2)}},orderBy:{id:'asc'}}),
+   results:await db.result.findMany({where:{id:{in:sportRows.slice(2)}},orderBy:{id:'asc'}}),
+  });
+  const before=await foreign();
+  await Promise.all([service.recalculateCurrentRecord('RU',classId),service.recalculateCurrentRecord('RU',classId)]);
+  expect(await foreign()).toBe(before);
+  expect(await db.record.findMany({where:{classId,isCurrent:true,seriesCode:'RU'}})).toMatchObject([{id:sportRows[1],resultId:sportRows[1]}]);
+  expect(await db.result.findMany({where:{id:{in:sportRows.slice(0,2)},isBest:true}})).toMatchObject([{id:sportRows[1]}]);
+  // A changed source measurement and its record are rebuilt atomically.
+  await db.$transaction(async(tx)=>{
+   await service.lockRecordPair(tx,'RU',classId);
+   await tx.result.update({where:{id:sportRows[0]},data:{value:153}});
+   await service.recalculateCurrentRecordForClass(tx,'RU',classId);
+  });
+  const changed=await db.record.findUniqueOrThrow({where:{id:sportRows[0]}});
+  expect(changed.isCurrent).toBe(true);expect(Number(changed.value)).toBe(153);
+  expect(await foreign()).toBe(before);
+  await db.$transaction(async(tx)=>{
+   await service.lockRecordPair(tx,'RU',classId);
+   await tx.result.update({where:{id:sportRows[0]},data:{value:150}});
+   await service.recalculateCurrentRecordForClass(tx,'RU',classId);
+  });
+  const actorId='scope-writer-admin';
+  await db.user.create({data:{id:actorId,email:'scope-writer@example.invalid',passwordHash:'synthetic-fixture-only',role:'ADMIN'}});
+  const actor:any={user:{sub:actorId,role:'ADMIN'}};
+  try {
+   await expect(service.updateManualRecord(sportRows[1],sportRows[2],null,actor)).rejects.toMatchObject({status:404});
+   expect(await foreign()).toBe(before);
+   await service.updateManualRecord(sportRows[1],sportRows[0],'Synthetic manual RU',actor);
+   expect(await db.record.findUnique({where:{id:sportRows[0]}})).toMatchObject({seriesCode:'RU',isCurrent:true,isManualOverride:true,resultId:sportRows[0]});
+   expect(await db.record.findUnique({where:{id:sportRows[1]}})).toMatchObject({isCurrent:false,resultId:sportRows[1]});
+   await service.recalculateCurrentRecord('RU',classId);
+   expect(await db.record.findUnique({where:{id:sportRows[0]}})).toMatchObject({isCurrent:true,isManualOverride:true});
+   expect(await foreign()).toBe(before);
+   await db.$transaction(async(tx)=>{
+    await service.detachRecordForResult(tx,'RU',classId,sportRows[0]);
+    await tx.result.delete({where:{id:sportRows[0]}});
+   });
+   await service.recalculateCurrentRecord('RU',classId);
+   expect(await db.record.findUnique({where:{id:sportRows[0]}})).toMatchObject({seriesCode:'RU',isCurrent:false,isManualOverride:false,resultId:null});
+   expect(await db.record.findUnique({where:{id:sportRows[1]}})).toMatchObject({seriesCode:'RU',isCurrent:true});
+   expect(await foreign()).toBe(before);
+  }finally {
+   await db.auditLog.deleteMany({where:{userId:actorId}});
+   await db.user.delete({where:{id:actorId}});
+  }
+ });
+
+ it('venue stage lock waits on record pair before locking the Stage row needed by a record FK',async()=>{
+  const service=new RecordsService(db),proofId='scope-venue-lock-proof';
+  const client=new pg.Client({connectionString:process.env.DATABASE_URL,application_name:'usd_scope_venue_fixture'});
+  await client.connect();
+  let signalLocked!:()=>void,releaseWriter!:()=>void;
+  const locked=new Promise<void>(resolve=>{signalLocked=resolve});
+  const barrier=new Promise<void>(resolve=>{releaseWriter=resolve});
+  const writer=db.$transaction(async(tx)=>{
+   await service.lockRecordPair(tx,'RU',classId);
+   signalLocked();
+   await barrier;
+   await tx.record.create({data:{id:proofId,classId,stageId:stageIds[1],seasonId:ids[1],
+    seriesCode:'RU',value:100,unit:'DB',achievedAt:new Date('2095-06-01'),isCurrent:false}});
+  },{timeout:15000});
+  let venue:Promise<unknown>|undefined;
+  try{
+   await locked;
+   venue=postgresFullVenueAdapter(client).transaction(async(tx:any)=>{
+    expect((await tx.stage(stageIds[1]))?.id).toBe(stageIds[1]);
+   },{readOnly:true});
+   let waiting=false;
+   for(let i=0;i<50;i++){
+    const [row]=await db.$queryRaw<Array<{waiting:boolean}>>`SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE application_name='usd_scope_venue_fixture' AND wait_event_type='Lock' AND wait_event='advisory') AS waiting`;
+    if(row.waiting){waiting=true;break;}
+    await new Promise(resolve=>setTimeout(resolve,100));
+   }
+   expect(waiting).toBe(true);
+   releaseWriter();
+   await Promise.all([writer,venue]);
+   expect(await db.record.findUnique({where:{id:proofId}})).toMatchObject({stageId:stageIds[1],seriesCode:'RU',isCurrent:false});
+  }finally{
+   releaseWriter();
+   await Promise.allSettled([writer,...(venue?[venue]:[])]);
+   await client.end();
+   await db.record.deleteMany({where:{id:proofId}});
+  }
  });
 
 });

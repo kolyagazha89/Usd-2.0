@@ -1,3 +1,4 @@
+import { russianResultWhere } from '../common/sporting-scope';
 import { jest } from '@jest/globals';
 import { BadRequestException } from '@nestjs/common';
 import { TeamsService } from './teams.service';
@@ -57,7 +58,7 @@ describe('TeamsService.publicStandings scope and data protection',()=>{
  it('filters to published stages and frozen teams, independent of optional profile visibility',async()=>{
   const data=await service.publicStandings({seasonId:SEASON});
   expect(db.result.findMany).toHaveBeenCalledWith(expect.objectContaining({
-   where:{registration:expect.objectContaining({
+   where:{AND:[russianResultWhere()],registration:expect.objectContaining({
     teamIdAtInspection:{not:null},
     teamAffiliationCapturedAt:{not:null},
     status:'ACTIVE',
@@ -88,7 +89,7 @@ describe('TeamsService.publicStandings scope and data protection',()=>{
   db.result.findMany.mockResolvedValue(Array.from({length:1501},(_,i)=>performance('r'+i,A,i%3+1)));
   const data=await service.publicStandings({stageId:STAGE});
   expect(db.result.findMany).toHaveBeenCalledWith(expect.objectContaining({
-   where:{registration:expect.objectContaining({stage:expect.objectContaining({id:STAGE})})},
+   where:{AND:[russianResultWhere()],registration:expect.objectContaining({stage:expect.objectContaining({id:STAGE})})},
    take:1501,
   }));
   expect(data.truncated).toBe(true);

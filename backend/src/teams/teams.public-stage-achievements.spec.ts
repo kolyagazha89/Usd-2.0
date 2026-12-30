@@ -1,3 +1,4 @@
+import { russianResultWhere } from '../common/sporting-scope';
 import { jest } from '@jest/globals';
 import { NotFoundException } from '@nestjs/common';
 import { TeamsService } from './teams.service';
@@ -37,7 +38,7 @@ describe('published team-stage performances',()=>{
    }),
   }));
   expect(db.result.findMany).toHaveBeenCalledWith(expect.objectContaining({
-   where:{registration:expect.objectContaining({
+   where:{AND:[russianResultWhere()],registration:expect.objectContaining({
     participantId:{in:['participant-1']},status:'ACTIVE',
     stage:{isDeleted:false,status:{in:['PUBLISHED','COMPLETED']},resultsPublishedAt:{not:null}},
    })},
@@ -112,7 +113,7 @@ describe('inspection-frozen historical team affiliation',()=>{
    where:{id:'original-team'},select:{id:true,name:true},
   });
   expect(db.result.findMany).toHaveBeenCalledWith(expect.objectContaining({
-   where:{registration:expect.objectContaining({
+   where:{AND:[russianResultWhere()],registration:expect.objectContaining({
     teamIdAtInspection:'original-team',
     teamAffiliationCapturedAt:{not:null},
     status:'ACTIVE',

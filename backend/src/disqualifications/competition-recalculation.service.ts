@@ -1,3 +1,4 @@
+import {russianStageWhere} from '../common/sporting-scope';
 import { Injectable } from '@nestjs/common';
 
 import { PrismaService } from '../prisma/prisma.service';
@@ -29,6 +30,7 @@ export class CompetitionRecalculationService {
     );
 
     const recalculatedStages = [];
+    const recordClasses=new Set<string>();
 
     for (const stage of stages) {
       const stageClasses =
@@ -52,15 +54,7 @@ export class CompetitionRecalculationService {
           stageClass.classId,
         );
 
-        /*
-         * RecordsService пересчитывает рекорд класса
-         * целиком, поэтому после изменения одного этапа
-         * актуальность рекорда автоматически проверяется
-         * по всем результатам этого класса.
-         */
-        await this.recordsService.recalculateCurrentRecord(
-          stageClass.classId,
-        );
+        recordClasses.add(stageClass.classId);
       }
 
       recalculatedStages.push({
@@ -70,6 +64,7 @@ export class CompetitionRecalculationService {
       });
     }
 
+    for(const classId of [...recordClasses].sort())await this.recordsService.recalculateCurrentRecord('RU',classId);
     return {
       scope,
       recalculatedStages,
@@ -88,7 +83,7 @@ export class CompetitionRecalculationService {
 
       return this.prisma.stage.findMany({
         where: {
-          id: stageId,
+          ...russianStageWhere(),id: stageId,
         },
         select: {
           id: true,
@@ -105,7 +100,7 @@ export class CompetitionRecalculationService {
 
       return this.prisma.stage.findMany({
         where: {
-          seasonId,
+          ...russianStageWhere(),seasonId,
         },
         select: {
           id: true,
@@ -122,6 +117,7 @@ export class CompetitionRecalculationService {
      * FORMAT действует на весь USD.
      */
     return this.prisma.stage.findMany({
+      where:russianStageWhere(),
       select: {
         id: true,
         stageNumber: true,

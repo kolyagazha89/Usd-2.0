@@ -13,6 +13,7 @@ import { publicationVersion } from '../participants/publication-consent';
 import { requireRussianSportScope, russianSeasonWhere, russianStageWhere, russianRegistrationWhere, russianRegistrationClassWhere, russianResultWhere } from '../common/sporting-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import { redactArchivedResult } from '../participants/car-visibility';
+import { recordWriterSeriesOfResult } from '../records/record-writer-scope';
 import { filterEmbeddedRussianRecords } from '../records/record-series-provenance';
 import { RecordsService } from '../records/records.service';
 import { ResultsRankingService } from './results-ranking.service';
@@ -226,7 +227,7 @@ export class ResultsService {
     stageId: string,
   ) {
     const stage = await tx.stage.findUnique({
-      where: { id: stageId },
+      where: { id: stageId, AND:[russianStageWhere()] },
       select: { id: true, seasonId: true },
     });
 
@@ -267,7 +268,7 @@ export class ResultsService {
 
   private async getRegistrationContext(tx: any, registrationId: string) {
     const registration = await tx.registration.findUnique({
-      where: { id: registrationId },
+      where: { id: registrationId, AND:[russianRegistrationWhere()] },
       include: {
         inspection: true,
         stageInspection: true,
@@ -343,7 +344,7 @@ export class ResultsService {
     registrationClassId: string,
   ) {
     const registrationClass = await tx.registrationClass.findUnique({
-      where: { id: registrationClassId },
+      where: { id: registrationClassId, AND:[russianRegistrationClassWhere()] },
       include: {
         class: {
           include: {
@@ -351,6 +352,7 @@ export class ResultsService {
           },
         },
         inspection: { select: { status: true } },
+        number:{select:{id:true,registrationId:true,stageId:true}},
       },
     });
 
@@ -372,18 +374,14 @@ export class ResultsService {
       );
     }
 
+    const {stageId}=await tx.registration.findUniqueOrThrow({
+      where:{id:registrationId,AND:[russianRegistrationWhere()]},select:{stageId:true},
+    });
+    if(registrationClass.number?.id!==registrationClass.numberId||
+      registrationClass.number?.registrationId!==registrationId||registrationClass.number?.stageId!==stageId)
+      throw new ConflictException('Стартовый номер не принадлежит данной регистрации и этапу');
     const stageClass = await tx.stageClass.findUnique({
-      where: {
-        stageId_classId: {
-          stageId: (
-            await tx.registration.findUniqueOrThrow({
-              where: { id: registrationId },
-              select: { stageId: true },
-            })
-          ).stageId,
-          classId: registrationClass.classId,
-        },
-      },
+      where: {stageId_classId:{stageId,classId:registrationClass.classId},AND:[{stage:russianStageWhere()}]},
       select: { id: true, isActive: true },
     });
 
@@ -666,7 +664,9 @@ export class ResultsService {
   async create(
     data: CreateResultDto,
     request: AuthenticatedRequest,
+    scope?:unknown,
   ) {
+    requireRussianSportScope(scope,data.scope);
     if (request.user.role !== 'ADMIN' && !request.user.customRoleId) {
       throw new ForbiddenException('Недостаточно прав для внесения результата');
     }
@@ -696,6 +696,7 @@ export class ResultsService {
           data.registrationClassId,
         );
 
+        await this.recordsService.lockRecordPair(tx,'RU',registrationClass.classId);
         const existing = await tx.result.findFirst({
           where: {
             registrationClassId: data.registrationClassId,
@@ -767,7 +768,9 @@ export class ResultsService {
     id: string,
     data: UpdateResultDto,
     request: AuthenticatedRequest,
+    scope?:unknown,
   ) {
+    requireRussianSportScope(scope,data.scope);
     if (request.user.role !== 'ADMIN') {
       throw new ForbiddenException('Изменение и удаление результатов доступно только ADMIN');
     }
@@ -777,19 +780,20 @@ export class ResultsService {
     const updated = await this.prisma.$transaction(
       async (tx) => {
         const existing = await tx.result.findUnique({
-          where: { id },
+          where: { id, AND:[russianResultWhere()] },
           include: {
             registration: {
               include: {
                 inspection: true,
                 stageInspection: true,
-                stage: true,
+                stage:{include:{season:true}},
               },
             },
             registrationClass: {
               include: {
                 class: { include: { direction: true } },
                 inspection: { select: { status: true } },
+                number:{select:{id:true,registrationId:true,stageId:true}},
               },
             },
           },
@@ -838,6 +842,8 @@ export class ResultsService {
         }
 
         this.assertClassInspectionAllowed(existing.registrationClass);
+        recordWriterSeriesOfResult(existing);
+        await this.recordsService.lockRecordPair(tx,'RU',existing.registrationClass.classId);
         await this.assertResultAllowed(
           tx,
           existing.registration.participantId,
@@ -863,7 +869,7 @@ export class ResultsService {
         this.validatePlace(nextPlace);
 
         const updated = await tx.result.update({
-          where: { id },
+          where: { id, AND:[russianResultWhere()] },
           data: {
             value: nextValue,
             place: nextPlace,

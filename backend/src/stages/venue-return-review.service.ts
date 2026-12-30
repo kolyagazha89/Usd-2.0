@@ -1,3 +1,4 @@
+import {russianStageWhere} from '../common/sporting-scope';
 import {
  BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException,
 } from '@nestjs/common';
@@ -91,7 +92,7 @@ export class VenueReturnReviewService {
    where:{id,status:'APPROVED'},data:{status:'APPLIED',appliedAt:new Date(),version:{increment:1}},
   });
   if(changed.count!==1){
-   const current=await this.prisma.venueReturnReview.findUnique({where:{id}});
+   const current=await this.prisma.venueReturnReview.findUnique({where:{id,AND:[{authorization:{stage:russianStageWhere()}}]}});
    if(current?.status!=='APPLIED')
     throw new ConflictException('Не удалось подтвердить применение решений администратора');
   }
@@ -101,7 +102,7 @@ export class VenueReturnReviewService {
   const page=Number(pageValue??'1');
   if(!Number.isSafeInteger(page)||page<1||page>1000)
    throw new BadRequestException('Некорректная страница');
-  const where={};
+  const where={authorization:{stage:russianStageWhere()}};
   const [items,total]=await Promise.all([
    this.prisma.venueReturnReview.findMany({
     where,orderBy:{createdAt:'desc'},skip:(page-1)*20,take:20,
@@ -116,7 +117,7 @@ export class VenueReturnReviewService {
  async one(id:string,request:AuthenticatedRequest){
   this.admin(request);
   if(!uuid.test(id))throw new BadRequestException('Некорректная заявка');
-  const item=await this.prisma.venueReturnReview.findUnique({where:{id},
+  const item=await this.prisma.venueReturnReview.findUnique({where:{id,AND:[{authorization:{stage:russianStageWhere()}}]},
    select:{id:true,stageId:true,status:true,journalEndHash:true,journalContentHash:true,version:true,
     conflicts:true,decisions:true,reviewedByUserId:true,reviewedAt:true,appliedAt:true,createdAt:true},
   });
@@ -131,7 +132,7 @@ export class VenueReturnReviewService {
    ||!Array.isArray(body.decisions)||body.decisions.length>2500)
    throw new BadRequestException('Некорректное решение');
   return this.prisma.$transaction(async tx=>{
-   const review=await tx.venueReturnReview.findUnique({where:{id}});
+   const review=await tx.venueReturnReview.findUnique({where:{id,AND:[{authorization:{stage:russianStageWhere()}}]}});
    if(!review)throw new NotFoundException('Заявка не найдена');
    if(!['PENDING','DEFERRED'].includes(review.status))
     throw new ConflictException('Решение уже утверждено или данные импортированы');

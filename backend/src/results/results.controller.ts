@@ -11,7 +11,7 @@ import {
   Query,
 } from '@nestjs/common';
 
-import { sportScopeFromQuery } from '../common/sporting-scope';
+import { sportScopeFromQuery, requireRussianSportScope } from '../common/sporting-scope';
 import { ResultsService } from './results.service';
 import { Roles } from '../auth/roles.decorator';
 import { Public } from '../auth/public.decorator';
@@ -31,13 +31,15 @@ export class ResultsController {
 
   @Roles('ADMIN')
   @Post('admin/bassrace/preview')
-  previewBassRace(@Body() body: PreviewBassRaceTextDto) {
+  previewBassRace(@Body() body: PreviewBassRaceTextDto,@Query() query:Record<string,unknown>={}) {
+    requireRussianSportScope(sportScopeFromQuery(query),body.scope);
     return this.bassRaceTextImport.preview(body.stageId, body.text);
   }
 
   @Roles('ADMIN')
   @Post('admin/bassrace/commit')
-  commitBassRace(@Body() body: CommitBassRaceTextDto, @Req() request: AuthenticatedRequest) {
+  commitBassRace(@Body() body: CommitBassRaceTextDto, @Req() request: AuthenticatedRequest,@Query() query:Record<string,unknown>={}) {
+    requireRussianSportScope(sportScopeFromQuery(query),body.scope);
     if (body.confirmed !== true) throw new ConflictException('Подтвердите сохранение протокола BassRace');
     return this.bassRaceTextImport.commit(body.stageId, body.text, body.previewHash, request);
   }
@@ -111,8 +113,9 @@ export class ResultsController {
   create(
     @Body() body: CreateResultDto,
     @Req() request: AuthenticatedRequest,
+    @Query() query:Record<string,unknown>={},
   ) {
-    return this.resultsService.create(body, request);
+    return this.resultsService.create(body, request,sportScopeFromQuery(query));
   }
 
   @Roles('ADMIN')
@@ -121,8 +124,9 @@ export class ResultsController {
     @Param('id') id: string,
     @Body() body: DeleteResultDto,
     @Req() request: AuthenticatedRequest,
+    @Query() query:Record<string,unknown>={},
   ) {
-    return this.resultDeletionService.delete(id, body, request);
+    return this.resultDeletionService.delete(id, body, request,sportScopeFromQuery(query));
   }
 
   @Roles('ADMIN')
@@ -131,7 +135,8 @@ export class ResultsController {
     @Param('id') id: string,
     @Body() body: UpdateResultDto,
     @Req() request: AuthenticatedRequest,
+    @Query() query:Record<string,unknown>={},
   ) {
-    return this.resultsService.update(id, body, request);
+    return this.resultsService.update(id, body, request,sportScopeFromQuery(query));
   }
 }

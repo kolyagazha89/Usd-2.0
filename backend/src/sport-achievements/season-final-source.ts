@@ -13,6 +13,7 @@ export function seasonFinalSource(year:number|null,classId:string|null,direction
    JOIN "SeasonActiveFinal" pointer ON pointer."seasonId"=g."seasonId" AND pointer."stageId"=g.id
    JOIN "StageMetadata" meta ON meta."stageId"=g.id AND meta.kind='FINAL'
    WHERE g.status='COMPLETED' AND NOT g."isDeleted"
+    AND (s."seriesCode" = 'RU' OR s."seriesCode" IS NULL)
     AND g."resultsPublishedAt" IS NOT NULL
     ${year!==null?Prisma.sql`AND s.year=${year}`:Prisma.empty}
   ), official_placements AS (
