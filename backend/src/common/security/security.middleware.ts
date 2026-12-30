@@ -36,13 +36,19 @@ export class SecurityMiddleware implements NestMiddleware {
     }
     // Shared venue Wi-Fi must not make background refreshes exhaust the
     // login or password-recovery quota for other competitors behind one NAT.
+    // Public scoreboards poll every 4–5 seconds, often behind the same NAT
+    // as judges and registration staff. Keep one bounded read quota per IP
+    // for just these GET routes (including Express's implicit HEAD handling).
+    // No headers or authentication claims grant this separate budget.
+    const isLiveRead = (request.method === 'GET' || request.method === 'HEAD')
+      && (path === '/results/venue-live' || /^\/results\/stage\/[^/]+$/.test(path));
     const group = path === '/auth/login' ? 'auth-login'
       : path === '/auth/register' ? 'auth-register'
       : path === '/auth/refresh' || path === '/auth/logout' ? 'auth-session'
       : /^\/auth\/(verify-email|resend-verification|forgot-password|reset-password)$/.test(path) ? 'auth-recovery'
       : path === '/registrations/on-site/voice/prepare' ? 'voice-prepare'
       : path === '/registrations/on-site/voice' ? 'voice-intake'
-      : isAuthRoute ? 'auth-other' : 'global';
+      : isAuthRoute ? 'auth-other' : isLiveRead ? 'live-read' : 'global';
     const isSensitiveAuthRoute = group.startsWith('auth-') && group !== 'auth-other';
     const windowMs = isSensitiveAuthRoute ? 15 * 60 * 1000 : 60 * 1000;
     const limit = group === 'auth-session' ? 600
