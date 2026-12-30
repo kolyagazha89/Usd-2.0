@@ -32,6 +32,7 @@ export default function MarketStockJournal({points}:{points:{id:string;name:stri
  function filter(event:FormEvent<HTMLFormElement>){
   event.preventDefault();if(!valid)return;
   if(report)setKinds(report.kinds);
+  if(page===0&&search(applied)===search(shown))resource.retry();
   setPage(0);setApplied(shown);setDraft({});setNotice('');setError('');
  }
  async function exportCsv(){
