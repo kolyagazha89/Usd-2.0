@@ -355,6 +355,7 @@ jobs:
           node --test scripts/venue-sync/venue-fee-stage-guard.test.mjs
           node --test scripts/venue-sync/venue-fee-manifest-v2.test.mjs
           node --test scripts/venue-sync/venue-fee-signature-v2.test.mjs
+          node --test scripts/venue-sync/venue-fee-authority-v2.test.mjs
           createdb -T usd_market_template usd_venue_fee_guard_test
           trap 'dropdb --if-exists usd_venue_fee_guard_test' EXIT
           npm run test:e2e -- --runInBand --runTestsByPath test/venue-fee-readiness.e2e-spec.ts
@@ -366,6 +367,14 @@ jobs:
           createdb -T usd_market_template usd_country_scope_test
           trap 'dropdb --if-exists usd_country_scope_test' EXIT
           npm run test:e2e -- --runInBand --runTestsByPath test/stage-host-country.e2e-spec.ts
+      - name: Verify legacy writer cannot overwrite an explicitly zoned schedule on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          trap 'dropdb --if-exists usd_country_scope_test' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/stage-legacy-schedule-guard.e2e-spec.ts
       - name: Verify actual season-year preflight index structure on PostgreSQL 18
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test

@@ -1,4 +1,5 @@
 import {assertRawStageMutationAllowed,lockRawMutationStages} from '../entry-fees/entry-fee-mutation-guard';
+import {assertLegacyScheduleWritable,legacyScheduleWhere,legacyScheduleWrite} from '../stages/stage-legacy-schedule-guard';
 import {lockCatalogAdmission} from '../classes/catalog-admission-lock';
 import {entryFeeCentralReady} from '../entry-fees/entry-fee-readiness';
 import {ensureRussianSeasonByYear} from '../common/season-year-scope';
@@ -589,10 +590,11 @@ export class ImportsService {
         if(existingStage){
           await lockRawMutationStages(tx,[existingStage.id]);
           await assertRawStageMutationAllowed(tx,existingStage.id);
+          assertLegacyScheduleWritable(existingStage);
         }
         const stage = existingStage
-          ? await tx.stage.update({
-              where: { id: existingStage.id },
+          ? await legacyScheduleWrite(()=>tx.stage.update({
+              where: { id: existingStage.id, ...legacyScheduleWhere },
               data: {
                 name: mapping.name,
                 city: mapping.city,
@@ -601,7 +603,7 @@ export class ImportsService {
                 registrationOpen: false,
                 isDeleted: false,
               },
-            })
+            }))
           : await tx.stage.create({
               data: {
                 seasonId: season.id,

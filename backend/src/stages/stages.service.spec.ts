@@ -194,6 +194,34 @@ describe('StagesService rules snapshots', () => {
     expect(prisma.stage.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ rulesSnapshot: snapshot }) }));
   });
 
+  it.each([{eventTimeZone:'Asia/Almaty',startsAt:null},{eventTimeZone:null,startsAt:new Date('2027-01-01T04:00:00Z')},{eventTimeZone:'Asia/Almaty',startsAt:new Date('2027-01-01T04:00:00Z')}])('refuses legacy clock edits when explicit schedule is present %j', async (explicit) => {
+    prisma.stage.findFirst.mockResolvedValue({id:'stage-1',seasonId:'season-1',status:'DRAFT',isDeleted:false,...explicit});
+    await expect(service.update('stage-1',{date:'2027-02-01'} as any,request)).rejects.toMatchObject({response:{code:'STAGE_ZONED_SCHEDULE_PROTECTED'}});
+    expect(prisma.stage.update).not.toHaveBeenCalled();expect(audit.log).not.toHaveBeenCalled();
+  });
+  it('checks both null schedule markers at the actual legacy write and maps stale match to conflict', async () => {
+    const {Prisma}=await import('../generated/prisma/client');
+    const stage={id:'stage-1',seasonId:'season-1',status:'DRAFT',isDeleted:false,date:new Date('2027-01-01'),startTimeMsk:'10:00',eventTimeZone:null,startsAt:null,registrationOpen:false,registrationStartsAt:null,registrationEndsAt:null};
+    prisma.stage.findFirst.mockResolvedValue(stage);prisma.season.findUnique.mockResolvedValue({id:'season-1',status:'DRAFT'});
+    prisma.stage.update.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError('stale predicate',{code:'P2025',clientVersion:'7.0.0'}));
+    await expect(service.update('stage-1',{startTimeMsk:'11:00'} as any,request)).rejects.toMatchObject({response:{code:'STAGE_ZONED_SCHEDULE_PROTECTED'}});
+    expect(prisma.stage.update).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({eventTimeZone:null,startsAt:null})}));expect(audit.log).not.toHaveBeenCalled();
+  });
+  it('still permits a non-schedule edit on a zoned stage without changing its clock', async () => {
+    const stage={id:'stage-1',seasonId:'season-1',status:'DRAFT',isDeleted:false,eventTimeZone:'Asia/Almaty',startsAt:new Date('2027-01-01T04:00:00Z'),registrationOpen:false,registrationStartsAt:null,registrationEndsAt:null};
+    prisma.stage.findFirst.mockResolvedValue(stage);prisma.season.findUnique.mockResolvedValue({id:'season-1',status:'DRAFT'});
+    prisma.stage.update.mockImplementation(async ({data}:any)=>({...stage,...data}));
+    const {plainToInstance}=await import('class-transformer');const {UpdateStageDto}=await import('./dto/stage.dto');
+    const dto=plainToInstance(UpdateStageDto,{name:'New name'});
+    await expect(service.update('stage-1',dto,request)).resolves.toMatchObject({eventTimeZone:'Asia/Almaty',startsAt:stage.startsAt,name:'New name'});
+    expect(prisma.stage.update).toHaveBeenCalledWith(expect.objectContaining({where:expect.not.objectContaining({eventTimeZone:null,startsAt:null}),data:expect.not.objectContaining({startsAt:expect.anything()})}));
+  });
+  it('does not restore a legacy stage number over explicit schedule history', async () => {
+    prisma.season.findUnique.mockResolvedValue({id:'season-1',year:2027,status:'DRAFT'});
+    prisma.stage.findUnique.mockResolvedValue({id:'stage-1',isDeleted:true,startsAt:new Date('2027-01-01T04:00:00Z'),eventTimeZone:'Asia/Almaty'});
+    await expect(service.create({seasonId:'season-1',stageNumber:1,name:'Restored',date:'2027-01-02'} as any,request)).rejects.toMatchObject({response:{code:'STAGE_ZONED_SCHEDULE_PROTECTED'}});
+    expect(prisma.stage.update).not.toHaveBeenCalled();expect(prisma.stage.create).not.toHaveBeenCalled();
+  });
   it('does not overwrite an existing snapshot when an already published stage is edited', async () => {
     const existing = { id: 'stage-1', seasonId: 'season-1', status: 'PUBLISHED', rulesSnapshot: { revisionId: 'rules-v1' }, registrationOpen: false, registrationStartsAt: null, registrationEndsAt: null, stageNumber: 1 };
     prisma.stage.findFirst.mockResolvedValue(existing);

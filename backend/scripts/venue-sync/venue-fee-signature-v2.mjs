@@ -5,7 +5,8 @@
  * encrypt private data. No key persistence, remote key discovery or TOFU.
  * Do not transport this plaintext manifest as an entire production package.
  */
-import {createHash,createPublicKey,KeyObject,sign,verify,timingSafeEqual} from 'node:crypto';
+import {createHash,createPublicKey,sign,verify,timingSafeEqual} from 'node:crypto';
+import {isProxy,isKeyObject,isUint8Array} from 'node:util/types';
 import {encodeVenueFeeManifestV2,readVenueFeeManifestV2,MAX_MANIFEST_BYTES} from './venue-fee-manifest-v2.mjs';
 const PURPOSE='USD_VENUE_STAGE_FEE_V2';
 const ALGORITHM='Ed25519';
@@ -16,20 +17,36 @@ const SIGNATURE_BYTES=64;
 export const MAX_SIGNED_MANIFEST_BYTES=Math.ceil(MAX_MANIFEST_BYTES*4/3)+1024;
 const FINGERPRINT=/^[a-f0-9]{64}$/;
 const BASE64URL=/^[A-Za-z0-9_-]+$/;
+const typedArrayByteLength=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype),'byteLength').get;
 const ENVELOPE_KEYS=['algorithm','envelopeVersion','manifest','purpose','schemaVersion','signature'];
 export class VenueFeeSignatureError extends Error{constructor(code){super(code);this.name='VenueFeeSignatureError';this.code=code;}}
 const fail=code=>{throw new VenueFeeSignatureError(code);};
 // Catch Node/structural errors without echoing key material, raw package data,
 // parse source or exception diagnostics across the untrusted envelope boundary.
 function guarded(fn){try{return fn();}catch(e){if(e instanceof VenueFeeSignatureError)throw e;fail('SIGNED_MANIFEST_INVALID');}}
-function exact(value,keys){if(!value||typeof value!=='object'||Array.isArray(value)||Object.getPrototypeOf(value)!==Object.prototype||Reflect.ownKeys(value).length!==keys.length||keys.some(k=>{const d=Object.getOwnPropertyDescriptor(value,k);return !d?.enumerable||!('value' in d);} ))fail('SIGNED_MANIFEST_FIELDS');}
-function keyType(key,type){if(!(key instanceof KeyObject)||key.type!==type||key.asymmetricKeyType!=='ed25519')fail('SIGNED_MANIFEST_KEY');}
+function exact(value,keys){if(isProxy(value)||!value||typeof value!=='object'||Array.isArray(value)||Object.getPrototypeOf(value)!==Object.prototype||Reflect.ownKeys(value).length!==keys.length||keys.some(k=>{const d=Object.getOwnPropertyDescriptor(value,k);return !d?.enumerable||!('value' in d);} ))fail('SIGNED_MANIFEST_FIELDS');}
+function keyType(key,type){if(isProxy(key)||!isKeyObject(key)||key.type!==type||key.asymmetricKeyType!=='ed25519')fail('SIGNED_MANIFEST_KEY');}
+// Snapshot native byte arrays without invoking user-defined accessors/species.
+function copyBytes(value,max,code){
+ if(isProxy(value)||!isUint8Array(value))fail(code);
+ const size=typedArrayByteLength.call(value);if(size<1||size>max)fail(code);
+ const bytes=Buffer.alloc(size);Uint8Array.prototype.set.call(bytes,value);return bytes;
+}
 function sha(bytes){return createHash('sha256').update(bytes).digest('hex');}
-function fingerprintMatches(a,b){return typeof a==='string'&&typeof b==='string'&&FINGERPRINT.test(a)&&FINGERPRINT.test(b)&&timingSafeEqual(Buffer.from(a,'hex'),Buffer.from(b,'hex'));}
+function fingerprintMatches(a,b){return typeof a==='string'&&typeof b==='string'&&a.length===64&&b.length===64&&FINGERPRINT.test(a)&&FINGERPRINT.test(b)&&timingSafeEqual(Buffer.from(a,'hex'),Buffer.from(b,'hex'));}
 /** Fingerprints are SHA-256 over DER SubjectPublicKeyInfo, not a string supplied
  * by the manifest or mutable textual PEM formatting. Only public Ed25519 keys. */
-export function venueFeeSignerFingerprint(publicKey){return guarded(()=>{keyType(publicKey,'public');return sha(publicKey.export({type:'spki',format:'der'}));});}
-function pinned(pin){exact(pin,['publicKey','fingerprint']);const actual=venueFeeSignerFingerprint(pin.publicKey);if(!fingerprintMatches(actual,pin.fingerprint))fail('SIGNED_MANIFEST_PIN');return {publicKey:pin.publicKey,fingerprint:actual};}
+function signerDer(publicKey){keyType(publicKey,'public');return copyBytes(publicKey.export({type:'spki',format:'der'}),1024,'SIGNED_MANIFEST_KEY');}
+export function venueFeeSignerFingerprint(publicKey){return guarded(()=>sha(signerDer(publicKey)));}
+function pinned(pin){
+ exact(pin,['publicKey','fingerprint']);const {publicKey,fingerprint}=pin;
+ const der=signerDer(publicKey),actual=sha(der);if(!fingerprintMatches(actual,fingerprint))fail('SIGNED_MANIFEST_PIN');
+ // Verification must use the exact bytes that were fingerprinted, not a
+ // second pin lookup or a KeyObject that shadowed its export method.
+ const imported=createPublicKey({key:der,format:'der',type:'spki'});keyType(imported,'public');
+ if(!signerDer(imported).equals(der))fail('SIGNED_MANIFEST_KEY');
+ return {publicKey:imported,fingerprint:actual};
+}
 function signedMessage(manifest){const size=Buffer.alloc(4);size.writeUInt32BE(manifest.length);return Buffer.concat([DOMAIN,size,manifest]);}
 function envelope(manifest,signature){return Buffer.from(JSON.stringify({algorithm:ALGORITHM,envelopeVersion:ENVELOPE_VERSION,manifest:manifest.toString('base64url'),purpose:PURPOSE,schemaVersion:SCHEMA_VERSION,signature:signature.toString('base64url')}),'utf8');}
 function decode(value,max,exactLength){
@@ -39,8 +56,7 @@ function decode(value,max,exactLength){
  return bytes;
 }
 function readEnvelope(wire){
- if(!(wire instanceof Uint8Array)||wire.byteLength<2||wire.byteLength>MAX_SIGNED_MANIFEST_BYTES)fail('SIGNED_MANIFEST_SIZE');
- const bytes=Buffer.from(wire);let raw;
+ const bytes=copyBytes(wire,MAX_SIGNED_MANIFEST_BYTES,'SIGNED_MANIFEST_SIZE');if(bytes.length<2)fail('SIGNED_MANIFEST_SIZE');let raw;
  try{raw=JSON.parse(new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes));}catch{fail('SIGNED_MANIFEST_ENCODING');}
  exact(raw,ENVELOPE_KEYS);
  if(raw.algorithm!==ALGORITHM||raw.envelopeVersion!==ENVELOPE_VERSION||raw.schemaVersion!==SCHEMA_VERSION||raw.purpose!==PURPOSE)fail('SIGNED_MANIFEST_VERSION');

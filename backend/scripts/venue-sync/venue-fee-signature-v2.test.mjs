@@ -23,3 +23,22 @@ test('strict envelope rejects ambiguous fields, alternate encodings, unsupported
 test('exact retry yields deterministic signed bytes; signature verification deliberately does not assert clock, authorization or digest truth',()=>{const v=sample();v.issuedAt='2000-01-01T00:00:00.000Z';v.operationNotAfter='2000-01-02T00:00:00.000Z';v.returnNotAfter='2000-01-03T00:00:00.000Z';assert.deepEqual(signVenueFeeManifestV2(v,key.privateKey),signVenueFeeManifestV2(v,key.privateKey));const verified=verifyVenueFeeManifestV2(signVenueFeeManifestV2(v,key.privateKey),pin);assert.equal(verified.manifest.issuedAt,v.issuedAt);assert.equal(verified.manifest.feeBaselineDigest,v.feeBaselineDigest);assert.equal(Object.hasOwn(verified,'authorized'),false);assert.equal(Object.hasOwn(verified,'active'),false);});
 
 test('fixed public-only interoperability golden vector (ephemeral private key discarded)',async()=>{const {readFileSync}=await import('node:fs'),{createPublicKey}=await import('node:crypto');const f=JSON.parse(readFileSync(new URL('./venue-fee-signature-v2.golden.json',import.meta.url),'utf8'));const publicKey=createPublicKey({key:Buffer.from(f.publicKeySpkiDer,'base64url'),type:'spki',format:'der'});const wire=Buffer.from(f.envelopeUtf8,'utf8');const result=verifyVenueFeeManifestV2(wire,{publicKey,fingerprint:f.fingerprint});assert.equal(result.manifestSha256,f.manifestSha256);assert.equal(result.manifest.centralSignerKeyId,f.fingerprint);assert.equal(result.manifest.seriesCode,'EU_INT');assert.equal(result.manifest.hostCountryCode,'BY');bad(()=>verifyVenueFeeManifestV2(wire,pin));});
+
+test('Proxy pins, public keys and byte envelopes fail closed with no user traps, including revoked proxies',()=>{
+ const wire=signVenueFeeManifestV2(sample(),key.privateKey);let traps=0;const trap=()=>{traps++;throw Error('trap must not execute')};
+ const proxy=target=>new Proxy(target,{get:trap,getPrototypeOf:trap,ownKeys:trap,getOwnPropertyDescriptor:trap,has:trap});
+ bad(()=>verifyVenueFeeManifestV2(wire,proxy(pin)));
+ bad(()=>verifyVenueFeeManifestV2(wire,{...pin,publicKey:proxy(key.publicKey)}));
+ bad(()=>verifyVenueFeeManifestV2(proxy(wire),pin));
+ bad(()=>venueFeeSignerFingerprint(proxy(key.publicKey)));
+ bad(()=>verifyVenueFeeManifestV2(wire,{...pin,publicKey:Object.create(proxy({}))}));
+ bad(()=>verifyVenueFeeManifestV2(Object.create(proxy({})),pin));
+ const revoked=Proxy.revocable(pin,{});revoked.revoke();bad(()=>verifyVenueFeeManifestV2(wire,revoked.proxy));
+ assert.equal(traps,0);
+});
+test('signature verification cannot mismatch verification KeyObject and exported pinned SPKI bytes',()=>{
+ const rogue=generateKeyPairSync('ed25519'),authenticDer=key.publicKey.export({type:'spki',format:'der'}),wire=externallySigned(encodeVenueFeeManifestV2(sample()),rogue.privateKey);
+ // If exported bytes are shadowed, verification must not use a different key.
+ Object.defineProperty(rogue.publicKey,'export',{value:()=>Buffer.from(authenticDer),configurable:true});
+ bad(()=>verifyVenueFeeManifestV2(wire,{publicKey:rogue.publicKey,fingerprint:pin.fingerprint}));
+});

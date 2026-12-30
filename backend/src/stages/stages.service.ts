@@ -13,6 +13,7 @@ import { EmailNotificationsService } from '../mail/email-notifications.service';
 import { criticalStageChanges, criticalStageSnapshot, CRITICAL_STAGE_LABELS, type CriticalStageSnapshot } from './stage-critical-notice';
 
 import {resolveStageSchedule,type StageScheduleInput} from './stage-schedule';
+import {assertLegacyScheduleWritable,legacyScheduleWhere,legacyScheduleWrite} from './stage-legacy-schedule-guard';
 import { calendarNumbers, numberedStages, stageNumberSelect } from './stage-calendar-number';
 import {isBassRace,lockStageSeason,pendingBassRaceProgramme,publicStageKind,stageDetailRelations,stageKindOf,stageKindSelection,syncStageFinal} from './stage-final-state';
 
@@ -322,6 +323,7 @@ export class StagesService {
     if (existing && !existing.isDeleted) {
       throw new BadRequestException(`Этап №${dto.stageNumber} уже существует в сезоне ${season.year}`);
     }
+    if(existing)assertLegacyScheduleWritable(existing);
 
     let templateClasses: { classId: string; sortOrder: number; participantLimit: number | null; customName: string | null; description: string | null }[] | undefined;
     if (dto.templateStageId) {
@@ -374,7 +376,7 @@ export class StagesService {
     const save=(tx:Pick<Prisma.TransactionClient,'stage'>,number:number)=>{
       const payload={...data,stageNumber:number};
       return existing
-        ? tx.stage.update({where:{id:existing.id, AND:[russianStageWhere()]},data:payload,include:{season:true}})
+        ? legacyScheduleWrite(()=>tx.stage.update({where:{id:existing.id, AND:[russianStageWhere()],...legacyScheduleWhere},data:payload,include:{season:true}}))
         : tx.stage.create({data:payload,include:{season:true}});
     };
     const stage=await this.stageWrite(async()=>{
@@ -558,6 +560,9 @@ export class StagesService {
     const stage = await this.prisma.stage.findFirst({ where: { id, isDeleted: false, ...russianStageWhere() },include:{metadata:stageKindSelection} });
     if (!stage) throw new NotFoundException('Этап не найден');
 
+    const editsLegacyClock=[dto.date,dto.startTimeMsk,dto.registrationStartsAt,dto.registrationEndsAt].some(value=>value!==undefined);
+    if(editsLegacyClock)assertLegacyScheduleWritable(stage);
+
     const hasOperationalFields = ['stageNumber', 'stageKind', 'date', 'startTimeMsk', 'latitude', 'longitude', 'status', 'registrationOpen', 'registrationStartsAt', 'registrationEndsAt']
       .some((key) => Object.prototype.hasOwnProperty.call(dto, key));
 
@@ -642,7 +647,10 @@ export class StagesService {
     }
 
     Object.assign(data, await this.criticalNoticeMutation(stage, { ...stage, ...data }));
-    const save=(tx:Pick<Prisma.TransactionClient,'stage'>)=>tx.stage.update({where:{id,AND:[russianStageWhere()]},data,include:{season:true}});
+    const save=(tx:Pick<Prisma.TransactionClient,'stage'>)=>{
+      const write=()=>tx.stage.update({where:{id,AND:[russianStageWhere()],...(editsLegacyClock?legacyScheduleWhere:{})},data,include:{season:true}});
+      return editsLegacyClock?legacyScheduleWrite(write):write();
+    };
     const updated=await this.stageWrite(async()=>{
       if(!dto.stageKind&&!stage.metadata)return {...await save(this.prisma),stageKind:'REGULAR' as const};
       return this.prisma.$transaction(async tx=>{
