@@ -75,6 +75,17 @@ suite('sport projection isolation with actual PostgreSQL 18',()=>{
   expect((await titles.publicList({})).data.map(row=>row.id).sort()).toEqual(['projection-title-2','projection-title-3']);
   expect((await awards.filters()).years).toEqual([2097,2096]);
  });
+ it('rejects foreign manual title drafts and mutation IDs without writes',async()=>{
+  const titles=new SeasonClassificationsService(db),actor={role:'ADMIN'} as any;
+  const before=await db.seasonClassification.findMany({where:{seasonId:{in:seasons}},orderBy:{id:'asc'}});
+  for(const i of [0,1]){
+   const id=`projection-title-${i}`;
+   await expect(titles.preview(actor,{year:2094+i,classId,protocolUrl:'https://example.invalid/protocol',entries:[{participantId:marker,place:1}]})).rejects.toMatchObject({status:400});
+   await expect(titles.publish(actor,id,{confirmed:true,currentId:id})).rejects.toBeInstanceOf(NotFoundException);
+   await expect(titles.withdraw(actor,id,{reason:'Synthetic forbidden operation'})).rejects.toBeInstanceOf(NotFoundException);
+  }
+  expect(await db.seasonClassification.findMany({where:{seasonId:{in:seasons}},orderBy:{id:'asc'}})).toEqual(before);
+ });
  it('scopes automatic final titles and rejects contradictory record provenance',async()=>{
   const titles=new SeasonClassificationsService(db),awards=new SportAchievementsService(db);
   await db.siteSettings.update({where:{id:'default'},data:{navigation:{featureControls:{automaticSeasonChampions:true}}}});
@@ -83,6 +94,20 @@ suite('sport projection isolation with actual PostgreSQL 18',()=>{
   await db.seasonClassification.updateMany({where:{seasonId:{in:seasons}},data:{publishedAt:null}});
   try{
    expect((await titles.publicList({})).data.map(row=>row.sourceStageId).sort()).toEqual(stages.slice(2).sort());
+   // A malformed duplicate winner cannot disappear from the official placement
+   // count and thereby falsely certify the remaining winner.
+   const duplicate='projection-malformed-winner';
+   try{
+    await db.registration.create({data:{id:duplicate,participantId:marker,carId:scores[0],stageId:stages[2],participantNumber:2,configurationVersionId:scores[0],configurationSnapshot:{},source:'PRE_REGISTRATION'}});
+    await db.registrationClass.create({data:{id:duplicate,registrationId:duplicate,classId,numberId:scores[0]}});
+    await db.result.create({data:{id:duplicate,registrationId:duplicate,registrationClassId:duplicate,value:150,unit:'DB',place:1}});
+    expect((await titles.publicList({year:'2096'})).data).toEqual([]);
+    expect((await awards.list({year:'2096'})).data.map(row=>row.sourceId)).not.toContain(duplicate);
+   }finally{
+    await db.registration.deleteMany({where:{id:duplicate}});
+   }
+   expect((await titles.publicList({year:'2096'})).data.map(row=>row.sourceStageId)).toEqual([stages[2]]);
+
    await db.record.update({where:{id:'projection-record-2'},data:{seriesCode:'KZ'}});
    expect((await awards.list({year:'2096'})).data.map(row=>row.sourceId)).toEqual(['projection-result-2']);
   }finally{

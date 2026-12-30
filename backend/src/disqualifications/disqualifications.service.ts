@@ -2,6 +2,7 @@ import {russianStageWhere,russianSeasonWhere,russianResultWhere} from '../common
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
@@ -48,141 +49,30 @@ export class DisqualificationsService {
     reason: string;
     issuedByUserId: string;
   }) {
-    const reason = body.reason?.trim();
+    this.assertCentralMutation();
+    const reason = typeof body.reason==='string' ? body.reason.trim() : '';
+    if (!reason||reason.length>2000) throw new BadRequestException('Укажите причину дисквалификации (до 2000 символов)');
+    if (!this.validId(body.issuedByUserId)) throw new BadRequestException('Не указан пользователь, выдавший дисквалификацию');
+    if (!this.validId(body.participantId)) throw new BadRequestException('Не указан участник');
+    const {scope,stageId,seasonId}=this.validateTarget(body);
 
-    if (!reason) {
-      throw new BadRequestException(
-        'Причина дисквалификации обязательна',
-      );
-    }
-
-    if (!body.issuedByUserId) {
-      throw new BadRequestException(
-        'Не указан пользователь, выдавший дисквалификацию',
-      );
-    }
-
-    if (!body.participantId) {
-      throw new BadRequestException(
-        'Не указан участник',
-      );
-    }
-
-    const participant =
-      await this.prisma.participant.findUnique({
-        where: {
-          id: body.participantId,
-        },
-      });
-
-    if (!participant) {
-      throw new NotFoundException(
-        'Участник не найден',
-      );
-    }
-
-    const issuer =
-      await this.prisma.user.findUnique({
-        where: {
-          id: body.issuedByUserId,
-        },
-      });
-
-    if (!issuer) {
-      throw new NotFoundException(
-        'Пользователь не найден',
-      );
-    }
-
-    if (!issuer.isActive) {
-      throw new ConflictException(
-        'Пользователь деактивирован',
-      );
-    }
-
-    if (issuer.role !== 'ADMIN') {
-      throw new ConflictException(
-        'Только ADMIN может выдавать дисквалификацию',
-      );
-    }
-
-    if (body.scope === 'STAGE') {
-      if (!body.stageId) {
-        throw new BadRequestException(
-          'Для дисквалификации STAGE необходимо указать stageId',
-        );
-      }
-
-      if (body.seasonId) {
-        throw new BadRequestException(
-          'Для STAGE нельзя указывать seasonId',
-        );
-      }
-
-      const stage =
-        await this.prisma.stage.findUnique({
-          where: {
-            id: body.stageId,AND:[russianStageWhere()],
-          },
-        });
-
-      if (!stage) {
-        throw new NotFoundException(
-          'Этап не найден',
-        );
-      }
-    }
-
-    if (body.scope === 'SEASON') {
-      if (!body.seasonId) {
-        throw new BadRequestException(
-          'Для дисквалификации SEASON необходимо указать seasonId',
-        );
-      }
-
-      if (body.stageId) {
-        throw new BadRequestException(
-          'Для SEASON нельзя указывать stageId',
-        );
-      }
-
-      const season =
-        await this.prisma.season.findUnique({
-          where: {
-            id: body.seasonId,AND:[russianSeasonWhere()],
-          },
-        });
-
-      if (!season) {
-        throw new NotFoundException(
-          'Сезон не найден',
-        );
-      }
-    }
-
-    if (body.scope === 'FORMAT') {
-      if (body.stageId || body.seasonId) {
-        throw new BadRequestException(
-          'Для FORMAT нельзя указывать stageId или seasonId',
-        );
-      }
-    }
-
-    const disqualification = await this.prisma.$transaction(async (tx) => {
+    const disqualification = await this.runSerializable(async tx=>{
+      // Resolve both current authority and sporting provenance inside the
+      // same transaction as the duplicate guard, insert and audit.
+      await this.requireCurrentAdmin(tx,body.issuedByUserId,'выдавать');
+      const participant=await tx.participant.findUnique({where:{id:body.participantId},select:{id:true}});
+      if(!participant||participant.id!==body.participantId)throw new NotFoundException('Участник не найден');
+      await this.requireTarget(tx,scope,stageId,seasonId);
       // Keep the duplicate check and insert in one serializable transaction.
       // This avoids database-specific advisory-lock calls while still
       // preventing two concurrent requests from creating the same active DQ.
       const existing = await tx.disqualification.findFirst({
         where: {
           participantId: body.participantId,
-          scope: body.scope,
+          scope,
           status: 'ACTIVE',
-          ...(body.scope === 'STAGE'
-            ? { stageId: body.stageId }
-            : {}),
-          ...(body.scope === 'SEASON'
-            ? { seasonId: body.seasonId }
-            : {}),
+          ...(scope === 'STAGE' ? {stageId} : {}),
+          ...(scope === 'SEASON' ? {seasonId} : {}),
         },
         select: { id: true },
       });
@@ -196,10 +86,10 @@ export class DisqualificationsService {
       const created = await tx.disqualification.create({
         data: {
           participantId: body.participantId,
-          scope: body.scope,
+          scope,
           status: 'ACTIVE',
-          stageId: body.stageId ?? null,
-          seasonId: body.seasonId ?? null,
+          stageId,
+          seasonId,
           reason,
           issuedByUserId: body.issuedByUserId,
         },
@@ -223,8 +113,6 @@ export class DisqualificationsService {
       });
 
       return created;
-    }, {
-      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
     });
 
     /*
@@ -241,7 +129,7 @@ export class DisqualificationsService {
         disqualification.seasonId,
       );
 
-    return disqualification;
+    return this.sanitizeTargets(disqualification);
   }
 
   /**
@@ -255,44 +143,18 @@ export class DisqualificationsService {
     seasonId?: string;
     search?: string;
   }) {
-    if(process.env.USD_VENUE_LAN_MODE==='true'){
-      const stage=await this.prisma.stage.findUnique({
-        where:{id:process.env.VENUE_STAGE_ID??'',AND:[russianStageWhere()]},
-        select:{id:true,seasonId:true,stageNumber:true,name:true,city:true,
-          season:{select:{id:true,name:true,year:true}}},
-      });
-      if(!stage)throw new ServiceUnavailableException('Локальный этап не подтверждён');
-      const signed=await readSignedVenueBanSnapshot(this.prisma,stage.id,stage.seasonId);
-      const ids=[...new Set(signed.map(entry=>entry.participantId))];
-      const people=ids.length?await this.prisma.participant.findMany({
-        where:{id:{in:ids}},
-        select:{id:true,firstName:true,lastName:true,middleName:true,team:true},
-      }):[];
-      const byId=new Map(people.map(person=>[person.id,person]));
-      const query=filters?.search?.trim().toLocaleLowerCase('ru-RU')??'';
-      return signed.filter(entry=>
-        (!filters?.participantId||entry.participantId===filters.participantId)
-        &&(!filters?.scope||entry.scope===filters.scope)
-        &&(!filters?.status||filters.status==='ACTIVE')
-        &&(!filters?.stageId||entry.stageId===filters.stageId)
-        &&(!filters?.seasonId||entry.seasonId===filters.seasonId)
-        &&(!query||[byId.get(entry.participantId)?.firstName,
-          byId.get(entry.participantId)?.lastName,byId.get(entry.participantId)?.middleName]
-          .filter(Boolean).join(' ').toLocaleLowerCase('ru-RU').includes(query))
-      ).map(entry=>({
-        ...entry,status:'ACTIVE' as const,
-        reason:'Подписанный запрет USD. Подробности на основном сервере.',
-        participant:byId.get(entry.participantId)??null,
-        stage:entry.scope==='STAGE'?stage:null,
-        season:entry.scope==='SEASON'?stage.season:null,
-        issuedByUser:null,
-      }));
-    }
+    if(filters?.scope&&!['STAGE','SEASON','FORMAT'].includes(filters.scope))throw new BadRequestException('Неизвестный тип дисквалификации');
+    if(filters?.status&&!['ACTIVE','REVOKED'].includes(filters.status))throw new BadRequestException('Неизвестный статус дисквалификации');
+    if([filters?.participantId,filters?.stageId,filters?.seasonId,filters?.search].some(value=>value!==undefined&&typeof value!=='string'))throw new BadRequestException('Некорректный фильтр дисквалификаций');
+    if(process.env.USD_VENUE_LAN_MODE==='true')return this.readVenueList(filters);
     const search = filters?.search?.trim();
 
     return this.prisma.disqualification.findMany({
       where: {
-        AND:[{OR:[{scope:'FORMAT'},{scope:'STAGE',stage:russianStageWhere()},{scope:'SEASON',season:russianSeasonWhere()}]}],
+        AND:[this.staffSanctionWhere(),
+          ...(filters?.stageId?[{scope:'STAGE' as const,stageId:filters.stageId}]:[]),
+          ...(filters?.seasonId?[{scope:'SEASON' as const,seasonId:filters.seasonId}]:[]),
+        ],
         ...(filters?.participantId
           ? {
               participantId:
@@ -307,16 +169,6 @@ export class DisqualificationsService {
         ...(filters?.status
           ? {
               status: filters.status,
-            }
-          : {}),
-        ...(filters?.stageId
-          ? {
-              stageId: filters.stageId,
-            }
-          : {}),
-        ...(filters?.seasonId
-          ? {
-              seasonId: filters.seasonId,
             }
           : {}),
         ...(search
@@ -368,14 +220,19 @@ export class DisqualificationsService {
       orderBy: {
         createdAt: 'desc',
       },
-    });
+    }).then(rows=>rows.map(row=>this.sanitizeTargets(row)));
   }
 
   async findOne(id: string) {
+    if(process.env.USD_VENUE_LAN_MODE==='true'){
+      const [row]=await this.readVenueList(undefined,id);
+      if(!row)throw new NotFoundException('Дисквалификация не найдена');
+      return row;
+    }
     const disqualification =
       await this.prisma.disqualification.findUnique({
         where: {
-          id,AND:[{OR:[{scope:'FORMAT'},{scope:'STAGE',stage:russianStageWhere()},{scope:'SEASON',season:russianSeasonWhere()}]}],
+          id,AND:[this.staffSanctionWhere()],
         },
         include: this.detailInclude(),
       });
@@ -386,7 +243,7 @@ export class DisqualificationsService {
       );
     }
 
-    return disqualification;
+    return this.sanitizeTargets(disqualification);
   }
 
   /**
@@ -397,11 +254,7 @@ export class DisqualificationsService {
   async listActiveForOwnProfile(participantId?: string | null) {
     if (!participantId) return [];
     if(process.env.USD_VENUE_LAN_MODE==='true'){
-      const stageId=process.env.VENUE_STAGE_ID??'';
-      const stage=await this.prisma.stage.findUnique({
-        where:{id:stageId,AND:[russianStageWhere()]},select:{id:true,seasonId:true},
-      });
-      if(!stage)throw new ServiceUnavailableException('Локальный этап не подтверждён');
+      const stage=await this.readVenueStage();
       return readSignedVenueDisqualifications(this.prisma,participantId,stage.id,stage.seasonId);
     }
     return this.prisma.disqualification.findMany({
@@ -418,25 +271,13 @@ export class DisqualificationsService {
     participantId: string,
     stageId: string,
   ) {
-    const stage =
-      await this.prisma.stage.findUnique({
-        where: {
-          id: stageId,AND:[russianStageWhere()],
-        },
-        select: {
-          id: true,
-          seasonId: true,
-        },
-      });
-
-    if (!stage) {
-      throw new NotFoundException(
-        'Этап не найден',
-      );
-    }
-
-    if(process.env.USD_VENUE_LAN_MODE==='true')
+    if(process.env.USD_VENUE_LAN_MODE==='true'){
+      const stage=await this.readVenueStage();
+      if(stage.id!==stageId)throw new NotFoundException('Этап не найден');
       return readSignedVenueDisqualifications(this.prisma,participantId,stage.id,stage.seasonId);
+    }
+    const stage=await this.prisma.stage.findUnique({where:{id:stageId,AND:[russianStageWhere()]},select:this.stageProofSelect});
+    if(!this.isRussianStage(stage,stageId))throw new NotFoundException('Этап не найден');
     return this.prisma.disqualification.findMany({
       where: {
         participantId,
@@ -458,7 +299,7 @@ export class DisqualificationsService {
       orderBy: {
         createdAt: 'asc',
       },
-    });
+    }).then(rows=>rows.map(row=>this.sanitizeTargets(row)));
   }
 
   /**
@@ -534,33 +375,7 @@ export class DisqualificationsService {
   async isResultDisqualified(
     resultId: string,
   ) {
-    const result =
-      await this.prisma.result.findUnique({
-        where: {
-          id: resultId,AND:[russianResultWhere()],
-        },
-        select: {
-          id: true,
-          registration: {
-            select: {
-              participantId: true,
-              stageId: true,
-              stage: {
-                select: {
-                  seasonId: true,
-                },
-              },
-            },
-          },
-        },
-      });
-
-    if (!result) {
-      throw new NotFoundException(
-        'Результат не найден',
-      );
-    }
-
+    const result=await this.loadResultContext(resultId);
     if(process.env.USD_VENUE_LAN_MODE==='true'){
       const active=await readSignedVenueDisqualifications(this.prisma,
         result.registration.participantId,result.registration.stageId,result.registration.stage.seasonId);
@@ -601,33 +416,7 @@ export class DisqualificationsService {
   async getResultDisqualifications(
     resultId: string,
   ) {
-    const result =
-      await this.prisma.result.findUnique({
-        where: {
-          id: resultId,AND:[russianResultWhere()],
-        },
-        select: {
-          id: true,
-          registration: {
-            select: {
-              participantId: true,
-              stageId: true,
-              stage: {
-                select: {
-                  seasonId: true,
-                },
-              },
-            },
-          },
-        },
-      });
-
-    if (!result) {
-      throw new NotFoundException(
-        'Результат не найден',
-      );
-    }
-
+    const result=await this.loadResultContext(resultId);
     if(process.env.USD_VENUE_LAN_MODE==='true')
       return readSignedVenueDisqualifications(this.prisma,
         result.registration.participantId,result.registration.stageId,result.registration.stage.seasonId);
@@ -656,7 +445,7 @@ export class DisqualificationsService {
       orderBy: {
         createdAt: 'asc',
       },
-    });
+    }).then(rows=>rows.map(row=>this.sanitizeTargets(row)));
   }
 
   /**
@@ -672,63 +461,22 @@ export class DisqualificationsService {
       revokeReason: string;
     },
   ) {
-    const revokeReason =
-      body.revokeReason?.trim();
-
-    if (!revokeReason) {
-      throw new BadRequestException(
-        'Причина отмены дисквалификации обязательна',
-      );
-    }
-
-    const revokedBy =
-      await this.prisma.user.findUnique({
-        where: {
-          id: body.revokedByUserId,
-        },
+    this.assertCentralMutation();
+    const revokeReason=typeof body.revokeReason==='string'?body.revokeReason.trim():'';
+    if(!revokeReason||revokeReason.length>2000)throw new BadRequestException('Укажите причину отмены дисквалификации (до 2000 символов)');
+    if(!this.validId(body.revokedByUserId))throw new BadRequestException('Не указан пользователь, отзывающий дисквалификацию');
+    if(!this.validId(id))throw new NotFoundException('Дисквалификация не найдена');
+    const revoked=await this.runSerializable(async tx=>{
+      await this.requireCurrentAdmin(tx,body.revokedByUserId,'отменять');
+      const existing=await tx.disqualification.findUnique({
+        where:{id,AND:[this.staffSanctionWhere()]},
+        select:{id:true,status:true,scope:true,stageId:true,seasonId:true,stage:{select:this.stageProofSelect},season:{select:{id:true,seriesCode:true}}},
       });
-
-    if (!revokedBy) {
-      throw new NotFoundException(
-        'Пользователь не найден',
-      );
-    }
-
-    if (!revokedBy.isActive) {
-      throw new ConflictException(
-        'Пользователь деактивирован',
-      );
-    }
-
-    if (revokedBy.role !== 'ADMIN') {
-      throw new ConflictException(
-        'Только ADMIN может отменять дисквалификацию',
-      );
-    }
-
-    const existing =
-      await this.prisma.disqualification.findUnique({
-        where: {
-          id,AND:[{OR:[{scope:'FORMAT'},{scope:'STAGE',stage:russianStageWhere()},{scope:'SEASON',season:russianSeasonWhere()}]}],
-        },
-      });
-
-    if (!existing) {
-      throw new NotFoundException(
-        'Дисквалификация не найдена',
-      );
-    }
-
-    if (existing.status === 'REVOKED') {
-      throw new ConflictException(
-        'Дисквалификация уже отменена',
-      );
-    }
-
-    const revoked = await this.prisma.$transaction(async (tx) => {
+      if(!existing||existing.id!==id||!this.isStoredTargetRussian(existing))throw new NotFoundException('Дисквалификация не найдена');
+      if(existing.status!=='ACTIVE')throw new ConflictException('Дисквалификация уже отменена');
       const updated = await tx.disqualification.update({
         where: {
-          id,AND:[{OR:[{scope:'FORMAT'},{scope:'STAGE',stage:russianStageWhere()},{scope:'SEASON',season:russianSeasonWhere()}]}],
+          id,status:'ACTIVE',AND:[this.staffSanctionWhere()],
         },
         data: {
           status: 'REVOKED',
@@ -757,7 +505,7 @@ export class DisqualificationsService {
       });
 
       return updated;
-    });
+    },true);
 
     /*
      * После REVOKED результат снова становится
@@ -770,7 +518,119 @@ export class DisqualificationsService {
         revoked.seasonId,
       );
 
-    return revoked;
+    return this.sanitizeTargets(revoked);
+  }
+
+  private readonly stageProofSelect={id:true,seasonId:true,season:{select:{id:true,seriesCode:true}}} as const satisfies Prisma.StageSelect;
+
+  private validId(value:unknown):value is string {
+    return typeof value==='string'&&value.length>0&&value.trim()===value;
+  }
+  private isRussianSeason(row:{id:string;seriesCode:string|null}|null|undefined,expectedId:string):row is {id:string;seriesCode:'RU'|null} {
+    return !!row&&this.validId(expectedId)&&row.id===expectedId&&(row.seriesCode==='RU'||row.seriesCode===null);
+  }
+  private isRussianStage<T extends {id:string;seasonId:string;season:{id:string;seriesCode:string|null}}>(row:T|null|undefined,expectedId:string):row is T {
+    return !!row&&row.id===expectedId&&this.validId(expectedId)&&this.isRussianSeason(row.season,row.seasonId);
+  }
+  private assertCentralMutation() {
+    if(process.env.USD_VENUE_LAN_MODE==='true')throw new ForbiddenException('Дисквалификации изменяются только на основном сервере');
+  }
+  private validateTarget(body:{scope:unknown;stageId?:unknown;seasonId?:unknown}):{scope:DisqualificationScope;stageId:string|null;seasonId:string|null} {
+    const stageId=body.stageId??null,seasonId=body.seasonId??null;
+    if((stageId!==null&&!this.validId(stageId))||(seasonId!==null&&!this.validId(seasonId)))throw new BadRequestException('Некорректный идентификатор этапа или сезона');
+    if(body.scope==='STAGE'&&stageId!==null&&seasonId===null)return {scope:body.scope,stageId,seasonId};
+    if(body.scope==='SEASON'&&seasonId!==null&&stageId===null)return {scope:body.scope,stageId,seasonId};
+    if(body.scope==='FORMAT'&&stageId===null&&seasonId===null)return {scope:body.scope,stageId,seasonId};
+    throw new BadRequestException('Укажите ровно соответствующую типу дисквалификации цель: STAGE — этап, SEASON — сезон, FORMAT — без цели');
+  }
+  private async requireCurrentAdmin(tx:Prisma.TransactionClient,userId:string,action:string) {
+    const user=await tx.user.findUnique({where:{id:userId},select:{id:true,isActive:true,role:true,sportAuthorityMode:true,emailVerifiedAt:true}});
+    if(!user||user.id!==userId)throw new NotFoundException('Пользователь не найден');
+    if(!user.isActive||!user.emailVerifiedAt)throw new ConflictException('Пользователь деактивирован или не подтверждён');
+    if(user.role!=='ADMIN'||user.sportAuthorityMode!=='LEGACY_RU')throw new ConflictException(`Только ADMIN может ${action} дисквалификацию`);
+  }
+  private async requireTarget(tx:Prisma.TransactionClient,scope:DisqualificationScope,stageId:string|null,seasonId:string|null) {
+    if(scope==='STAGE'){
+      const stage=await tx.stage.findUnique({where:{id:stageId!,AND:[russianStageWhere()]},select:this.stageProofSelect});
+      if(!this.isRussianStage(stage,stageId!))throw new NotFoundException('Этап не найден');
+    }else if(scope==='SEASON'){
+      const season=await tx.season.findUnique({where:{id:seasonId!,AND:[russianSeasonWhere()]},select:{id:true,seriesCode:true}});
+      if(!this.isRussianSeason(season,seasonId!))throw new NotFoundException('Сезон не найден');
+    }
+    // FORMAT has no geographical target; the participant identity is global.
+  }
+  private staffSanctionWhere():Prisma.DisqualificationWhereInput {
+    return {OR:[{scope:'FORMAT'},{scope:'STAGE',stage:russianStageWhere()},{scope:'SEASON',season:russianSeasonWhere()}]};
+  }
+  private isStoredTargetRussian(row:{scope:DisqualificationScope;stageId:string|null;seasonId:string|null;stage:{id:string;seasonId:string;season:{id:string;seriesCode:string|null}}|null;season:{id:string;seriesCode:string|null}|null}):boolean {
+    // Existing legacy FORMAT rows remain global even if historical ancillary
+    // fields are malformed. Leave stored data untouched, evaluate only scope's
+    // actual target, and redact irrelevant links in outbound staff responses.
+    if(row.scope==='FORMAT')return true;
+    if(row.scope==='STAGE')return this.validId(row.stageId)&&this.isRussianStage(row.stage,row.stageId);
+    if(row.scope==='SEASON')return this.validId(row.seasonId)&&this.isRussianSeason(row.season,row.seasonId);
+    return false;
+  }
+  private sanitizeTargets<T extends {scope:DisqualificationScope;stageId:string|null;seasonId:string|null;stage?:unknown;season?:unknown}>(row:T):T {
+    return {...row,
+      ...(row.scope!=='STAGE'?{stageId:null,...('stage' in row?{stage:null}:{})}:{}),
+      ...(row.scope!=='SEASON'?{seasonId:null,...('season' in row?{season:null}:{})}:{}),
+    };
+  }
+  private async runSerializable<T>(work:(tx:Prisma.TransactionClient)=>Promise<T>,revoking=false):Promise<T> {
+    try{return await this.prisma.$transaction(work,{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});}
+    catch(error){
+      const code=typeof error==='object'&&error!==null&&'code' in error?error.code:undefined;
+      if(code==='P2034'||(revoking&&code==='P2025'))throw new ConflictException('Состояние дисквалификации изменилось. Обновите список.');
+      throw error;
+    }
+  }
+
+  private async readVenueStage() {
+    const stageId=process.env.VENUE_STAGE_ID??'';
+    const unavailable=()=>new ServiceUnavailableException('Локальный этап не подтверждён');
+    if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(stageId))throw unavailable();
+    let pointer:{stageId:string}[];
+    try{pointer=await this.prisma.$queryRaw<{stageId:string}[]>`SELECT stage_id AS "stageId" FROM venue_private.active_stage WHERE singleton=true`;}
+    catch{throw unavailable();}
+    if(!Array.isArray(pointer)||pointer.length!==1||pointer[0]?.stageId!==stageId)throw unavailable();
+    const stage=await this.prisma.stage.findUnique({where:{id:stageId,AND:[russianStageWhere()]},
+      select:{id:true,seasonId:true,stageNumber:true,name:true,city:true,season:{select:{id:true,name:true,year:true,seriesCode:true}}}});
+    if(!this.isRussianStage(stage,stageId))throw unavailable();
+    const {seriesCode:_proof,...season}=stage.season;
+    return {...stage,season};
+  }
+  private async readVenueList(filters?:{participantId?:string;scope?:DisqualificationScope;status?:DisqualificationStatus;stageId?:string;seasonId?:string;search?:string},id?:string) {
+    const stage=await this.readVenueStage();
+    const signed=await readSignedVenueBanSnapshot(this.prisma,stage.id,stage.seasonId);
+    const selected=signed.filter(entry=>(id===undefined||entry.id===id)&&
+      (!filters?.participantId||entry.participantId===filters.participantId)&&(!filters?.scope||entry.scope===filters.scope)&&
+      (!filters?.status||filters.status==='ACTIVE')&&(!filters?.stageId||entry.stageId===filters.stageId)&&(!filters?.seasonId||entry.seasonId===filters.seasonId));
+    const ids=[...new Set(selected.map(entry=>entry.participantId))];
+    const people=ids.length?await this.prisma.participant.findMany({where:{id:{in:ids}},select:{id:true,firstName:true,lastName:true,middleName:true,team:true}}):[];
+    const byId=new Map(people.map(person=>[person.id,person]));
+    const query=filters?.search?.trim().toLocaleLowerCase('ru-RU')??'';
+    return selected.filter(entry=>!query||[byId.get(entry.participantId)?.firstName,byId.get(entry.participantId)?.lastName,byId.get(entry.participantId)?.middleName].filter(Boolean).join(' ').toLocaleLowerCase('ru-RU').includes(query))
+      .map(entry=>({...entry,status:'ACTIVE' as const,
+        // This is a fixed local UX notice, not an actual disciplinary reason.
+        reason:'Подписанный запрет USD. Подробности на основном сервере.',participant:byId.get(entry.participantId)??null,
+        stage:entry.scope==='STAGE'?stage:null,season:entry.scope==='SEASON'?stage.season:null,issuedByUser:null}));
+  }
+  private async loadResultContext(resultId:string) {
+    const result=await this.prisma.result.findUnique({where:{id:resultId,AND:[russianResultWhere()]},select:{
+      id:true,registrationId:true,registrationClassId:true,
+      registration:{select:{id:true,participantId:true,stageId:true,stage:{select:this.stageProofSelect}}},
+      registrationClass:{select:{id:true,registrationId:true,numberId:true,number:{select:{id:true,registrationId:true,stageId:true}}}},
+    }});
+    if(!result||result.id!==resultId||!this.validId(result.registrationId)||!this.validId(result.registrationClassId)||result.registration?.id!==result.registrationId||
+      result.registrationClass?.id!==result.registrationClassId||result.registrationClass.registrationId!==result.registrationId||
+      !this.validId(result.registrationClass.numberId)||result.registrationClass.number?.id!==result.registrationClass.numberId||result.registrationClass.number.registrationId!==result.registrationId||
+      result.registrationClass.number.stageId!==result.registration.stageId||!this.isRussianStage(result.registration.stage,result.registration.stageId))throw new NotFoundException('Результат не найден');
+    if(process.env.USD_VENUE_LAN_MODE==='true'){
+      const stage=await this.readVenueStage();
+      if(stage.id!==result.registration.stageId||stage.seasonId!==result.registration.stage.seasonId)throw new NotFoundException('Результат не найден');
+    }
+    return result;
   }
 
   private detailInclude() {
