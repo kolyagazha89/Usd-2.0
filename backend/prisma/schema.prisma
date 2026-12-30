@@ -756,11 +756,20 @@ model Country {
   code                 String                  @id @db.VarChar(2)
   name                 String
   currencyCode         String                  @db.VarChar(3)
+  // Deliberately null until the country tariff currency is explicitly configured.
+  currencyExponent     Int?
   locales              String[]                @default([])
   isEnabled            Boolean                 @default(false)
   nationalSeries       CompetitionSeries?
   hostedStages         Stage[]
   eligibleSeasons      SeasonEligibleCountry[]
+  entryFeeTariffVersions CountryEntryFeeTariffVersion[]
+  stageEntryFeeTariffVersions StageEntryFeeTariffVersion[]
+  entryFeeTariffCurrents CountryEntryFeeTariffCurrent[]
+  stageEntryFeeTariffCurrents StageEntryFeeTariffCurrent[]
+  entryFeeTariffOperations EntryFeeTariffOperation[]
+
+  @@unique([code, currencyCode, currencyExponent], map: "Country_entry_fee_currency_key")
 }
 
 model CompetitionSeries {
@@ -859,10 +868,101 @@ model Stage {
   @@index([registrationOpen])
   @@index([status])
   @@index([hostCountryCode])
+  @@unique([id, hostCountryCode], map: "Stage_entry_fee_host_key")
+  entryFeeTariffVersions StageEntryFeeTariffVersion[]
+  entryFeeTariffCurrents StageEntryFeeTariffCurrent[]
+  entryFeeTariffOperations EntryFeeTariffOperation[]
   venueSyncAuthorizations VenueSyncAuthorization[]
   marketOfflineBatches MarketOfflineBatch[]
   userRoleGrants       UserStageRoleGrant[]
 
+}
+
+// Expand-only pricing. Version rows are append-only (SQL trigger); a pointer
+// represents the active complete policy, including an explicit disabled policy.
+// No implicit legacy amount, currency exponent, or fee cycle is created.
+model CountryEntryFeeTariffVersion {
+  id                   String   @id
+  countryCode          String   @db.VarChar(2)
+  revision             Int
+  currencyCode         String   @db.VarChar(3)
+  currencyExponent     Int
+  enabled              Boolean
+  baseMinor            BigInt
+  additionalClassMinor BigInt
+  createdAt            DateTime @default(now()) @db.Timestamptz(3)
+  country              Country  @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  currentPointers      CountryEntryFeeTariffCurrent[]
+
+  @@unique([countryCode, revision], map: "CountryEntryFeeTariffVersion_revision_key")
+  @@unique([id, countryCode, currencyCode, currencyExponent], map: "CountryEntryFeeTariffVersion_scope_key")
+}
+
+model StageEntryFeeTariffVersion {
+  id                   String   @id
+  stageId              String
+  countryCode          String   @db.VarChar(2)
+  revision             Int
+  currencyCode         String   @db.VarChar(3)
+  currencyExponent     Int
+  enabled              Boolean
+  baseMinor            BigInt
+  additionalClassMinor BigInt
+  createdAt            DateTime @default(now()) @db.Timestamptz(3)
+  stage                Stage    @relation(fields: [stageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  country              Country  @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  currentPointers      StageEntryFeeTariffCurrent[]
+
+  @@unique([stageId, revision], map: "StageEntryFeeTariffVersion_revision_key")
+  @@unique([id, stageId, countryCode, currencyCode, currencyExponent], map: "StageEntryFeeTariffVersion_scope_key")
+  @@index([countryCode], map: "StageEntryFeeTariffVersion_countryCode_idx")
+}
+
+model CountryEntryFeeTariffCurrent {
+  countryCode      String @id @db.VarChar(2)
+  versionId        String
+  currencyCode     String @db.VarChar(3)
+  currencyExponent Int
+  country          Country @relation(fields: [countryCode, currencyCode, currencyExponent], references: [code, currencyCode, currencyExponent], onDelete: Restrict, onUpdate: Restrict, map: "CountryEntryFeeTariffCurrent_currency_fkey")
+  version          CountryEntryFeeTariffVersion @relation(fields: [versionId, countryCode, currencyCode, currencyExponent], references: [id, countryCode, currencyCode, currencyExponent], onDelete: Restrict, onUpdate: Restrict, map: "CountryEntryFeeTariffCurrent_version_fkey")
+}
+
+model StageEntryFeeTariffCurrent {
+  stageId          String @id
+  countryCode      String @db.VarChar(2)
+  versionId        String
+  currencyCode     String @db.VarChar(3)
+  currencyExponent Int
+  stage            Stage @relation(fields: [stageId, countryCode], references: [id, hostCountryCode], onDelete: Restrict, onUpdate: Restrict, map: "StageEntryFeeTariffCurrent_host_fkey")
+  country          Country @relation(fields: [countryCode, currencyCode, currencyExponent], references: [code, currencyCode, currencyExponent], onDelete: Restrict, onUpdate: Restrict, map: "StageEntryFeeTariffCurrent_currency_fkey")
+  version          StageEntryFeeTariffVersion @relation(fields: [versionId, stageId, countryCode, currencyCode, currencyExponent], references: [id, stageId, countryCode, currencyCode, currencyExponent], onDelete: Restrict, onUpdate: Restrict, map: "StageEntryFeeTariffCurrent_version_fkey")
+
+  @@index([countryCode], map: "StageEntryFeeTariffCurrent_countryCode_idx")
+}
+
+// Permanent idempotency receipt, independent of the mutable/deletable general audit log.
+// SQL-only checks and trigger validate target and referenced immutable versions.
+model EntryFeeTariffOperation {
+  id                       String   @id
+  actorId                  String
+  scopeKind                String   @db.VarChar(8)
+  mode                     String   @db.VarChar(8)
+  countryCode              String   @db.VarChar(2)
+  stageId                  String?
+  seasonId                 String?
+  seriesCode               String?  @db.VarChar(32)
+  currencyCode             String   @db.VarChar(3)
+  currencyExponent         Int
+  requestDigest            String   @db.VarChar(64)
+  expectedCurrentVersionId String?
+  originalVersionId        String?
+  resultVersionId          String?
+  createdAt                DateTime @default(now()) @db.Timestamptz(3)
+  country                  Country @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  stage                    Stage? @relation(fields: [stageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([countryCode, createdAt])
+  @@index([stageId, createdAt])
 }
 
 model StageMetadata {

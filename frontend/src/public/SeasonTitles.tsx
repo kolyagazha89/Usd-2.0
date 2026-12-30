@@ -5,10 +5,10 @@ import {PageSkeleton} from '../ui/PageSkeleton';
 import {ArrowUpRight, Award, ChevronLeft, ChevronRight, Medal, Trophy} from 'lucide-react';
 import {usePublicResource} from './use-public-resource';
 
-import {groupSeasonTitlesByDirection,seasonClassCaption,formatSeasonFinalMeasure,type SeasonFinalMeasure,type SeasonTitleCatalogClass} from './season-title-gallery';
+import {groupSeasonTitlesByDirection,seasonClassCaption,formatSeasonFinalMeasure,mergeRawSeasonTitlePages,dedupeSeasonTitleRows,seasonTitleResolver,seasonTitleRowKey,seasonTitleCompletion,seasonTitleSelectionValue,seasonTitleSelectedClass,type SeasonTitleIdentity,type SeasonFinalMeasure,type SeasonTitleCatalogClass} from './season-title-gallery';
 import './season-title-gallery.css';
 
-export type SeasonTitle = {id:string;year:number;classId:string;className:string;direction:string;participantId:string;
+export type SeasonTitle = SeasonTitleIdentity&{id:string;classId:string;className:string;direction:string;participantId:string;
  firstName:string;lastName:string;protocolUrl:string;place:number;
  sourceStageId?:string|null;sourceStageName?:string|null;nomination?:'KING_OF_BASSRACE'|null;
  finalMeasure?:SeasonFinalMeasure|null;hasPhoto?:boolean;currentTeam?:string|null;seasonCar?:{id:string;brand:string;model:string}|null};
@@ -113,7 +113,7 @@ function SeasonDirectionShowcase({direction,partial,place,selectedClass,onSelect
    </div>
    <div className="usd-season-directory">
     <h4>Классы {direction.label}<small>{podiumHeadings[place-1]}{classes.length>1&&<span className="usd-archive-index" aria-label={'Класс '+(index+1)+' из '+classes.length}>{String(index+1).padStart(2,'0')} / {String(classes.length).padStart(2,'0')}</span>}</small></h4>
-    <ul className="usd-season-class-list" ref={rail}>{classes.map(group=><li key={group.id}>
+    <ul className="usd-season-class-list" ref={rail}>{classes.map(group=><li key={group.classId+':'+group.id}>
       <button type="button" aria-pressed={group===selected} data-class={group.classId} onClick={()=>onSelect(group.classId)}>
        <span className="usd-season-class-name">{group.nominee.className}</span>
        <span className="usd-season-class-athlete">{group.nominee.firstName} {group.nominee.lastName}</span>
@@ -128,31 +128,34 @@ function SeasonDirectionShowcase({direction,partial,place,selectedClass,onSelect
 }
 /** This header is outside the keyed async archive, so a filter update never
  * destroys keyboard focus or the route out of an empty/unavailable season. */
-export function ArchiveHeading({year,years,onYear}:{year:string;years:readonly number[];onYear:(value:string)=>void}){
+export function ArchiveHeading({year,years,onYear,exactSeason=false}:{year:string;years:readonly number[];onYear:(value:string)=>void;exactSeason?:boolean}){
  return <header className="usd-archive-heading"><h2>Архив чемпионов</h2>
-  <label className="usd-archive-year-picker"><span>Сезон</span><select aria-label="Сезон архива" value={year} onChange={event=>onYear(event.target.value)}><option value="">Все сезоны</option>{year&&!years.some(value=>String(value)===year)&&<option value={year}>{year}</option>}{years.map(value=><option key={value} value={value}>{value}</option>)}</select></label>
+  <label className="usd-archive-year-picker"><span>Сезон</span><select aria-label="Сезон архива" value={exactSeason?"__exact__":year} onChange={event=>onYear(event.target.value)}>{exactSeason&&<option value="__exact__">Выбранный сезон</option>}<option value="">Все сезоны</option>{year&&!years.some(value=>String(value)===year)&&<option value={year}>{year}</option>}{years.map(value=><option key={value} value={value}>{value}</option>)}</select></label>
  </header>;
 }
-function SeasonTitleGallery({rows,catalog,partialYear,place,podiumClass,onSelect,onPlace,year}:{rows:SeasonTitle[];catalog:readonly SeasonTitleCatalogClass[];partialYear?:number;place:TitlePlace;podiumClass:string;onSelect:(value:string)=>void;onPlace:(place:TitlePlace)=>void;year:string}){
+function SeasonTitleGallery({rows,catalog,partialSeasonKey,place,podiumClass,onSelect,onPlace,year}:{rows:SeasonTitle[];catalog:readonly SeasonTitleCatalogClass[];partialSeasonKey?:string;place:TitlePlace;podiumClass:string;onSelect:(value:string)=>void;onPlace:(place:TitlePlace)=>void;year:string}){
  const seasons=groupSeasonTitlesByDirection(rows,catalog);
  return <div className="usd-title-gallery">{seasons.map(season=>{
-  const partial=season.year===partialYear,prefix=season.year+':';
-  const selectedClass=podiumClass.startsWith(prefix)?podiumClass.slice(prefix.length):undefined;
+  const partial=season.key===partialSeasonKey;
+  const selectedClass=seasonTitleSelectedClass(podiumClass,season,seasons);
   const direction=season.directions.find(d=>d.groups.some(g=>g.classId===selectedClass))??season.directions.find(d=>eligibleClasses(d,place,partial).length>0)??season.directions[0];
   const nominations=partial?[]:season.directions.flatMap(d=>d.groups.flatMap(g=>g.rows.filter(row=>row.nomination)));
-  return <section className="usd-title-season" key={season.year}>
+  return <section className="usd-title-season" key={season.key} data-season-key={season.key}>
    <header className="usd-archive-season-bar" data-focused-year={!!year&&seasons.length===1||undefined}><h3 className="usd-season-title" aria-label={podiumHeadings[place-1]+' сезона '+season.year}>Сезон <strong>{season.year}</strong></h3>
-    {season.directions.length>1&&<nav className="usd-archive-directions" aria-label={'Направления сезона '+season.year}>{season.directions.map(d=><button type="button" key={d.id} aria-pressed={d===direction} onClick={()=>{const match=eligibleClasses(d,place,partial)[0]?.classId??d.groups[0].classId;onSelect(prefix+match);}}>{d.label}</button>)}</nav>}
+    {season.directions.length>1&&<nav className="usd-archive-directions" aria-label={'Направления сезона '+season.year}>{season.directions.map(d=><button type="button" key={d.id} aria-pressed={d===direction} onClick={()=>{const match=eligibleClasses(d,place,partial)[0]?.classId??d.groups[0].classId;onSelect(seasonTitleSelectionValue(season,match,seasons));}}>{d.label}</button>)}</nav>}
    </header>
    {partial&&<p className="sport-hall-note" role="status">Не все классы сезона загружены. Призёры появятся после всех чемпионов.</p>}
-   {direction&&<SeasonDirectionShowcase direction={direction} partial={partial} place={place} selectedClass={selectedClass} onSelect={classId=>onSelect(prefix+classId)} onPlace={onPlace}/>}
-   {!!nominations.length&&<section className="usd-season-nominations"><h4>Особая номинация</h4><ul className="usd-title-podium">{nominations.map(row=><HonoraryAward key={row.id} row={row}/>)}</ul></section>}
+   {direction&&<SeasonDirectionShowcase direction={direction} partial={partial} place={place} selectedClass={selectedClass} onSelect={classId=>onSelect(seasonTitleSelectionValue(season,classId,seasons))} onPlace={onPlace}/>}
+   {!!nominations.length&&<section className="usd-season-nominations"><h4>Особая номинация</h4><ul className="usd-title-podium">{nominations.map(row=><HonoraryAward key={row.classId+':'+row.id+':'+row.place} row={row}/>)}</ul></section>}
   </section>;
  })}</div>;
 }
 
-export default function SeasonTitles({path,showAthlete=false,showcase=true,catalog=[],place=1,podiumClass='',onSelect=()=>{},onPlace=()=>{},year='',embedded=false}:{path:string;showAthlete?:boolean;showcase?:boolean;catalog?:readonly SeasonTitleCatalogClass[];place?:TitlePlace;podiumClass?:string;onSelect?:(value:string)=>void;onPlace?:(place:TitlePlace)=>void;year?:string;embedded?:boolean}){
- const {rows,resource,more,partialYear,stalled,restart}=useSeasonTitles(path,showAthlete&&showcase);
+export default function SeasonTitles({path,showAthlete=false,showcase=true,catalog=[],place=1,podiumClass='',onSelect=()=>{},onPlace=()=>{},year='',embedded=false,focusSeasonId}:{path:string;showAthlete?:boolean;showcase?:boolean;catalog?:readonly SeasonTitleCatalogClass[];place?:TitlePlace;podiumClass?:string;onSelect?:(value:string)=>void;onPlace?:(place:TitlePlace)=>void;year?:string;embedded?:boolean;focusSeasonId?:string}){
+ const {rows:loadedRows,rowKey,rowSeason,resource,nextCursor,more,partialSeasonKey,stalled,restart}=useSeasonTitles(path,showAthlete&&showcase);
+ // A stale or pre-upgrade response must not display unrelated titles under
+ // an exact direct-link filter; only resolved matching season identity is shown.
+ const rows=focusSeasonId?loadedRows.filter(row=>rowSeason(row).seasonId===focusSeasonId):loadedRows;
  const gallery=!!rows.length&&showAthlete&&showcase;
  const Container=embedded?'div':'section';
  return <Container className={gallery?'usd-title-surface':'ath-panel'} aria-label={embedded?undefined:'Сезонные титулы'}>
@@ -160,11 +163,11 @@ export default function SeasonTitles({path,showAthlete=false,showcase=true,catal
   {resource.failed&&<PublicReadError retry={resource.retry} stale={rows.length>0}>Не удалось загрузить сезонные титулы.</PublicReadError>}
   {stalled&&<PublicReadError retry={restart} stale>Не удалось продолжить список титулов.</PublicReadError>}
   {resource.loading&&!rows.length&&<PageSkeleton layout="cards" compact label="Загружаем сезонные титулы"/>}
-  {gallery&&<SeasonTitleGallery rows={rows} catalog={catalog} partialYear={partialYear} place={place} podiumClass={podiumClass} onSelect={onSelect} onPlace={onPlace} year={year}/>}
+  {gallery&&<SeasonTitleGallery rows={rows} catalog={catalog} partialSeasonKey={partialSeasonKey} place={place} podiumClass={podiumClass} onSelect={onSelect} onPlace={onPlace} year={year}/>}
   {!!rows.length&&(!showAthlete||!showcase)&&<ul className="sport-award-list">{rows.map(row=>{
    const king=row.nomination==='KING_OF_BASSRACE';
    const Icon=icons[row.place-1]??Award;
-   return <li className="sport-award-card" key={row.id+'-'+row.place}>
+   return <li className="sport-award-card" key={rowKey(row)}>
     <span className="sport-badge"><Icon aria-hidden size={16}/>{seasonTitleLabel(row)}</span>
     {showAthlete&&<Link to={'/participants/'+encodeURIComponent(row.participantId)}>{row.lastName} {row.firstName}</Link>}
     <p>{row.year} · {king?'Победа во всех классах финала':seasonClassCaption(row)}</p>
@@ -174,43 +177,48 @@ export default function SeasonTitles({path,showAthlete=false,showcase=true,catal
   {!rows.length&&!resource.loading&&!resource.failed&&<EmptyState title="Нет опубликованных сезонных титулов">
    Титулы появятся после публикации утверждённого итогового протокола.
   </EmptyState>}
-  {resource.data?.nextCursor&&!resource.loading&&!stalled&&<button type="button" className="u-btn u-quiet" onClick={more}>Показать ещё титулы</button>}
+  {nextCursor&&!resource.loading&&!stalled&&<button type="button" className="u-btn u-quiet" onClick={more}>Показать ещё титулы</button>}
  </Container>;
 }
 
 
 // The public cursor is class-first, not medal-first. Finish the active season
-// before exposing lower places. No archive crawl: stop at a year boundary or
+// before exposing lower places. No archive crawl: stop at a season identity boundary or
 // after three background pages; an explicit click starts the next bounded batch.
 const backgroundPageBudget=3;
 export function useSeasonTitles(path:string,completeSeason=false){
- type PageState={path:string;rows:SeasonTitle[];cursor:string;sources:Map<SeasonTitle,string>;seen:ReadonlySet<string>;target?:number;budget:number};
+ type PageState={path:string;rawRows:SeasonTitle[];cursor:string;sources:Map<SeasonTitle,string>;seen:ReadonlySet<string>;target?:SeasonTitleIdentity;tail?:SeasonTitleIdentity;budget:number};
  const [page,setPage]=useState<PageState>();
  const current=page?.path===path?page:undefined;
  const query=path+(current?(path.includes('?')?'&':'?')+'cursor='+encodeURIComponent(current.cursor):'');
  const resource=usePublicResource<TitlePage>(query);
  const result=resource.data;
- const {rows,sources}=useMemo(()=>{
+ // A legacy/partial response without the paginated data array is an empty page.
+ // Never dereference it or continue a cursor based on an unrecognized shape.
+ const pageRows=Array.isArray(result?.data)?result.data:undefined;
+ const {rawRows,rows,sources,resolve}=useMemo(()=>{
   const sources=new Map(current?.sources);
-  for(const row of result?.data??[])sources.set(row,query);
-  const rows=[...new Map([...(current?.rows??[]),...(result?.data??[])].map(row=>[row.id+':'+row.place,row])).values()];
-  return {rows,sources};
- },[current,query,result]);
- const next=result?.nextCursor;
+  for(const row of pageRows??[])sources.set(row,query);
+  const rawRows=mergeRawSeasonTitlePages(current?.rawRows??[],pageRows??[]);
+  const resolve=seasonTitleResolver(rawRows),rows=dedupeSeasonTitleRows(rawRows,resolve);
+  return {rawRows,rows,sources,resolve};
+ },[current,query,pageRows]);
+ const next=pageRows&&typeof result?.nextCursor==='string'?result.nextCursor:undefined;
  const stalled=!!next&&!!current?.seen.has(next);
- const tail=rows.at(-1)?.year;
- // While fetching/retrying the next page, "nextCursor" is temporarily
- // undefined. That does not make the last loaded season complete.
- const partialYear=next||(!result&&current)?tail:undefined;
- const target=current?.target??rows[0]?.year;
+ // The actual page's last row defines the cursor boundary even when it
+ // duplicates a previously loaded title. Keep raw target for reassignment
+ // when a cached legacy season gains (or loses) an unambiguous exact ID.
+ const tail=pageRows?.at(-1)??current?.tail??rawRows.at(-1);
+ const target=current?.target??rawRows[0];
+ const {partialSeasonKey,canComplete}=seasonTitleCompletion(rawRows,tail,target,!!(next||(!result&&current)));
  const budget=current?.budget??backgroundPageBudget;
- const advance=useCallback((year:number|undefined,remaining:number)=>{
+ const advance=useCallback((target:SeasonTitleIdentity|undefined,remaining:number)=>{
   if(!next||stalled||resource.loading||resource.failed)return;
-  setPage({path,rows,cursor:next,sources,seen:new Set([...(current?.seen??[]),next]),target:year,budget:remaining});
- },[next,stalled,resource.loading,resource.failed,path,rows,sources,current]);
+  setPage({path,rawRows,cursor:next,sources,seen:new Set([...(current?.seen??[]),next]),target,tail,budget:remaining});
+ },[next,stalled,resource.loading,resource.failed,path,rawRows,sources,current,tail]);
  useEffect(()=>{
-  if(completeSeason&&tail!=null&&tail===target&&budget>0)advance(target,budget-1);
- },[completeSeason,tail,target,budget,advance]);
- return {rows,resource,partialYear,stalled,restart:()=>setPage(undefined),
+  if(completeSeason&&canComplete&&budget>0)advance(target,budget-1);
+ },[completeSeason,canComplete,target,budget,advance]);
+ return {rows,resource,nextCursor:next,partialSeasonKey,stalled,restart:()=>setPage(undefined),rowSeason:resolve,rowKey:(row:SeasonTitle)=>seasonTitleRowKey(row,resolve(row)),
   more:()=>advance(tail,backgroundPageBudget),sourcePath:(row:SeasonTitle)=>sources.get(row)??path};
 }

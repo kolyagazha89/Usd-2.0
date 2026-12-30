@@ -1,12 +1,80 @@
-type TitleIdentity = {year:number;classId:string;id:string;place:number;sourceStageId?:string|null};
+export type SeasonTitleIdentity={year:number;seasonId?:string|null;seriesCode?:string|null};
+export type TitleIdentity=SeasonTitleIdentity&{classId:string;id:string;place:number;sourceStageId?:string|null};
+export type ResolvedSeasonTitle={key:string;year:number;seriesCode?:string;seasonId?:string};
 type TitleGroup<T> = {id:string;classId:string;rows:T[]};
+const legacySeries='RU'; // Existing cached rows predate sporting series.
+const exactId=(row:SeasonTitleIdentity)=>typeof row.seasonId==='string'&&row.seasonId.length>0?row.seasonId:undefined;
+const validSeries=(value:unknown):value is string=>typeof value==='string'&&/^[A-Z][A-Z0-9_-]{1,31}$/.test(value);
+// Only truly legacy rows have an implicit Russian series. A partly upgraded
+// exact row with unknown/invalid series cannot claim a Russian cache alias.
+const seriesOf=(row:SeasonTitleIdentity)=>validSeries(row.seriesCode)?row.seriesCode:!exactId(row)&&row.seriesCode==null?legacySeries:undefined;
+const exactKey=(id:string)=>'season:'+encodeURIComponent(id);
+const legacyKey=(row:SeasonTitleIdentity)=>'legacy:'+encodeURIComponent(seriesOf(row)??String(row.seriesCode??''))+':'+row.year;
+
+/** Resolve old cache rows only against an unambiguous exact season in the same
+ * series and year. Rebuild the index across all raw pages: if a later page adds
+ * another exact match, an earlier tentative alias must become separate again. */
+export function seasonTitleResolver(rows:readonly SeasonTitleIdentity[]){
+ const exactByLegacy=new Map<string,Set<string>>();
+ for(const row of rows){const id=exactId(row);if(!id||!seriesOf(row))continue;const key=legacyKey(row),ids=exactByLegacy.get(key)??new Set<string>();ids.add(id);exactByLegacy.set(key,ids);}
+ return (row:SeasonTitleIdentity):ResolvedSeasonTitle=>{
+  const matches=seriesOf(row)?exactByLegacy.get(legacyKey(row)):undefined;const id=exactId(row)??(matches?.size===1?matches.values().next().value:undefined);
+  return {key:id?exactKey(id):legacyKey(row),year:row.year,seriesCode:seriesOf(row),...(id?{seasonId:id}:{})};
+ };
+}
+const rowKey=(identity:string,row:TitleIdentity)=>JSON.stringify([identity,row.classId,row.id,row.place]);
+export const seasonTitleRowKey=(row:TitleIdentity,season:ResolvedSeasonTitle)=>rowKey(season.key,row);
+/** Preserve both old and exact raw identities while fetching more pages. Do
+ * not lose an old row if a later page makes the inferred exact alias ambiguous. */
+export function mergeRawSeasonTitlePages<T extends TitleIdentity>(previous:readonly T[],next:readonly T[]){
+ return [...new Map([...previous,...next].map(row=>[rowKey(exactId(row)?exactKey(exactId(row)!):legacyKey(row),row),row])).values()];
+}
+/** An exact response is authoritative if it overlaps a cached legacy award.
+ * Equal IDs/places in different seasons or classes remain distinct. */
+export function dedupeSeasonTitleRows<T extends TitleIdentity>(rows:readonly T[],resolve=seasonTitleResolver(rows)){
+ const byAward=new Map<string,T>();
+ for(const row of rows){const key=seasonTitleRowKey(row,resolve(row)),old=byAward.get(key);if(!old||exactId(row)||!exactId(old))byAward.set(key,row);}
+ return [...byAward.values()];
+}
+/** Cursor targets are raw identities, not year labels or a prior tentative
+ * alias. Resolve again after every page, including overlapping cached rows. */
+export function seasonTitleCompletion(rows:readonly SeasonTitleIdentity[],tail:SeasonTitleIdentity|undefined,target:SeasonTitleIdentity|undefined,hasMore:boolean){
+ const resolve=seasonTitleResolver(rows),tailKey=tail?resolve(tail).key:undefined,targetKey=target?resolve(target).key:undefined;
+ return {tailKey,targetKey,partialSeasonKey:hasMore?tailKey:undefined,canComplete:tailKey!==undefined&&tailKey===targetKey};
+}
+export function seasonTitleSelectionValue(season:ResolvedSeasonTitle,classId:string,all:readonly ResolvedSeasonTitle[]=[season]){
+ if(season.seasonId)return season.key+':'+encodeURIComponent(classId);
+ return season.seriesCode===legacySeries&&all.filter(item=>item.year===season.year&&item.seriesCode===legacySeries).length===1?season.year+':'+classId:season.key+':'+encodeURIComponent(classId);
+}
+/** A fresh exact share link can ask the backend for its season directly,
+ * rather than crawling every previous cursor page. This is a read filter only. */
+export function seasonIdFromTitleSelection(value:string):string|undefined{
+ const match=/^season:([^:]+):(.+)$/.exec(value);if(!match||value.length>1024)return undefined;
+ try{const id=decodeURIComponent(match[1]),classId=decodeURIComponent(match[2]);return id&&classId&&id.length<=160&&classId.length<=160?id:undefined}catch{return undefined;}
+}
+/** The old year:class share link must never select a foreign series. More than
+ * one RU season in the year is ambiguous, so there is no implicit selection. */
+export function seasonTitleSelectedClass(value:string,season:ResolvedSeasonTitle,all:readonly ResolvedSeasonTitle[]){
+ if(!value)return undefined;
+ if(value.startsWith('season:')||value.startsWith('legacy:')){
+  const alias=season.seasonId?(season.seriesCode?legacyKey(season):''):season.key;
+  const prefix=value.startsWith('season:')?season.seasonId?season.key+':':'':
+   alias&&(!season.seasonId||all.filter(item=>item.year===season.year&&item.seriesCode===season.seriesCode).length===1)?alias+':':'';
+  if(!prefix||!value.startsWith(prefix))return undefined;
+  try{const id=decodeURIComponent(value.slice(prefix.length));return id||undefined}catch{return undefined;}
+ }
+ const prefix=season.year+':';if(season.seriesCode!==legacySeries||!value.startsWith(prefix)||all.filter(item=>item.year===season.year&&item.seriesCode===legacySeries).length!==1)return undefined;
+ return value.slice(prefix.length)||undefined;
+}
 
 /** Group only returned titles; never infer missing podium places or mix editions. */
 export function groupSeasonTitles<T extends TitleIdentity>(rows:readonly T[]) {
- const seasons=new Map<number,Map<string,{id:string;places:Map<number,T>}>>();
- for(const row of rows){
-  let classes=seasons.get(row.year);
-  if(!classes){classes=new Map();seasons.set(row.year,classes);}
+ const resolve=seasonTitleResolver(rows);
+ const seasons=new Map<string,{season:ResolvedSeasonTitle;classes:Map<string,{id:string;places:Map<number,T>}>}>();
+ for(const row of dedupeSeasonTitleRows(rows,resolve)){
+  const season=resolve(row);let bucket=seasons.get(season.key);
+  if(!bucket){bucket={season,classes:new Map()};seasons.set(season.key,bucket);}
+  const classes=bucket.classes;
   // Manual editions share an ID; the final projection has a unique award
   // ID per place. Group the latter by the official stage and class instead.
   const edition=row.sourceStageId?'final:'+row.sourceStageId+':'+row.classId:row.id;
@@ -14,7 +82,7 @@ export function groupSeasonTitles<T extends TitleIdentity>(rows:readonly T[]) {
   if(!group||group.id!==edition){group={id:edition,places:new Map()};classes.set(row.classId,group);}
   group.places.set(row.place,row);
  }
- return [...seasons].sort(([a],[b])=>b-a).map(([year,classes])=>({year,
+ return [...seasons.values()].sort((a,b)=>b.season.year-a.season.year||(a.season.key<b.season.key?-1:a.season.key>b.season.key?1:0)).map(({season,classes})=>({...season,
   groups:[...classes].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([classId,group]):TitleGroup<T>=>({
    id:group.id,classId,rows:[...group.places.values()].sort((a,b)=>a.place-b.place),
   })),
@@ -46,7 +114,7 @@ export function groupSeasonTitlesByDirection<T extends TitledClass>(
   const key=directionKey(entry.direction.name);
   if(!catalogDirections.has(key))catalogDirections.set(key,{name:entry.direction.name,index});
  }
- return groupSeasonTitles(rows).map(({year,groups})=>{
+ return groupSeasonTitles(rows).map(({groups,...season})=>{
   const result=new Map<string,{label:string;order:number;groups:TitleGroup<T>[]}>();
   for(const group of groups){
    const first=group.rows[0];
@@ -60,7 +128,7 @@ export function groupSeasonTitlesByDirection<T extends TitledClass>(
    }
    direction.groups.push(group);
   }
-  return {year,groups,directions:[...result.entries()]
+  return {...season,groups,directions:[...result.entries()]
    .sort(([a,x],[b,y])=>x.order-y.order||collator.compare(a,b))
    .map(([id,{label,groups:classes}])=>({id,label,groups:classes.sort((a,b)=>
     Number(!!a.rows[0].nomination)-Number(!!b.rows[0].nomination)||

@@ -10,7 +10,8 @@ import PublicAthleteComparison from './PublicAthleteComparison';
 import SeasonTitles, {ArchiveHeading, readTitlePlace} from './SeasonTitles';
 import RecordTimeline from './RecordTimeline';
 import { SportAwardList, useSportAwards } from './SportAwards';
-import { usePublicQuery } from './use-public-query';
+import { usePublicQuery,publicQueryNavigationEvent } from './use-public-query';
+import {seasonIdFromTitleSelection} from './season-title-gallery';
 import { usePublicResource } from './use-public-resource';
 
 type Filters = {years: number[]; classes: Array<{id: string; name: string; direction: {id: string; name: string}}>};
@@ -72,6 +73,13 @@ export default function HallOfFame({sportShowcase=true}:{sportShowcase?:boolean}
   const [kind, setKind] = usePublicQuery('kind');
   const [requestedView, setView] = usePublicQuery('view');
   const view = requestedView==='wins'||requestedView==='podiums'||requestedView==='titles'||requestedView==='compare'?requestedView:'awards';
+  // Only an externally entered exact share link creates a season read filter.
+  // Clicking a class in the ordinary archive updates the share query but must
+  // not restart the cursor or hide other already loaded seasons.
+  const [directSeasonId,setDirectSeasonId]=useState(()=>view==='titles'?seasonIdFromTitleSelection(podiumClass):undefined);
+  useEffect(()=>{const restore=()=>{const query=new URLSearchParams(location.search);setDirectSeasonId(query.get('view')==='titles'?seasonIdFromTitleSelection(query.get('podium')??''):undefined)};window.addEventListener('popstate',restore);window.addEventListener(publicQueryNavigationEvent,restore);return()=>{window.removeEventListener('popstate',restore);window.removeEventListener(publicQueryNavigationEvent,restore)}},[]);
+  const focusSeasonId=view==='titles'?directSeasonId:undefined;
+  const clearTitleSelection=()=>{setPodiumClass('');setDirectSeasonId(undefined);};
   const filters = usePublicResource<Filters>(view==='compare'?'':'/sport-achievements/filters');
   const classes = filters.data?.classes ?? [];
   const directions = [...new Map(classes.map(row => [row.direction.id, row.direction])).values()];
@@ -79,10 +87,11 @@ export default function HallOfFame({sportShowcase=true}:{sportShowcase?:boolean}
   const activeKind = kind==='RECORD_HISTORY' && !sportShowcase ? '' : kind;
   const params = new URLSearchParams(Object.entries({year, directionId: direction, classId: sportClass, kind:view==='awards'?activeKind:''})
     .filter(([, value]) => value));
+  const titleParams=new URLSearchParams(params);if(focusSeasonId)titleParams.set('seasonId',focusSeasonId);
   const [shareState,setShareState]=useState<'idle'|'copied'|'manual'>('idle');
   const currentQuery=new URLSearchParams(view==='compare'?'':params);
   if(view!=='awards')currentQuery.set('view',view);
-  if(view==='titles'&&sportShowcase){
+  if(view==='titles'&&(sportShowcase||focusSeasonId)){
     if(place!==1)currentQuery.set('titlePlace',String(place));
     if(podiumClass)currentQuery.set('podium',podiumClass);
   }
@@ -94,7 +103,7 @@ export default function HallOfFame({sportShowcase=true}:{sportShowcase?:boolean}
     catch{setShareState('manual');}
   };
   const awards = useSportAwards(view==='awards'?'/sport-achievements?' + params:'');
-  const clear = () => {setYear(''); setDirection(''); setSportClass(''); setKind(''); if(view==='titles'){setTitlePlace('');setPodiumClass('');}};
+  const clear = () => {setYear(''); setDirection(''); setSportClass(''); setKind(''); if(view==='titles'){setTitlePlace('');clearTitleSelection();}};
   const shareControl=(compact:boolean)=><>
     <button type="button" className={compact?'sport-hall-copy':'u-btn u-quiet'} aria-label="Скопировать ссылку на зачёт" onClick={()=>void share()}>
       {compact?<><Link2 size={16} aria-hidden/>Скопировать ссылку</>:'Скопировать ссылку на зачёт'}
@@ -103,9 +112,9 @@ export default function HallOfFame({sportShowcase=true}:{sportShowcase?:boolean}
     {shareState==='manual'&&<label>Ссылка на текущий зачёт<input value={shareUrl()} readOnly onFocus={event=>event.target.select()}/></label>}
   </>;
   const selectedClass=classes.find(row=>row.id===sportClass);
-  const hallFilterCount=params.size+Number(view==='titles'&&sportShowcase&&place!==1);
+  const hallFilterCount=params.size+Number(view==='titles'&&sportShowcase&&place!==1)+Number(!!focusSeasonId);
   const directionLabel=directions.find(row=>row.id===direction)?.name;
-  const titleFilterContext=[year?'Сезон '+year:'Все сезоны',directionLabel,selectedClass?'Класс: '+selectedClass.name:undefined,place===2?'Вице-чемпионы':place===3?'Бронзовые призёры':undefined].filter(Boolean).join(' · ');
+  const titleFilterContext=[focusSeasonId?'Выбранный сезон':year?'Сезон '+year:'Все сезоны',directionLabel,selectedClass?'Класс: '+selectedClass.name:undefined,place===2?'Вице-чемпионы':place===3?'Бронзовые призёры':undefined].filter(Boolean).join(' · ');
   return <div className="sport-hall" data-hall-view={view}>
     <div className="sport-hall-intro-bar">
       <p className="sport-hall-intro">Победители и призёры этапов, действующие рекордсмены и история рекордов USD.</p>
@@ -114,7 +123,7 @@ export default function HallOfFame({sportShowcase=true}:{sportShowcase?:boolean}
     <div className="sport-hall-workbar"><nav className="u-actions" aria-label="Разделы Зала славы">
       {([['awards','Достижения','Награды'],['wins','Победы','Победы'],['podiums','Подиумы','Подиумы'],['titles','Титулы сезонов','Титулы'],['compare','Сравнение','Сравнение']] as const).map(([id,label,short])=>
         <button key={id} type="button" className={view===id?'u-btn u-primary':'u-btn u-quiet'} aria-pressed={view===id}
-          aria-label={id==='titles'?label:undefined} onClick={()=>setView(id==='awards'?'':id)}>{label===short?label:<><span className="sport-hall-label-wide">{label}</span><span className="sport-hall-label-short">{short}</span></>}</button>)}
+          aria-label={id==='titles'?label:undefined} onClick={()=>{if(id!=='titles')setDirectSeasonId(undefined);setView(id==='awards'?'':id)}}>{label===short?label:<><span className="sport-hall-label-wide">{label}</span><span className="sport-hall-label-short">{short}</span></>}</button>)}
     </nav>
     {filters.loading && <span className="sport-hall-filter-pending" role="status">Загружаем фильтры…</span>}
     {filters.failed && <PublicReadError retry={filters.retry}>Не удалось загрузить фильтры.</PublicReadError>}
@@ -125,12 +134,12 @@ export default function HallOfFame({sportShowcase=true}:{sportShowcase?:boolean}
     }}>
       {view==='titles'&&<p className="usd-title-filter-summary" role="status">{titleFilterContext}</p>}
       <CollapsibleFilters theme="public" activeCount={hallFilterCount} compactGrid label="Фильтры">
-      {view==='titles'&&<TitleClassPicker key={JSON.stringify([year,direction,sportClass])} classes={classes} direction={direction} value={sportClass} onApply={value=>{setSportClass(value);setPodiumClass('');}}/>}
-      <label>Сезон<select id="sport-season" value={year} onChange={event => {setYear(event.target.value);if(view==='titles')setPodiumClass('');}}>
-        <option value="">Все сезоны</option>
+      {view==='titles'&&<TitleClassPicker key={JSON.stringify([year,direction,sportClass])} classes={classes} direction={direction} value={sportClass} onApply={value=>{setSportClass(value);clearTitleSelection();}}/>}
+      <label>Сезон<select id="sport-season" value={focusSeasonId?'__exact__':year} onChange={event => {setYear(event.target.value);if(view==='titles')clearTitleSelection();}}>
+        {focusSeasonId&&<option value="__exact__">Выбранный сезон</option>}<option value="">Все сезоны</option>
         {filters.data.years.map(value => <option key={value} value={value}>{value}</option>)}
       </select></label>
-      <label>Направление<select id="sport-direction" value={direction} onChange={event => {setDirection(event.target.value); setSportClass('');if(view==='titles')setPodiumClass('');}}>
+      <label>Направление<select id="sport-direction" value={direction} onChange={event => {setDirection(event.target.value); setSportClass('');if(view==='titles')clearTitleSelection();}}>
         <option value="">Все направления</option>
         {directions.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
       </select></label>
@@ -164,8 +173,8 @@ export default function HallOfFame({sportShowcase=true}:{sportShowcase?:boolean}
     </>}
     {(view==='wins'||view==='podiums')&&<PodiumTotals key={view+params} query={params.toString()} metric={view}/>}
     {view==='titles'&&<div className={sportShowcase?'usd-archive-shell':undefined} role={sportShowcase?'region':undefined} aria-label={sportShowcase?'Сезонные титулы':undefined}>
-      {sportShowcase&&<ArchiveHeading year={year} years={filters.data?.years??[]} onYear={value=>{setYear(value);setPodiumClass('');}}/>}
-      <SeasonTitles key={params.toString()} path={'/sport-achievements/classifications?'+params} showAthlete showcase={sportShowcase} catalog={classes} place={place} podiumClass={podiumClass} onSelect={setPodiumClass} onPlace={rank=>setTitlePlace(rank===1?'':String(rank))} year={year} embedded={sportShowcase}/>
+      {sportShowcase&&<ArchiveHeading year={year} years={filters.data?.years??[]} exactSeason={!!focusSeasonId} onYear={value=>{setYear(value);clearTitleSelection();}}/>}
+      <SeasonTitles key={titleParams.toString()} path={'/sport-achievements/classifications?'+titleParams} focusSeasonId={focusSeasonId} showAthlete showcase={sportShowcase} catalog={classes} place={place} podiumClass={podiumClass} onSelect={setPodiumClass} onPlace={rank=>setTitlePlace(rank===1?'':String(rank))} year={year} embedded={sportShowcase}/>
     </div>}
     {view==='compare'&&<PublicAthleteComparison initialOpen shareable/>}
   </div>;

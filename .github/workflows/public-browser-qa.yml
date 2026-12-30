@@ -227,6 +227,14 @@ jobs:
         run: |
           USD_CANDIDATE_QA_WIDTHS=320,390,1440 USD_EDITORIAL_QA_OUTPUT=candidate-browser-qa/news-chromium node scripts/news-editor-browser-qa.mjs
           USD_NEWS_BROWSER=webkit USD_CANDIDATE_QA_WIDTHS=375 USD_EDITORIAL_QA_OUTPUT=candidate-browser-qa/news-webkit node scripts/news-editor-browser-qa.mjs
+      - name: Verify country drafts and versioned participation tariff administration on both engines
+        if: matrix.suite == 'visuals'
+        env:
+          USD_QA_WIDTHS: '375,390,430,1440'
+          USD_QA_OUT: candidate-browser-qa/country-tariff-admin
+        run: |
+          USD_BROWSER_ENGINE=chromium node scripts/country-tariff-admin-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/country-tariff-admin-browser-qa.mjs
       - name: Verify the stages editor, seasonal calendar and official finals
         if: matrix.suite == 'visuals'
         run: node scripts/qa-season-finals.mjs
@@ -238,6 +246,14 @@ jobs:
         env:
           # Full original 1440,1024,390,320 candidate matrix preserved.
           USD_CANDIDATE_QA_WIDTHS: ${{ matrix.suite == 'core-mobile' && '390,320' || '1440,1024' }}
+      - name: Verify exact season title identity, legacy and cross-season pagination on both engines
+        if: matrix.suite == 'core-mobile'
+        env:
+          USD_QA_WIDTHS: '390,1440'
+          USD_QA_OUT: candidate-browser-qa/season-title-identity
+        run: |
+          USD_BROWSER_ENGINE=chromium node scripts/season-title-identity-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/season-title-identity-browser-qa.mjs
       - name: Verify mobile install suggestion, explicit prompt and private cooldown
         if: matrix.suite == 'core-mobile'
         env:

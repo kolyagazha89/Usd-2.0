@@ -281,6 +281,32 @@ jobs:
           createdb -T usd_market_template usd_country_scope_test
           npm run test:e2e -- --runInBand --runTestsByPath test/sport-scope-season-year.e2e-spec.ts
           dropdb usd_country_scope_test
+      - name: Verify disabled dynamic country drafts and permanent admin authority on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          npm run test:e2e -- --runInBand --runTestsByPath test/country-draft-catalog.e2e-spec.ts
+          dropdb usd_country_scope_test
+      - name: Verify immutable country and stage fee tariff storage on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_ENTRY_FEE_DB_ENGINE: pg
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          node scripts/qa-entry-fee-persistence-db.mjs
+          dropdb usd_country_scope_test
+      - name: Verify tariff operation immutability and real admin policy writes on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_ENTRY_FEE_DB_ENGINE: pg
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          node scripts/qa-entry-fee-operation-db.mjs
+          npm run test:e2e -- --runInBand --runTestsByPath test/entry-fee-admin.e2e-spec.ts
+          dropdb usd_country_scope_test
       - name: Build the exact real Nest routes for authenticated HTTP fixtures
         run: npx --no-install nest build
       - name: Exercise isolated commercial stores on the exact production database major

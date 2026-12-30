@@ -1,0 +1,120 @@
+import {jest} from '@jest/globals';
+import {EntryFeeAdminService} from './entry-fee-admin.service';
+import {parseTariffEdit} from './entry-fee-admin-input';
+import {isoCurrencyExponent} from './iso-currency-exponent';
+
+const actor={sub:'admin',role:'ADMIN',sportAuthorityMode:'LEGACY_RU'} as const;
+const op1='11111111-1111-4111-8111-111111111111',op2='22222222-2222-4222-8222-222222222222';
+const input=(patch:Record<string,unknown>={})=>({operationId:op1,expectedCurrentVersionId:null,mode:'SET',currencyCode:'KZT',currencyExponent:2,enabled:true,baseMinor:'500000',additionalClassMinor:'100000',...patch});
+const stageInput=(patch:Record<string,unknown>={})=>input({expectedHostCountryCode:'KZ',expectedSeasonId:'season',expectedSeriesCode:'INT',...patch});
+function fixture(){
+ const state={country:{code:'KZ',name:'Казахстан',currencyCode:'KZT',currencyExponent:null as number|null,isEnabled:false}, stage:{id:'stage',seasonId:'season',seriesCode:'INT',hostCountryCode:'KZ',status:'DRAFT',isDeleted:false},current:null as any,override:null as any,versions:new Map<string,any>(),stageVersions:new Map<string,any>(),operations:new Map<string,any>(),audits:[] as any[],admin:true,order:[] as string[]};
+ const tariff=(map:Map<string,any>)=>({
+   findUnique:jest.fn(async({where}:any)=>map.get(where.id)??null),
+   aggregate:jest.fn(async()=>({_max:{revision:Math.max(0,...[...map.values()].map(v=>v.revision))||null}})),
+   create:jest.fn(async({data}:any)=>{const row={...data,createdAt:new Date('2026-12-30')};map.set(data.id,row);return row;}),
+ });
+ let queue=Promise.resolve();
+ const tx:any={
+  $queryRaw:jest.fn(async(parts:TemplateStringsArray,...values:unknown[])=>{
+    const sql=parts.join('?');
+    if(sql.includes('"User"'))return state.admin?[{id:values[0]}]:[];
+    if(sql.includes('"Stage"')){state.order.push('stage');return [state.stage];}
+    if(sql.includes('"Country"')){state.order.push('country');return [{...state.country}];}
+    throw new Error(sql);
+  }),
+  $executeRaw:jest.fn(async()=>0),
+  country:{update:jest.fn(async({data}:any)=>{Object.assign(state.country,data);return state.country;})},
+  countryEntryFeeTariffCurrent:{findUnique:jest.fn(async()=>state.current),upsert:jest.fn(async({create}:any)=>state.current=create)},
+  stageEntryFeeTariffCurrent:{findUnique:jest.fn(async()=>state.override),upsert:jest.fn(async({create}:any)=>state.override=create),delete:jest.fn(async()=>{state.override=null;})},
+  countryEntryFeeTariffVersion:tariff(state.versions),stageEntryFeeTariffVersion:tariff(state.stageVersions),
+  entryFeeTariffOperation:{findUnique:jest.fn(async({where}:any)=>state.operations.get(where.id)??null),create:jest.fn(async({data}:any)=>{const row={...data,createdAt:new Date('2026-12-30')};state.operations.set(data.id,row);return row;})},
+  auditLog:{create:jest.fn(async({data}:any)=>{state.audits.push(data);return data;})},
+ };
+ const db={$transaction:jest.fn((fn:(tx:any)=>Promise<any>)=>{const next=queue.then(()=>fn(tx));queue=next.then(()=>undefined,()=>undefined);return next;})};
+ return {state,tx,db,service:new EntryFeeAdminService(db as never)};
+}
+describe('entry fee admin exact contract',()=>{
+ it('uses the official ISO published exponents, no Intl or default fallback',()=>{
+   expect(['RUB','KZT','BYN','MGA','IQD','JPY','CLF','XXX','ZZZ'].map(isoCurrencyExponent)).toEqual([2,2,2,2,3,0,4,null,null]);
+   expect(()=>parseTariffEdit('COUNTRY',input({currencyExponent:0}))).toThrow();
+ });
+ it.each([{actorId:'fake'},{baseMinor:500000},{baseMinor:'0001'},{baseMinor:'9007199254740992'},{additionalClassMinor:'-1'},{expectedCurrentVersionId:undefined},{enabled:'true'},{currencyCode:'ZZZ'},{operationId:'bad'}])('rejects invalid or extra body field %j', patch=>{
+  expect(()=>parseTariffEdit('COUNTRY',input(patch))).toThrow('ENTRY_FEE_INPUT_INVALID');
+ });
+ it('requires explicit stage context and inherit shape',()=>{
+  expect(()=>parseTariffEdit('STAGE',input())).toThrow();
+  expect(()=>parseTariffEdit('STAGE',stageInput({mode:'INHERIT'}))).toThrow();
+ });
+ it('denies non-global, inactive, LAN and stale claims before any write',async()=>{
+  const {service,state,tx}=fixture();
+  await expect(service.editCountry({...actor,role:'PARTICIPANT'} as never,'KZ',input())).rejects.toMatchObject({status:403});
+  await expect(service.editCountry({...actor,sportAuthorityMode:'SCOPED'} as never,'KZ',input())).rejects.toMatchObject({status:403});
+  state.admin=false;
+  await expect(service.editCountry(actor,'KZ',input())).rejects.toMatchObject({status:403});
+  state.admin=true;
+  const old=process.env.USD_VENUE_LAN_MODE; process.env.USD_VENUE_LAN_MODE='true';
+  try{await expect(service.editCountry(actor,'KZ',input())).rejects.toMatchObject({status:403});}finally{if(old===undefined)delete process.env.USD_VENUE_LAN_MODE;else process.env.USD_VENUE_LAN_MODE=old;}
+  expect(tx.country.update).not.toHaveBeenCalled();expect(state.versions.size).toBe(0);
+ });
+ it('creates explicit currency config and immutable revision, audits once, exposes string amounts',async()=>{
+  const {service,state}=fixture();
+  const result=await service.editCountry(actor,'KZ',input());
+  expect(result).toMatchObject({operationId:op1,originalVersionId:null,resultVersionId:op1,version:{revision:1,baseMinor:'500000',additionalClassMinor:'100000',enabled:true}});
+  expect(state.country.currencyExponent).toBe(2); expect(state.country.isEnabled).toBe(false);expect(state.audits).toHaveLength(1);
+  expect(state.versions.get(op1).baseMinor).toBe(500000n);
+  expect(await service.editCountry(actor,'KZ',input())).toEqual(result);
+  expect(state.audits).toHaveLength(1);
+ });
+ it('serializes competing CAS, denies changed idempotency key and never re-points replay',async()=>{
+  const {service,state}=fixture();
+  const first=await service.editCountry(actor,'KZ',input());
+  const settled=await Promise.allSettled([
+    service.editCountry(actor,'KZ',input({operationId:op2,expectedCurrentVersionId:op1,baseMinor:'0'})),
+    service.editCountry(actor,'KZ',input({operationId:'33333333-3333-4333-8333-333333333333',expectedCurrentVersionId:op1,baseMinor:'1'})),
+  ]);
+  expect(settled.filter(x=>x.status==='fulfilled')).toHaveLength(1);expect(settled.filter(x=>x.status==='rejected')).toHaveLength(1);
+  const pointer=state.current.versionId;
+  expect(await service.editCountry(actor,'KZ',input())).toEqual(first);expect(state.current.versionId).toBe(pointer);
+  await expect(service.editCountry(actor,'KZ',input({baseMinor:'1'}))).rejects.toMatchObject({status:409});
+  await expect(service.editCountry({...actor,sub:'other'},'KZ',input())).rejects.toMatchObject({status:409});
+  await expect(service.editStage(actor,'stage',stageInput())).rejects.toMatchObject({status:409});
+  expect(state.versions.size).toBe(2);
+ });
+ it('rejects stale scope and wrong currency; explicit disabled stage override and inheritance remain distinct',async()=>{
+  const {service,state}=fixture();state.country.currencyExponent=2;
+  await expect(service.editStage(actor,'stage',stageInput({expectedSeriesCode:'RU'}))).rejects.toMatchObject({status:409});
+  await expect(service.editStage(actor,'stage',stageInput({currencyCode:'RUB'}))).rejects.toMatchObject({status:409});
+  const result=await service.editStage(actor,'stage',stageInput({enabled:false,baseMinor:'0',additionalClassMinor:'0'}));
+  expect(result.version).toMatchObject({enabled:false,baseMinor:'0'}); expect(state.override.versionId).toBe(op1);
+  expect(state.order.slice(-2)).toEqual(['stage','country']);
+  const inherit={operationId:op2,expectedCurrentVersionId:op1,mode:'INHERIT',currencyCode:'KZT',currencyExponent:2,expectedHostCountryCode:'KZ',expectedSeasonId:'season',expectedSeriesCode:'INT'};
+  const inherited=await service.editStage(actor,'stage',inherit);
+  expect(inherited).toMatchObject({mode:'INHERIT',resultVersionId:null,version:null});expect(state.override).toBeNull();
+  expect(await service.editStage(actor,'stage',inherit)).toEqual(inherited);
+  expect(state.stageVersions.size).toBe(1);expect(state.audits).toHaveLength(2);
+ });
+ it('records an explicit no-op inherit and rejects obsolete replay by stale authority',async()=>{
+   const {service,state}=fixture();state.country.currencyExponent=2;
+   const body={operationId:op1,expectedCurrentVersionId:null,mode:'INHERIT',currencyCode:'KZT',currencyExponent:2,
+      expectedHostCountryCode:'KZ',expectedSeasonId:'season',expectedSeriesCode:'INT'};
+   const receipt=await service.editStage(actor,'stage',body);
+   expect(receipt).toMatchObject({originalVersionId:null,resultVersionId:null,version:null});
+   expect(state.operations.size).toBe(1);expect(state.stageVersions.size).toBe(0);
+   await service.editStage(actor,'stage',stageInput({operationId:op2}));
+   expect(await service.editStage(actor,'stage',body)).toEqual(receipt);
+   expect(state.override.versionId).toBe(op2);
+   state.admin=false;
+   await expect(service.editStage(actor,'stage',body)).rejects.toMatchObject({status:403});
+ });
+ it('does not silently configure a stage currency or alter historical/deleted stage tariffs',async()=>{
+   const {service,state}=fixture();
+   await expect(service.editStage(actor,'stage',stageInput())).rejects.toMatchObject({status:409});
+   expect(state.country.currencyExponent).toBeNull();
+   state.country.currencyExponent=2;state.stage.status='COMPLETED';
+   await expect(service.editStage(actor,'stage',stageInput())).rejects.toMatchObject({status:409});
+   state.stage.status='DRAFT';state.stage.isDeleted=true;
+   await expect(service.editStage(actor,'stage',stageInput())).rejects.toMatchObject({status:409});
+   expect(state.stageVersions.size).toBe(0);expect(state.operations.size).toBe(0);
+ });
+});

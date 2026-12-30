@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {groupSeasonTitles,seasonClassCaption,seasonDirectionMedalGroups,formatSeasonFinalMeasure} from '../src/public/season-title-gallery.ts';
+import {groupSeasonTitles,seasonClassCaption,seasonDirectionMedalGroups,formatSeasonFinalMeasure,seasonTitleResolver,mergeRawSeasonTitlePages,dedupeSeasonTitleRows,seasonTitleCompletion,seasonTitleSelectedClass,seasonTitleSelectionValue,seasonIdFromTitleSelection} from '../src/public/season-title-gallery.ts';
 
 const title=(year,classId,id,place,firstName='Спортсмен')=>({year,classId,id,place,firstName});
 
@@ -104,4 +104,57 @@ test('formats only a recorded final reading with a known unit; no surrogate for 
    {className:'Bass-Race 129.9'},{direction:'Bass Race'},{nomination:'KING_OF_BASSRACE'}]){
   assert.equal(formatSeasonFinalMeasure({...final,...change}),null);
  }
+});
+
+
+const exact=(seriesCode,seasonId,cls='same-class',place=1,id='same-award',year=2026)=>({...title(year,cls,id,place,seriesCode),seriesCode,seasonId,className:cls,direction:'SPL'});
+test('same year, class, ID and place across dynamic RU/KZ/BY series never collide',()=>{
+ const rows=[exact('RU','r1'),exact('KZ','k1'),exact('BY','b1'),exact('RU','r2')];
+ const seasons=groupSeasonTitles(rows);
+ assert.equal(seasons.length,4);assert.deepEqual(new Set(seasons.map(s=>s.key)),new Set(['season:r1','season:r2','season:k1','season:b1']));
+ assert.equal(dedupeSeasonTitleRows(rows).length,4);assert.ok(seasons.every(s=>s.groups.length===1&&s.groups[0].rows.length===1));
+ const ties=[exact('RU','r1','class-a',1),exact('RU','r1','class-b',1),exact('KZ','k1','class-a',1)];
+ assert.equal(dedupeSeasonTitleRows(ties).length,3);assert.equal(groupSeasonTitles(ties).find(s=>s.seasonId==='r1').groups.length,2);
+});
+test('cached legacy identity is promoted only to unique exact season of same series and year, exact duplicate wins',()=>{
+ const old={...title(2026,'same-class','same-award',1,'cached'),className:'same-class',direction:'SPL'};
+ const oldSecond={...old,place:2,firstName:'cached second'};
+ const ru=exact('RU','r1'),kz=exact('KZ','k1'),by=exact('BY','b1');
+ const raw=mergeRawSeasonTitlePages([old,oldSecond],[kz,ru,by]);const resolve=seasonTitleResolver(raw);
+ assert.equal(resolve(old).key,'season:r1');assert.equal(resolve({...old,seriesCode:'KZ'}).key,'season:k1');
+ const visible=dedupeSeasonTitleRows(raw,resolve);assert.equal(visible.length,4);assert.ok(visible.includes(ru));assert.ok(!visible.includes(old));assert.ok(visible.includes(oldSecond));
+ const group=groupSeasonTitles(raw).find(s=>s.seasonId==='r1');assert.deepEqual(group.groups[0].rows.map(r=>[r.place,r.firstName]),[[1,'RU'],[2,'cached second']]);
+ assert.equal(seasonTitleResolver([kz,by])(old).key,'legacy:RU:2026','foreign exact season cannot claim legacy Russian row');
+ assert.equal(seasonTitleResolver([exact('RU','r1','same-class',1,'same-award',2025)])(old).key,'legacy:RU:2026','year must match');
+});
+test('raw pages retain cached row, can undo prior promotion when a later exact season makes alias ambiguous',()=>{
+ const old=title(2026,'same-class','same-award',1,'cached');const r1=exact('RU','r1'),r2=exact('RU','r2');
+ const first=mergeRawSeasonTitlePages([old],[r1]);assert.equal(first.length,2);assert.equal(dedupeSeasonTitleRows(first).length,1);
+ const later=mergeRawSeasonTitlePages(first,[r2]);const resolver=seasonTitleResolver(later);assert.equal(resolver(old).key,'legacy:RU:2026');
+ assert.equal(dedupeSeasonTitleRows(later).length,3);assert.equal(groupSeasonTitles(later).length,3);
+});
+test('completion follows exact cursor tail and stops at another season even with equal year',()=>{
+ const old=title(2026,'class-a','a',1),ru=exact('RU','r1','class-a',1,'a'),kz=exact('KZ','k1','class-a',1,'a'),sameCountry=exact('RU','r2');
+ assert.deepEqual(seasonTitleCompletion([old,ru],ru,old,true),{tailKey:'season:r1',targetKey:'season:r1',partialSeasonKey:'season:r1',canComplete:true});
+ assert.deepEqual(seasonTitleCompletion([old,ru,kz],kz,old,true),{tailKey:'season:k1',targetKey:'season:r1',partialSeasonKey:'season:k1',canComplete:false});
+ assert.equal(seasonTitleCompletion([ru,sameCountry],sameCountry,ru,true).canComplete,false);
+ assert.equal(seasonTitleCompletion([ru,kz],kz,kz,false).partialSeasonKey,undefined);
+ assert.equal(seasonTitleCompletion([old,ru,sameCountry],sameCountry,old,true).targetKey,'legacy:RU:2026');
+});
+test('exact share links escape delimiters and old year links resolve only a unique RU season',()=>{
+ const rows=[exact('RU','r:1','class:1'),exact('KZ','k1','class:1'),exact('BY','b1','class:1')];const resolve=seasonTitleResolver(rows),seasons=rows.map(resolve),[ru,kz,by]=seasons;
+ const link=seasonTitleSelectionValue(ru,'class:1',seasons);assert.equal(link,'season:r%3A1:class%3A1');assert.equal(seasonTitleSelectedClass(link,ru,seasons),'class:1');
+ assert.equal(seasonTitleSelectedClass(link,kz,seasons),undefined);assert.equal(seasonTitleSelectedClass('2026:class:1',ru,seasons),'class:1');assert.equal(seasonTitleSelectedClass('2026:class:1',kz,seasons),undefined);assert.equal(seasonTitleSelectedClass('2026:class:1',by,seasons),undefined);
+ assert.equal(seasonTitleSelectedClass('season:r%3A1:%',ru,seasons),undefined);
+ const ambiguous=resolve(exact('RU','r2'));assert.equal(seasonTitleSelectedClass('2026:class:1',ru,[...seasons,ambiguous]),undefined);
+ const old=seasonTitleResolver([])(title(2026,'class:1','id',1));assert.equal(seasonTitleSelectionValue(old,'class:1',[old]),'2026:class:1');
+ const explicitLegacy=seasonTitleSelectionValue(old,'class:1',[old,ru,ambiguous]);assert.equal(explicitLegacy,'legacy:RU:2026:class%3A1');assert.equal(seasonTitleSelectedClass(explicitLegacy,old,[old,ru,ambiguous]),'class:1');assert.equal(seasonTitleSelectedClass(explicitLegacy,ru,[ru,kz,by]),'class:1','explicit legacy alias survives unique exact promotion');assert.equal(seasonTitleSelectedClass(explicitLegacy,ru,[old,ru,ambiguous]),undefined,'ambiguous alias remains in legacy bucket');
+});
+
+test('malformed exact series never claims legacy RU and exact season filter parses encoded identifiers',()=>{
+ const old=title(2026,'same-class','same-award',1);const missing={...exact('KZ','k1'),seriesCode:undefined},invalid={...exact('BY','b1'),seriesCode:'??'};
+ const resolve=seasonTitleResolver([old,missing,invalid]);const identities=[old,missing,invalid].map(resolve);
+ assert.equal(identities[0].key,'legacy:RU:2026');
+ for(const identity of identities.slice(1)){assert.equal(identity.seriesCode,undefined);assert.equal(seasonTitleSelectedClass('2026:same-class',identity,identities),undefined);assert.equal(seasonTitleSelectedClass('legacy:RU:2026:same-class',identity,identities),undefined);}
+ assert.equal(seasonIdFromTitleSelection('season:b%3A1:class%3A1'),'b:1');assert.equal(seasonIdFromTitleSelection('2026:class-a'),undefined);assert.equal(seasonIdFromTitleSelection('season:%:class-a'),undefined);assert.equal(seasonIdFromTitleSelection('season:b1:%'),undefined);
 });

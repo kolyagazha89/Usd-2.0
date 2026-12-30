@@ -1,7 +1,12 @@
-import { Controller, Get, Header } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Header, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { Public } from '../auth/public.decorator';
+import { Roles } from '../auth/roles.decorator';
 import { CompetitionContextsService } from './competition-contexts.service';
 
+function noQuery(query:Record<string,unknown>){
+ if(Object.keys(query).length)throw new BadRequestException('Параметры запроса не поддерживаются');
+}
 @Controller('competition-contexts')
 export class CompetitionContextsController {
   constructor(private readonly contexts: CompetitionContextsService) {}
@@ -11,5 +16,26 @@ export class CompetitionContextsController {
   @Get('public')
   publicCatalog() {
     return this.contexts.publicCatalog();
+  }
+
+  @Roles('ADMIN')
+  @Header('Cache-Control', 'no-store')
+  @Get('admin/catalog')
+  adminCatalog(@Req() req:AuthenticatedRequest,@Query() query:Record<string,unknown>){
+   noQuery(query);return this.contexts.adminCatalog(req.user);
+  }
+
+  @Roles('ADMIN')
+  @Header('Cache-Control', 'no-store')
+  @Post('admin/drafts')
+  createDraft(@Req() req:AuthenticatedRequest,@Query() query:Record<string,unknown>,@Body() body:unknown){
+   noQuery(query);return this.contexts.createDraft(req.user,body);
+  }
+
+  @Roles('ADMIN')
+  @Header('Cache-Control', 'no-store')
+  @Patch('admin/drafts/:countryCode')
+  editDraft(@Req() req:AuthenticatedRequest,@Param('countryCode') countryCode:string,@Query() query:Record<string,unknown>,@Body() body:unknown){
+   noQuery(query);return this.contexts.editDraft(req.user,countryCode,body);
   }
 }

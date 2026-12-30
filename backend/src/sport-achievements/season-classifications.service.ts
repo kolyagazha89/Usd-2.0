@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {findRussianSeasonByYear} from '../common/season-year-scope';
 import { russianSeasonWhere, requireRussianSportScope, sportScopeFromQuery } from '../common/sporting-scope';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
@@ -16,6 +17,8 @@ type Entry = {participantId: string; place: number};
 type PublicTitle = {
   id: string;
   year: number;
+  seasonId: string;
+  seriesCode: string;
   classId: string;
   className: string;
   direction: string;
@@ -36,18 +39,18 @@ type PublicTitle = {
 const safeId = /^[a-zA-Z0-9_-]{1,120}$/;
 const pageSize = 24;
 const editionDetails = {
-  season: {select: {year: true}},
+  season: {select: {id:true,year: true,seriesCode:true}},
   class: {select: {name: true, direction: {select: {name: true}}}},
   entries: {orderBy: {place: 'asc'}, include: {participant: {select: {id: true, firstName: true, lastName: true}}}},
 } as const;
 
 function identifier(value: unknown): string {
-  if (typeof value !== 'string' || !safeId.test(value)) throw new BadRequestException('Некорректный идентификатор');
+  if (typeof value !== 'string' || value.trim()!==value || !safeId.test(value)) throw new BadRequestException('Некорректный идентификатор');
   return value;
 }
 
 function readYear(value: unknown) {
-  if ((typeof value !== 'string' && typeof value !== 'number') || !/^\d{4}$/.test(String(value))) {
+  if ((typeof value !== 'string' && typeof value !== 'number') || String(value).length!==4 || !/^\d{4}$/.test(String(value))) {
     throw new BadRequestException('Укажите год сезона четырьмя цифрами');
   }
   return Number(value);
@@ -72,14 +75,71 @@ function readEntries(value: unknown): Entry[] {
   return entries as Entry[];
 }
 
-function readPage(raw: unknown) {
-  if (raw == null) return null;
-  if (typeof raw !== 'string' || raw.length > 200 || !/^[a-zA-Z0-9_-]+$/.test(raw)) {
-    throw new BadRequestException('Некорректная страница титулов');
+type TitleFilters = {
+  scope:'RU'; year:number|null; seasonId:string|null; classId:string|null;
+  directionId:string|null; athleteId:string|null; mode:'public'|'own';
+};
+type LegacyCursor={v:1;year:number;classId:string;place:number};
+type TitleCursor={v:2;y:number;s:string;c:string;p:number;i:string;f:string};
+type Cursor=LegacyCursor|TitleCursor;
+const cursorId=/^[a-zA-Z0-9_-]{1,256}$/;
+const strictCursorId=(value:unknown):value is string=>typeof value==='string'&&value.trim()===value&&cursorId.test(value);
+function invalidPage():never {throw new BadRequestException('Некорректная страница титулов');}
+
+/** Bind pagination to the normalized filters and effective (never claimed) athlete. */
+function filterFingerprint(filters:TitleFilters) {
+  return createHash('sha256').update(JSON.stringify([
+    'usd.season-titles-cursor',2,filters.scope,filters.year,filters.seasonId,
+    filters.classId,filters.directionId,filters.athleteId,filters.mode,
+  ])).digest('hex');
+}
+function readPage(raw: unknown):Cursor|null {
+  if (raw === undefined) return null;
+  if (typeof raw !== 'string' || raw.length > 1024 || !/^[a-zA-Z0-9_-]+$/.test(raw)) invalidPage();
+  const bytes=Buffer.from(raw,'base64url');
+  if(bytes.toString('base64url')!==raw) invalidPage();
+  const decoded=bytes.toString('utf8');
+  if(!Buffer.from(decoded,'utf8').equals(bytes))invalidPage();
+  if(decoded.startsWith('{')){
+    let value:Fields;
+    try{value=JSON.parse(decoded) as Fields;}catch{invalidPage();}
+    if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==7||
+       value.v!==2||typeof value.y!=='number'||!Number.isInteger(value.y)||value.y<0||value.y>9999||
+       typeof value.s!=='string'||value.s.trim()!==value.s||!safeId.test(value.s)||
+       typeof value.c!=='string'||value.c.trim()!==value.c||!safeId.test(value.c)||
+       typeof value.p!=='number'||!Number.isInteger(value.p)||value.p<1||value.p>3||
+       !strictCursorId(value.i)||typeof value.f!=='string'||value.f.length!==64||!/^[a-f0-9]{64}$/.test(value.f))invalidPage();
+    const canonical={v:2 as const,y:value.y,s:value.s,c:value.c,p:value.p,i:value.i,f:value.f};
+    // Reject duplicate members and noncanonical JSON (including extra whitespace).
+    if(JSON.stringify(canonical)!==decoded)invalidPage();
+    return canonical;
   }
-  const [year, classId, place, ...rest] = Buffer.from(raw, 'base64url').toString('utf8').split('|');
-  if (rest.length || !/^[1-3]$/.test(place ?? '')) throw new BadRequestException('Некорректная страница титулов');
-  return {year: readYear(year), classId: identifier(classId), place: Number(place)};
+  if(raw.length>200)invalidPage();
+  const [year,classId,place,...rest]=decoded.split('|');
+  if(rest.length||!place||place.length!==1||!/^[1-3]$/.test(place))invalidPage();
+  return {v:1,year:readYear(year),classId:identifier(classId),place:Number(place)};
+}
+function writePage(row:PublicTitle,fingerprint:string):string {
+  const page:TitleCursor={v:2,y:row.year,s:row.seasonId,c:row.classId,p:row.place,i:row.id,f:fingerprint};
+  return Buffer.from(JSON.stringify(page)).toString('base64url');
+}
+const titleFilterKeys=['year','seasonId','classId','directionId','athleteId','cursor'];
+function validateTitleQuery(query:Fields) {
+  if(!query||typeof query!=='object'||Array.isArray(query))throw new BadRequestException('Некорректные параметры титулов');
+  for(const key of Object.keys(query)){
+    const canonical=titleFilterKeys.find(k=>key.split(/\.|\[/,1)[0].toLowerCase()===k.toLowerCase());
+    if(canonical&&(key!==canonical||query[key]===null||typeof query[key]==='object'))
+      throw new BadRequestException('Некорректные или повторяющиеся параметры титулов');
+  }
+}
+function requestedSeason(query:Fields) {
+  return {year:query.year===undefined?null:readYear(query.year),seasonId:query.seasonId===undefined?null:identifier(query.seasonId)};
+}
+async function resolveExactRussianSeason(db:Pick<PrismaService,'season'>,seasonId:string,year:number|null) {
+  const season=await db.season.findUnique({where:{id:seasonId,AND:[russianSeasonWhere()]},select:{id:true,year:true,seriesCode:true}});
+  if(!season)throw new NotFoundException('Сезон не найден');
+  if(year!==null&&season.year!==year)throw new BadRequestException('Год не соответствует выбранному сезону');
+  return season;
 }
 
 
@@ -88,13 +148,32 @@ export class SeasonClassificationsService {
   constructor(private readonly db: PrismaService) {}
 
   async publicList(query: Fields, owner?: Actor) {
-    requireRussianSportScope(sportScopeFromQuery(query));
-    const year = query.year != null ? readYear(query.year) : null;
-    const classId = query.classId != null ? identifier(query.classId) : null;
-    const directionId = query.directionId != null ? identifier(query.directionId) : null;
-    if (owner && !owner.participantId) throw new ForbiddenException('Сначала создайте спортивный профиль');
-    const athleteId = owner ? identifier(owner.participantId) : query.athleteId != null ? identifier(query.athleteId) : null;
-    const cursor = readPage(query.cursor);
+    validateTitleQuery(query);
+    const scope=requireRussianSportScope(sportScopeFromQuery(query));
+    const requested=requestedSeason(query);
+    const seasonId=requested.seasonId;
+    const classId=query.classId===undefined?null:identifier(query.classId);
+    const directionId=query.directionId===undefined?null:identifier(query.directionId);
+    if(owner&&!owner.participantId)throw new ForbiddenException('Сначала создайте спортивный профиль');
+    const claimedAthlete=query.athleteId===undefined?null:identifier(query.athleteId);
+    const athleteId=owner?identifier(owner.participantId):claimedAthlete;
+    if(owner&&claimedAthlete!==null&&claimedAthlete!==athleteId)throw new BadRequestException('Спортсмен не соответствует профилю');
+    const cursor=readPage(query.cursor);
+    const selected=seasonId?await resolveExactRussianSeason(this.db,seasonId,requested.year):null;
+    const year=selected?.year??requested.year;
+    const fingerprint=filterFingerprint({scope,year,seasonId,classId,directionId,athleteId,mode:owner?'own':'public'});
+    let cursorSeasonId:string|null=null;
+    if(cursor?.v===2){
+      if(cursor.f!==fingerprint||(year!==null&&cursor.y!==year)||(seasonId!==null&&cursor.s!==seasonId)||
+         (classId!==null&&cursor.c!==classId))invalidPage();
+      // A syntactically valid forged cursor must still name a canonical Russian season.
+      if(!selected)await resolveExactRussianSeason(this.db,cursor.s,cursor.y);
+    }else if(cursor?.v===1){
+      if((year!==null&&cursor.year!==year)||(classId!==null&&cursor.classId!==classId))invalidPage();
+      const legacySeason=await findRussianSeasonByYear(this.db,cursor.year);
+      if(!legacySeason||(seasonId!==null&&legacySeason.id!==seasonId))invalidPage();
+      cursorSeasonId=legacySeason.id;
+    }
     const settings = await this.db.siteSettings.findUnique({where:{id:'default'},select:{legal:true,navigation:true}});
     const version = publicationVersion(settings?.legal);
     if (!version && !owner) return {data: [], nextCursor: null};
@@ -122,11 +201,8 @@ export class SeasonClassificationsService {
           AND ${verifiedSportResult()}
         ORDER BY g.date DESC,car.id LIMIT 1
       ) END AS "seasonCar"`:Prisma.empty;
-    const rows = await this.db.$queryRaw<PublicTitle[]>`
-      ${automatic?seasonFinalSource(year,classId,directionId):Prisma.empty}
-      SELECT page.id,page.year,page."classId",page."className",page.direction,page."participantId",
-        page."firstName",page."lastName",page."protocolUrl",page.place,page."sourceStageId",page."sourceStageName",page.nomination ${gallery}
-      FROM (SELECT * FROM (
+    const finalSource=automatic?seasonFinalSource(year,classId,directionId,seasonId):Prisma.empty;
+    const titleSource=Prisma.sql`
         SELECT sc.id, s.year, c.id AS "classId", c.name AS "className", d.name AS direction,
           p.id AS "participantId", p."firstName", p."lastName", sc."protocolUrl", e.place,
           NULL::text AS "sourceStageId",NULL::text AS "sourceStageName",NULL::text AS nomination,sc."seasonId",NULL::jsonb AS "finalMeasure"
@@ -139,7 +215,8 @@ export class SeasonClassificationsService {
         WHERE sc."publishedAt" IS NOT NULL AND sc."closedAt" IS NULL
           AND (s."seriesCode" = 'RU' OR s."seriesCode" IS NULL)
           AND ${visibility} AND ${verifiedSeasonParticipation()} AND ${uniqueSeasonPlacement()}
-          ${year ? Prisma.sql`AND s.year=${year}::int` : Prisma.empty}
+          ${year!==null ? Prisma.sql`AND s.year=${year}::int` : Prisma.empty}
+          ${seasonId!==null ? Prisma.sql`AND sc."seasonId"=${seasonId}` : Prisma.empty}
           ${classId ? Prisma.sql`AND c.id=${classId}` : Prisma.empty}
           ${directionId ? Prisma.sql`AND d.id=${directionId}` : Prisma.empty}
           ${athleteId ? Prisma.sql`AND p.id=${athleteId}` : Prisma.empty}
@@ -170,23 +247,49 @@ export class SeasonClassificationsService {
               WHERE kc."sourceStageId"=g.id AND c."directionId"=${directionId}
             )`:Prisma.empty}
         `:Prisma.empty}
-      ) titles
-      ${cursor ? Prisma.sql`WHERE (year < ${cursor.year}::int OR
-        (year = ${cursor.year}::int AND ("classId",place) > (${cursor.classId},${cursor.place}::int)))` : Prisma.empty}
-      ORDER BY year DESC,"classId" ASC,place ASC LIMIT ${pageSize+1}
-      ) page JOIN "Participant" profile ON profile.id=page."participantId"
-      ORDER BY page.year DESC,page."classId" ASC,page.place ASC
     `;
-    const data = rows.slice(0,pageSize), last = data.at(-1);
-    return {data, nextCursor: rows.length>pageSize && last
-      ? Buffer.from([last.year,last.classId,last.place].join('|')).toString('base64url') : null};
+    if(cursor?.v===1){
+      // v1 tokens predate filter fingerprints. Accept only an actual, visible
+      // unique title anchor in the request's filtered RU scope; never infer country.
+      const [anchor]=await this.db.$queryRaw<{present:boolean}[]>`
+        ${finalSource}
+        SELECT (COUNT(*)=1) AS present FROM (${titleSource}) titles
+          WHERE year=${cursor.year}::int AND "seasonId"=${cursorSeasonId}
+            AND "classId"=${cursor.classId} AND place=${cursor.place}::int
+      `;
+      if(!anchor?.present)invalidPage();
+    }
+    const pageFilter=cursor?.v===2?Prisma.sql`WHERE (year < ${cursor.y}::int OR
+      (year = ${cursor.y}::int AND ("seasonId","classId",place,id) > (${cursor.s},${cursor.c},${cursor.p}::int,${cursor.i})))`:
+      cursor?.v===1?Prisma.sql`WHERE (year < ${cursor.year}::int OR
+      (year = ${cursor.year}::int AND ("seasonId","classId",place) > (${cursorSeasonId},${cursor.classId},${cursor.place}::int)))`:Prisma.empty;
+    const rows=await this.db.$queryRaw<PublicTitle[]>`
+      ${finalSource}
+      SELECT page.id,page.year,page."seasonId",COALESCE(sport_season."seriesCode",'RU') AS "seriesCode",
+        page."classId",page."className",page.direction,page."participantId",
+        page."firstName",page."lastName",page."protocolUrl",page.place,page."sourceStageId",page."sourceStageName",page.nomination ${gallery}
+      FROM (SELECT * FROM (${titleSource}) titles
+      ${pageFilter}
+      ORDER BY year DESC,"seasonId" ASC,"classId" ASC,place ASC,id ASC LIMIT ${pageSize+1}
+      ) page JOIN "Participant" profile ON profile.id=page."participantId"
+      JOIN "Season" sport_season ON sport_season.id=page."seasonId"
+      WHERE (sport_season."seriesCode"='RU' OR sport_season."seriesCode" IS NULL)
+      ORDER BY page.year DESC,page."seasonId" ASC,page."classId" ASC,page.place ASC,page.id ASC
+    `;
+    const data=rows.slice(0,pageSize),last=data.at(-1);
+    return {data,nextCursor:rows.length>pageSize&&last?writePage(last,fingerprint):null};
   }
 
-  editions(actor: Actor, query: Fields) {
+  async editions(actor: Actor, query: Fields) {
     this.admin(actor);
+    validateTitleQuery(query);
     requireRussianSportScope(sportScopeFromQuery(query));
+    const {year,seasonId}=requestedSeason(query);
+    const classId=identifier(query.classId);
+    if(seasonId)await resolveExactRussianSeason(this.db,seasonId,year);
+    else if(year===null)readYear(undefined);
     return this.db.seasonClassification.findMany({
-      where:{season:{...russianSeasonWhere(),year:readYear(query.year)}, classId:identifier(query.classId)},
+      where:{season:{...russianSeasonWhere(),...(seasonId!==null?{id:seasonId}:{year:year!}),...(year!==null?{year}:{})},classId},
       include:editionDetails, orderBy:[{createdAt:'desc'},{id:'desc'}],take:30,
     });
   }
@@ -204,10 +307,13 @@ export class SeasonClassificationsService {
   async preview(actor: Actor, raw: Fields, scope?: unknown) {
     this.admin(actor);
     requireRussianSportScope(scope,sportScopeFromQuery(raw??{}));
-    const year=readYear(raw?.year), classId=identifier(raw?.classId), protocolUrl=approvedProtocol(raw?.protocolUrl);
+    validateTitleQuery(raw);
+    const {year,seasonId}=requestedSeason(raw);
+    if(seasonId===null&&year===null)readYear(undefined);
+    const classId=identifier(raw?.classId),protocolUrl=approvedProtocol(raw?.protocolUrl);
     const entries=readEntries(raw?.entries);
     return this.db.$transaction(async tx=>{
-      const season=await findRussianSeasonByYear(tx,year);
+      const season=seasonId?await resolveExactRussianSeason(tx,seasonId,year):await findRussianSeasonByYear(tx,year!);
       if (!season || !await tx.class.count({where:{id:classId}})) throw new BadRequestException('Сезон или класс не найден');
       if (await tx.participant.count({where:{id:{in:entries.map(row=>row.participantId)}}})!==entries.length) {
         throw new BadRequestException('Указан неизвестный спортсмен');
@@ -216,7 +322,7 @@ export class SeasonClassificationsService {
         include:editionDetails});
       await this.assertEligible(tx,draft.id,entries.length);
       const current=await this.current(tx,season.id,classId);
-      await this.audit(tx,actor,'PREVIEWED',draft.id,{year,classId,protocolUrl});
+      await this.audit(tx,actor,'PREVIEWED',draft.id,{year:season.year,seasonId:season.id,seriesCode:season.seriesCode??'RU',classId,protocolUrl});
       return {...draft,currentId:current?.id??null};
     });
   }

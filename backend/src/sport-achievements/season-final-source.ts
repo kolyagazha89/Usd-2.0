@@ -3,7 +3,7 @@ import {verifiedSportResult} from './sport-publication';
 
 /** Official stored places already contain the discipline's tie-breaks.
  * Identity publication is applied after validity, to avoid promoting anyone. */
-export function seasonFinalSource(year:number|null,classId:string|null,directionId:string|null) {
+export function seasonFinalSource(year:number|null,classId:string|null,directionId:string|null,seasonId:string|null=null) {
  return Prisma.sql`
   WITH season_finals AS (
    SELECT g.*,s.year,
@@ -16,6 +16,7 @@ export function seasonFinalSource(year:number|null,classId:string|null,direction
     AND (s."seriesCode" = 'RU' OR s."seriesCode" IS NULL)
     AND g."resultsPublishedAt" IS NOT NULL
     ${year!==null?Prisma.sql`AND s.year=${year}`:Prisma.empty}
+    ${seasonId!==null?Prisma.sql`AND s.id=${seasonId}`:Prisma.empty}
   ), official_placements AS (
    SELECT g."seasonId",g.id AS "sourceStageId",g.name AS "sourceStageName",g.year,ec."classId",
      p.id AS "participantId",m.place,m.value,m.unit, (n.id IS NOT NULL AND ${verifiedSportResult()}) AS eligible

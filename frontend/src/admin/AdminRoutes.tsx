@@ -29,6 +29,8 @@ import PartnersPage from './PartnersPage';
 import NewsPage from './NewsPage';
 import MediaLibraryPage from './MediaLibraryPage';
 import SiteSettingsPage from './SiteSettingsPage';
+import CountryTariffAdminPage from './CountryTariffAdminPage';
+import {canEditCountryTariffs} from './country-tariff-model';
 import EmailTestingPage from './EmailTestingPage';
 import EmailTemplatesPage from './EmailTemplatesPage';
 import {ClassesPage,SeasonsPage,StageDetailPage,StagesPage} from './CompetitionPages';
@@ -69,6 +71,7 @@ function AdminRouteContent({path,go,user,PageFrame,ErrorPanel,LoadingPage,Empty,
   if(adminRouteMatches(path,'/admin/cars/edit')){const carId=(()=>{try{return new URLSearchParams(path.split('?')[1]??'').get('carId')??''}catch{return''}})();if(!carId)return <PageFrame title="Редактировать автомобиль" subtitle="Карточка автомобиля участника"><ErrorPanel message="Не указан идентификатор автомобиля"/></PageFrame>;return <CarEditorPage path={path} user={user} carId={carId} go={go} PageFrame={PageFrame} LoadingPage={LoadingPage} ErrorPanel={ErrorPanel} isValidPlate={isValidPlate} clean={clean}/>;}
   if(adminRouteMatches(path,'/admin/cars/configurations')){const carId=(()=>{try{return new URLSearchParams(path.split('?')[1]??'').get('carId')??''}catch{return''}})();return <ConfigurationsPage carId={carId} go={go} admin canEdit={user.role==='ADMIN'} LoadingPage={LoadingPage} displayCarName={displayCarName}/>;}
   if(adminRouteMatches(path,'/admin/cars'))return <CarsPage user={user} go={go} path={path} PageFrame={PageFrame} Empty={Empty} LoadingPage={LoadingPage} EntityDetailModal={EntityDetailModal} displayCarName={displayCarName}/>;
+  if(adminRouteMatches(path,'/admin/country-tariffs'))return canEditCountryTariffs(user)?<CountryTariffAdminPage PageFrame={PageFrame}/>:<PageFrame title="Недостаточно прав" subtitle="Страны и тарифы доступны только глобальному администратору"><p role="alert">Доступ запрещён.</p></PageFrame>;
   if(adminRouteMatches(path,'/admin/seasons'))return <SeasonsPage ResourcePage={RoutedResourcePage}/>;
   const stageId=adminStageDetailId(path);
   if(stageId)return <StageDetailPage user={user} stageId={stageId} go={go} PageFrame={PageFrame} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} PanelTitle={PanelTitle} Empty={Empty} enumLabel={enumLabel} formatDate={formatDate} PublicResultCards={PublicResultCards}/>;

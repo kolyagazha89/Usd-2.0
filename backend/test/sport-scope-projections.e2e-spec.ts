@@ -76,6 +76,85 @@ suite('sport projection isolation with actual PostgreSQL 18',()=>{
   expect((await titles.publicList({})).data.map(row=>row.id).sort()).toEqual(['projection-title-2','projection-title-3']);
   expect((await awards.filters()).years).toEqual([2097,2096]);
  });
+ it('paginates exact immutable Russian season titles with same-year titles in three other series',async()=>{
+  // The legacy year index remains deployed. Rehearse future duplicate-year
+  // rows only inside an explicitly disposable PostgreSQL 18 rollback.
+  if(!safe)throw Error('Disposable fixture required');
+  const rollback=new Error('Synthetic same-year title rehearsal rollback');
+  const exact=(classIndex:number)=>'projection-cursor-class-'+String(classIndex).padStart(2,'0');
+  try{
+   await db.$transaction(async tx=>{
+    await tx.$executeRaw`DROP INDEX "Season_year_key"`;
+    await tx.country.create({data:{code:'BY',name:'Synthetic fourth',currencyCode:'BYN',locales:['be-BY'],isEnabled:true}});
+    await tx.competitionSeries.create({data:{code:'BY',name:'Synthetic fourth series',kind:'NATIONAL',countryCode:'BY',isEnabled:true}});
+    for(let i=0;i<24;i++){
+     const id=exact(i);
+     await tx.class.create({data:{id,code:id,name:id,directionId:marker}});
+     await tx.registrationClass.create({data:{id,registrationId:scores[2],numberId:scores[2],classId:id}});
+     await tx.result.create({data:{id,registrationId:scores[2],registrationClassId:id,value:156,unit:'DB',place:1}});
+     await tx.seasonClassification.create({data:{id,seasonId:seasons[2],classId:id,protocolUrl:'https://example.invalid/protocol',publishedAt:date,entries:{create:{participantId:marker,place:1}}}});
+    }
+    const foreignIds:string[]=[];
+    for(const seriesCode of ['KZ','INT','BY']){
+     const id='projection-title-same-year-'+seriesCode,stageId=id+'-stage';
+     const season=await tx.season.create({data:{id,year:2096,name:'Synthetic same year',seriesCode}});
+     foreignIds.push(season.id);
+     await tx.stage.create({data:{id:stageId,seasonId:id,name:id,status:'COMPLETED',date,resultsPublishedAt:date,stageNumber:1,hostCountryCode:'RU'}});
+     await tx.registration.create({data:{id,participantId:marker,carId:scores[2],stageId,participantNumber:1,configurationVersionId:scores[2],configurationSnapshot:{},source:'PRE_REGISTRATION'}});
+     await tx.registrationNumber.create({data:{id,registrationId:id,stageId,number:1,isPrimary:true}});
+     await tx.registrationClass.create({data:{id,registrationId:id,numberId:id,classId:exact(22)}});
+     await tx.result.create({data:{id,registrationId:id,registrationClassId:id,value:190,unit:'DB',place:1}});
+     await tx.seasonClassification.create({data:{id,seasonId:id,classId:exact(22),protocolUrl:'https://example.invalid/protocol',publishedAt:date,entries:{create:{participantId:marker,place:1}}}});
+    }
+    const titles=new SeasonClassificationsService(tx as unknown as PrismaService);
+    const query={year:'2096',seasonId:seasons[2],directionId:marker};
+    const first=await titles.publicList(query);
+    expect(first.data).toHaveLength(24);expect(first.nextCursor).toBeTruthy();
+    expect(first.data.every(row=>row.seasonId===seasons[2]&&row.seriesCode==='RU')).toBe(true);
+    const second=await titles.publicList({...query,cursor:first.nextCursor});
+    expect(second.data.map(row=>row.classId)).toEqual([exact(23)]);expect(second.nextCursor).toBeNull();
+    expect(new Set([...first.data,...second.data].map(row=>row.classId)).size).toBe(25);
+    const legacyRow=first.data.at(-1)!;
+    const legacy=Buffer.from([legacyRow.year,legacyRow.classId,legacyRow.place].join('|')).toString('base64url');
+    expect((await titles.publicList({...query,cursor:legacy})).data).toEqual(second.data);
+    await expect(titles.publicList({...query,cursor:first.nextCursor,athleteId:marker})).rejects.toMatchObject({status:400});
+    await expect(titles.publicList({...query,cursor:first.nextCursor},{participantId:marker,role:'PARTICIPANT'} as any)).rejects.toMatchObject({status:400});
+    await expect(titles.publicList({...query,year:'2097'})).rejects.toMatchObject({status:400});
+    for(const foreign of foreignIds){
+     await expect(titles.publicList({seasonId:foreign})).rejects.toBeInstanceOf(NotFoundException);
+     await expect(titles.editions({role:'ADMIN'} as any,{seasonId:foreign,classId:exact(22)})).rejects.toBeInstanceOf(NotFoundException);
+    }
+    const yearOnly=await titles.publicList({year:'2096'});
+    expect(yearOnly.data.map(row=>row.id)).toEqual(first.data.map(row=>row.id));
+    // Reproduce a genuine old-tuple tie in the local legacy season: an
+    // approved ordinary class shares the reserved nomination's class ID.
+    // 23 preceding title rows force the two identical (year,class,place)
+    // tuples onto different pages. v2 ID breaks the tie; v1 fails closed.
+    const bass='a-projection-bass',tieClass='king-of-bassrace';
+    await tx.siteSettings.update({where:{id:'default'},data:{navigation:{featureControls:{automaticSeasonChampions:true,sportShowcase:true}}}});
+    await tx.direction.create({data:{id:bass,name:'BassRace'}});
+    await tx.stageMetadata.create({data:{stageId:stages[3],kind:'FINAL',programPublishedAt:date,publishedBassRaceClasses:[bass]}});
+    await tx.seasonActiveFinal.create({data:{seasonId:seasons[3],stageId:stages[3]}});
+    for(const id of [bass,tieClass,...Array.from({length:22},(_,i)=>'a-projection-cursor-'+String(i).padStart(2,'0'))]){
+     await tx.class.create({data:{id,code:id,name:id,directionId:id===bass?bass:marker}});
+     await tx.registrationClass.create({data:{id,registrationId:scores[3],numberId:scores[3],classId:id}});
+     await tx.result.create({data:{id,registrationId:scores[3],registrationClassId:id,value:156,unit:'DB',place:1}});
+     if(id!==bass)await tx.seasonClassification.create({data:{id:'zzz-'+id,seasonId:seasons[3],classId:id,protocolUrl:'https://example.invalid/protocol',publishedAt:date,entries:{create:{participantId:marker,place:1}}}});
+    }
+    const tieFirst=await titles.publicList({seasonId:seasons[3]});
+    expect(tieFirst.data).toHaveLength(24);
+    expect(tieFirst.data.at(-1)).toMatchObject({classId:tieClass,id:'king-'+stages[3],nomination:'KING_OF_BASSRACE',seriesCode:'RU'});
+    const tieNext=await titles.publicList({seasonId:seasons[3],cursor:tieFirst.nextCursor});
+    expect(tieNext.data[0]).toMatchObject({classId:tieClass,id:'zzz-'+tieClass,nomination:null});
+    await expect(titles.publicList({seasonId:seasons[3],cursor:Buffer.from('2097|king-of-bassrace|1').toString('base64url')})).rejects.toMatchObject({status:400});
+    throw rollback;
+   },{timeout:20000});
+   throw Error('Expected rollback of synthetic title rehearsal');
+  }catch(error){if(error!==rollback)throw error}
+  const index=await db.$queryRaw<{indexname:string}[]>`SELECT indexname FROM pg_indexes WHERE schemaname=current_schema() AND tablename='Season'`;
+  expect(index.map(row=>row.indexname)).toContain('Season_year_key');
+  expect(await db.season.count()).toBe(4);
+ });
  it('rejects foreign manual title drafts and mutation IDs without writes',async()=>{
   const titles=new SeasonClassificationsService(db),actor={role:'ADMIN'} as any;
   const before=await db.seasonClassification.findMany({where:{seasonId:{in:seasons}},orderBy:{id:'asc'}});
@@ -107,7 +186,7 @@ suite('sport projection isolation with actual PostgreSQL 18',()=>{
    }finally{
     await db.registration.deleteMany({where:{id:duplicate}});
    }
-   expect((await titles.publicList({year:'2096'})).data.map(row=>row.sourceStageId)).toEqual([stages[2]]);
+   expect((await titles.publicList({year:'2096',seasonId:seasons[2]})).data).toMatchObject([{sourceStageId:stages[2],seasonId:seasons[2],seriesCode:'RU'}]);
 
    await db.record.update({where:{id:'projection-record-2'},data:{seriesCode:'KZ'}});
    expect((await awards.list({year:'2096'})).data.map(row=>row.sourceId)).toEqual(['projection-result-2']);
