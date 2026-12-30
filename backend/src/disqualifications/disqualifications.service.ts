@@ -1,3 +1,4 @@
+import {isPrismaWriteConflict} from '../common/prisma-write-conflict';
 import {russianStageWhere,russianSeasonWhere,russianResultWhere} from '../common/sporting-scope';
 import {
   BadRequestException,
@@ -581,7 +582,7 @@ export class DisqualificationsService {
     try{return await this.prisma.$transaction(work,{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});}
     catch(error){
       const code=typeof error==='object'&&error!==null&&'code' in error?error.code:undefined;
-      if(code==='P2034'||(revoking&&code==='P2025'))throw new ConflictException('Состояние дисквалификации изменилось. Обновите список.');
+      if(isPrismaWriteConflict(error)||(revoking&&code==='P2025'))throw new ConflictException('Состояние дисквалификации изменилось. Обновите список.');
       throw error;
     }
   }

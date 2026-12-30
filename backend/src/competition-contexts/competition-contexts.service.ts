@@ -1,3 +1,4 @@
+import {isPrismaWriteConflict} from '../common/prisma-write-conflict';
 import { ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import type { Prisma } from '../generated/prisma/client';
@@ -30,8 +31,7 @@ async function lockGlobalAdmin(tx:Prisma.TransactionClient,actor:AdminActor){
  if(rows.length!==1||rows[0].id!==actor.sub)throw new ForbiddenException('Управление странами доступно только центральному ADMIN');
 }
 function translateConflict(error:unknown):never{
- if(typeof error==='object'&&error!==null&&'code' in error&&
-    (error.code==='P2002'||error.code==='P2034'))throw new ConflictException('Код страны или серии уже занят либо черновик изменился. Обновите каталог.');
+ if(isPrismaWriteConflict(error)||(typeof error==='object'&&error!==null&&'code' in error&&error.code==='P2002'))throw new ConflictException('Код страны или серии уже занят либо черновик изменился. Обновите каталог.');
  throw error;
 }
 

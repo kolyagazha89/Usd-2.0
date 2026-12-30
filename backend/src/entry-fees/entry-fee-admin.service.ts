@@ -1,3 +1,4 @@
+import {isPrismaWriteConflict} from '../common/prisma-write-conflict';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
@@ -229,7 +230,7 @@ export class EntryFeeAdminService {
     },writeTx); } catch(error) {
       // A raw/older writer or deadlock must never produce a second revision.
       // Return a retryable conflict; the same operation ID remains safe.
-      if(error instanceof Prisma.PrismaClientKnownRequestError&&['P2002','P2034'].includes(error.code))
+      if(isPrismaWriteConflict(error)||(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2002'))
         throw conflict('ENTRY_FEE_CONCURRENT_CHANGE');
       throw error;
     }

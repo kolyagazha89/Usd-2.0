@@ -1,3 +1,4 @@
+import {isPrismaWriteConflict} from '../common/prisma-write-conflict';
 import {assertFreshFeeIdentityMergeAllowed,lockEntryFeeIdentityWrite,hasFeeIdentityHistory,FEE_IDENTITY_MERGE_MESSAGE} from '../entry-fees/entry-fee-identity-lock';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
@@ -41,7 +42,7 @@ export class CarMergeService {
   }
   private transaction<T>(callback:(tx:Tx)=>Promise<T>){
     return this.db.$transaction(callback,{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:20000}).catch((error:unknown)=>{
-      if(error instanceof Prisma.PrismaClientKnownRequestError&&['P2002','P2003','P2025','P2034'].includes(error.code))
+      if(isPrismaWriteConflict(error)||(error instanceof Prisma.PrismaClientKnownRequestError&&['P2002','P2003','P2025'].includes(error.code)))
         throw new ConflictException('Данные изменились или возник конфликт. Обновите проверку; изменения отменены.');
       throw error;
     });

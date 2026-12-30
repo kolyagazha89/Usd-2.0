@@ -1,3 +1,4 @@
+import {isPrismaWriteConflict} from '../common/prisma-write-conflict';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException,ServiceUnavailableException} from '@nestjs/common';
 import {createHash} from 'node:crypto';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
@@ -254,7 +255,7 @@ export class EntryFeeReceiptService {
         }}});
       return receiptView(row,cycle);
     },writeTx);}catch(error){
-      if(error instanceof Prisma.PrismaClientKnownRequestError&&['P2002','P2034'].includes(error.code))
+      if(isPrismaWriteConflict(error)||(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2002'))
         throw conflict('ENTRY_FEE_CONCURRENT_CHANGE');
       throw error;
     }

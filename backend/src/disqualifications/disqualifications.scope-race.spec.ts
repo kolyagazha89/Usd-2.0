@@ -62,6 +62,18 @@ describe('sanctions authority and concurrency',()=>{
   expect(tx.disqualification.update.mock.calls[0][0].where).toMatchObject({id:'ban',status:'ACTIVE'});
   expect(tx.auditLog.create).not.toHaveBeenCalled();expect(recalc.recalculateForDisqualification).not.toHaveBeenCalled();
  });
+ it('maps actual driver-adapter commit conflict to 409 on create and revoke without recalculation',async()=>{
+  const {service,db,recalc}=fixture();
+  const conflict=Object.assign(new Error('TransactionWriteConflict'),{name:'DriverAdapterError',cause:{kind:'TransactionWriteConflict'}});
+  db.$transaction.mockRejectedValueOnce(conflict);
+  await expect(service.create(input)).rejects.toMatchObject({status:409});
+  db.$transaction.mockRejectedValueOnce(conflict);
+  await expect(service.revoke('ban',revoke)).rejects.toMatchObject({status:409});
+  expect(recalc.recalculateForDisqualification).not.toHaveBeenCalled();
+  const unrelated=Object.assign(new Error('DatabaseAccessDenied'),{name:'DriverAdapterError',cause:{kind:'DatabaseAccessDenied'}});
+  db.$transaction.mockRejectedValueOnce(unrelated);
+  await expect(service.create(input)).rejects.toBe(unrelated);
+ });
  it('revoke denies foreign scope despite previously visible stale row; successful legacy revoke audits once',async()=>{
   const {service,tx,db,recalc}=fixture();
   tx.disqualification.findUnique.mockResolvedValueOnce({...ban,stage:{...stage,season:{id:'season',seriesCode:'KZ'}}});
