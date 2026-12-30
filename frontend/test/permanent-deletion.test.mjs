@@ -39,7 +39,7 @@ test("permanent deletion requires exact typed confirmation and refresh after a s
           setup(build) {
             build.onLoad({ filter: /[\\/]api\.ts$/ }, () => ({
               loader: "ts",
-              contents: `export const apiGet=async()=>({label:'Иванов Иван',fingerprint:'fresh-preview',counts:{registrations:2,results:2},linkedAccount:'test@example.invalid'});export const apiPost=async(path,body)=>{globalThis.__deleteCalls++;globalThis.__deletePayload=body;if(globalThis.__deleteFail)throw Error('Данные изменились');return {success:true,storageCleanupPending:false}};`,
+              contents: `export const apiGet=async path=>path.includes('/user/')?{label:'target@example.invalid',fingerprint:'user-preview',counts:{accounts:1,regionalStaffDrafts:1},linkedAccount:null}:{label:'Иванов Иван',fingerprint:'fresh-preview',counts:{registrations:2,results:2},linkedAccount:'test@example.invalid'};export const apiPost=async(path,body)=>{globalThis.__deleteCalls++;globalThis.__deletePayload=body;if(globalThis.__deleteFail)throw Error('Данные изменились');return {success:true,storageCleanupPending:false}};`,
             }));
           },
         },

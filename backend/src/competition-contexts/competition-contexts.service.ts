@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {preflightInternationalHost} from './international-host-preflight';
+import {getRegionalStaffDraft,putRegionalStaffDraft,withdrawRegionalStaffDraft} from './regional-staff-draft';
 import {listScopedStages} from './scoped-stage-catalog-read';
 import {createScopedStageDraft} from './scoped-stage-draft';
 import {preflightSeasonYear} from './season-year-preflight';
@@ -78,6 +79,16 @@ async function hasStageHostHistory(tx:Prisma.TransactionClient,stageId:string){
 @Injectable()
 export class CompetitionContextsService {
   constructor(private readonly prisma: PrismaService) {}
+
+  regionalStaffDraft(actor:AdminActor,userId:string){
+   return getRegionalStaffDraft(this.prisma,actor,userId);
+  }
+  saveRegionalStaffDraft(actor:AdminActor,userId:string,body:unknown,ipAddress?:string){
+   return putRegionalStaffDraft(this.prisma,actor,userId,body,ipAddress);
+  }
+  withdrawRegionalStaffDraft(actor:AdminActor,userId:string,body:unknown,ipAddress?:string){
+   return withdrawRegionalStaffDraft(this.prisma,actor,userId,body,ipAddress);
+  }
 
   scopedStageCatalog(actor:AdminActor,body:unknown){
     return listScopedStages(this.prisma,actor,body);

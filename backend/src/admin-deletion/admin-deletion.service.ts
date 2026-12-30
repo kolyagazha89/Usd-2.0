@@ -1,3 +1,4 @@
+import {regionalStaffDraftSelect,type RegionalStaffDraftSnapshot} from '../competition-contexts/regional-staff-draft';
 import {isPrismaWriteConflict} from '../common/prisma-write-conflict';
 import {assertFreshRawStageMutationAllowed,lockRawMutationStages} from '../entry-fees/entry-fee-mutation-guard';
 import {russianStageWhere} from '../common/sporting-scope';
@@ -126,7 +127,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
       throw new ConflictException('Не удалось проверить сохранность коммерческих заказов. Удаление не выполнено.');
     }
   }
-  private async assertFreshLegacyUserRemoval(tx:Tx,id:string,actorId:string){
+  private async assertFreshLegacyUserRemoval(tx:Tx,id:string,actorId:string,expectedDraft:RegionalStaffDraftSnapshot|null){
     // The outer SERIALIZABLE transaction already holds the authority gate and
     // all existing stage/identity locks. Take actor/target row locks only now
     // to preserve the established stage-before-User order. A conflicting row
@@ -145,6 +146,11 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
         if(!target||target.id!==id)throw new NotFoundException('Запись уже удалена или не найдена');
         if(target.id===actorId)throw new ConflictException('Нельзя полностью удалить собственную учётную запись');
         if(isEligibleLegacyAdmin(target)&&await fresh.user.count({where:legacyEligibleAdminWhere})<=1)throw new ConflictException('Нельзя удалить последнего активного администратора');
+        // The authority mutex excludes app draft writers, but the outer
+        // SERIALIZABLE snapshot may predate a draft that committed while it
+        // waited. Never silently cascade an unconfirmed assignment.
+        const currentDraft=await fresh.regionalStaffAssignmentDraft.findUnique({where:{userId:id},select:regionalStaffDraftSelect});
+        if(JSON.stringify(currentDraft)!==JSON.stringify(expectedDraft))throw new ConflictException('Региональное назначение изменилось. Заново откройте подтверждение удаления');
       },{isolationLevel:'ReadCommitted',maxWait:3000,timeout:5000});
     } catch (error) {
       if(error instanceof ForbiddenException||error instanceof NotFoundException||error instanceof ConflictException)throw error;
@@ -214,6 +220,12 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
         'Нельзя полностью удалить владельца подтверждённой студии: будет потерян архив работ и фотографий. Сначала урегулируйте владение студией.',
       );
     }
+    // Hard deletion of a stage may never downgrade a stage-specific judge
+    // draft to a country-wide one. FK RESTRICT is the final race-safe guard.
+    if(stage&&await tx.regionalStaffAssignmentDraft.findFirst({where:{stageId:id},select:{userId:true}}))throw new ConflictException('Сначала отзовите черновики региональных назначений для этапа');
+    const regionalStaffDraft=user
+      ? await tx.regionalStaffAssignmentDraft.findUnique({where:{userId:id},select:regionalStaffDraftSelect})
+      : null;
     await this.assertNoCommercialOrders(tx,kind,id);
     // Merged profiles are historical aliases: deleting either side would break
     // the redirect and its rollback manifest. Recover the merge first.
@@ -434,6 +446,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
     const counts = {
       sessions,
       tokens,
+      regionalStaffDrafts: regionalStaffDraft ? 1 : 0,
       participants: participant ? 1 : 0,
       accounts: user ? 1 : 0,
       teamMemberships: teamMemberships.length,
@@ -462,6 +475,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
           counts,
           user,
           linkedUser,
+          regionalStaffDraft,
           stage,
           participant,
           teamMemberships,
@@ -494,6 +508,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
       fingerprint,
       linkedAccount: linkedUser?.email ?? null,
       user,
+      regionalStaffDraft,
       stage,
       participant,
       teamMemberships,
@@ -613,7 +628,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
           for(const classId of affectedClasses)await this.records.lockRecordPair(tx,'RU',classId);
           const confirmedClasses=await this.records.assertRussianDestructivePlan(tx,resultIds,ids(plan.records));
           if(JSON.stringify(confirmedClasses)!==JSON.stringify(affectedClasses))throw new ConflictException('Принадлежность рекордов изменилась');
-          if(kind==='user')await this.assertFreshLegacyUserRemoval(tx,id,request.user.sub);
+          if(kind==='user')await this.assertFreshLegacyUserRemoval(tx,id,request.user.sub,plan.regionalStaffDraft);
           await tx.record.deleteMany({
             where: { id: { in: ids(plan.records) } },
           });
@@ -820,7 +835,13 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
                     ]
                   : []),
                 ...(plan.stage
-                  ? [{ metadata: { path: ['stageId'], equals: id } }]
+                  ? [
+                      {metadata:{path:['stageId'],equals:id}},
+                      ...(['before','after'] as const).map(key=>({
+                        action:{in:['REGIONAL_STAFF_DRAFT_CREATED','REGIONAL_STAFF_DRAFT_UPDATED','REGIONAL_STAFF_DRAFT_WITHDRAWN']},
+                        metadata:{path:[key,'stageId'],equals:id},
+                      })),
+                    ]
                   : []),
               ],
             },

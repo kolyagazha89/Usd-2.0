@@ -84,6 +84,12 @@ export async function runDeletionWorkflow() {
     confirmation: "Иванов Иван",
     fingerprint: "fresh-preview",
   });
+  await act(async () => root.render(<PermanentDeletionDialog key="user" kind="user" id="target-user" onClose={()=>closed++} onDeleted={()=>deleted++}/>));
+  await flush();
+  const draftRow=[...document.querySelectorAll('.permanent-delete-counts div')].find(row=>row.querySelector('dt')?.textContent==='Черновики региональных назначений');
+  assert.equal(draftRow?.querySelector('dd')?.textContent,'1','show the actual regional draft count before deleting the account');
+  assert.equal(document.body.textContent?.includes('regionalStaffDrafts'),false);
+  assert.equal(button().disabled,true);
   await act(async () => root.unmount());
   assert.equal(document.querySelector('.permanent-delete-overlay'), null);
   assert.equal(closed, 0);

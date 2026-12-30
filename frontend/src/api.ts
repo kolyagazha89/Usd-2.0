@@ -211,6 +211,8 @@ export async function apiPatch<T=any>(path:string,body:any){return request<T>(pa
 // Explicit notification navigation needs an immediately admitted receipt; never replay it after route/session changes.
 export async function markAdminInboxReadOnce(id:string){return request<{success:boolean}>('/admin/inbox/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({status:'READ'})},false);}
 export async function apiPut<T=any>(path:string,body:any){return request<T>(path,{method:'PUT',body:JSON.stringify(body)});}
+/** Explicit CAS writes require a fresh read before repeating even an auth rejection. */
+export async function apiPutOnce<T=unknown>(path:string,body:unknown){return request<T>(path,{method:'PUT',body:JSON.stringify(body)},false);}
 export async function apiDelete<T=any>(path:string){return request<T>(path,{method:'DELETE'});}
 
 export function releasePrivateMediaUrl(url:string){releaseTrustedMediaUrl(url);}

@@ -14,6 +14,7 @@ const labels: Record<string, string> = {
   tokens: "Токены доступа",
   participants: "Участники",
   accounts: "Учётные записи",
+  regionalStaffDrafts: "Черновики региональных назначений",
   teamMemberships: "Привязки к командам",
   profileLinkRequests: "Заявки на привязку профиля",
   teamPosts: "Командные публикации (сохранятся)",

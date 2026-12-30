@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Header, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Header, HttpCode, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { Public } from '../auth/public.decorator';
 import { Roles } from '../auth/roles.decorator';
@@ -16,6 +16,28 @@ export class CompetitionContextsController {
   @Get('public')
   publicCatalog() {
     return this.contexts.publicCatalog();
+  }
+
+  @Roles('ADMIN')
+  @Header('Cache-Control', 'no-store')
+  @Get('admin/regional-staff/users/:userId')
+  regionalStaffDraft(@Req() req:AuthenticatedRequest,@Param('userId') userId:string,@Query() query:Record<string,unknown>){
+   noQuery(query);return this.contexts.regionalStaffDraft(req.user,userId);
+  }
+
+  @Roles('ADMIN')
+  @Header('Cache-Control', 'no-store')
+  @Put('admin/regional-staff/users/:userId')
+  saveRegionalStaffDraft(@Req() req:AuthenticatedRequest,@Param('userId') userId:string,@Query() query:Record<string,unknown>,@Body() body:unknown){
+   noQuery(query);return this.contexts.saveRegionalStaffDraft(req.user,userId,body,req.ip);
+  }
+
+  @Roles('ADMIN')
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(200)
+  @Post('admin/regional-staff/users/:userId/withdraw')
+  withdrawRegionalStaffDraft(@Req() req:AuthenticatedRequest,@Param('userId') userId:string,@Query() query:Record<string,unknown>,@Body() body:unknown){
+   noQuery(query);return this.contexts.withdrawRegionalStaffDraft(req.user,userId,body,req.ip);
   }
 
   @Roles('ADMIN')

@@ -36,6 +36,7 @@ model User {
   sportAuthorityMode       SportAuthorityMode       @default(LEGACY_RU)
   seriesRoleGrants         UserSeriesRoleGrant[]
   stageRoleGrants          UserStageRoleGrant[]
+  regionalStaffDraft       RegionalStaffAssignmentDraft?
   isActive                 Boolean                  @default(true)
   createdAt                DateTime                 @default(now()) @db.Timestamptz(3)
   updatedAt                DateTime                 @updatedAt @db.Timestamptz(3)
@@ -783,6 +784,8 @@ model CompetitionSeries {
   seasons              Season[]
   records              Record[]
   userRoleGrants       UserSeriesRoleGrant[]
+  regionalStaffDrafts  RegionalStaffAssignmentDraft[]
+  @@unique([code, countryCode], map: "CompetitionSeries_regional_staff_scope_key")
   entryFeeParticipationCycles EntryFeeParticipationCycle[]
 }
 
@@ -881,6 +884,7 @@ model Stage {
   venueSyncAuthorizations VenueSyncAuthorization[]
   marketOfflineBatches MarketOfflineBatch[]
   userRoleGrants       UserStageRoleGrant[]
+  regionalStaffDrafts  RegionalStaffAssignmentDraft[]
 
 }
 
@@ -1835,6 +1839,29 @@ model UserStageRoleGrant {
   @@id([userId, stageId, roleId])
   @@index([stageId, roleId])
   @@index([roleId])
+}
+
+// Central planning only. No relation to effective Role or authority grants.
+// One draft per user; stage FK is restrictive (never broaden to the country
+// if a specific stage disappears), user erasure cascades.
+enum RegionalStaffDraftRole {
+  PARTNER
+  JUDGE
+}
+
+model RegionalStaffAssignmentDraft {
+  userId String @id
+  role RegionalStaffDraftRole
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  stageId String?
+  revision String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  series CompetitionSeries @relation(fields: [seriesCode, countryCode], references: [code, countryCode], onDelete: Restrict, onUpdate: Restrict, map: "RegionalStaffAssignmentDraft_series_scope_fkey")
+  stage Stage? @relation(fields: [stageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([seriesCode, countryCode])
+  @@index([stageId])
 }
 
 enum RegistrationSource {
