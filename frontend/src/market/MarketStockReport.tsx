@@ -25,10 +25,12 @@ export default function MarketStockReport({points}:{points:{id:string;name:strin
  const valid=!lowOnly||/^(0|[1-9]\d{0,3})$/.test(threshold);
  function apply(event:FormEvent<HTMLFormElement>){
   event.preventDefault();if(!valid)return;
-  setPage(0);setApplied({warehouse,lowAt:lowOnly?threshold:''});setNotice('');setError('');
+  const lowAt=lowOnly?threshold:'';
+  if(page===0&&applied.warehouse===warehouse&&applied.lowAt===lowAt)data.retry();
+  setPage(0);setApplied({warehouse,lowAt});setNotice('');setError('');
  }
  async function exportCsv(){
-  if(busy)return;
+  if(busy||data.loading||data.failed||!data.data)return;
   setBusy(true);setError('');setNotice('');
   try{
    const result=await apiGet<{csv:string;rows:number;truncated:boolean}>(endpoint+'/export?'+query.toString());
@@ -50,10 +52,10 @@ export default function MarketStockReport({points}:{points:{id:string;name:strin
     onChange={event=>setThreshold(event.target.value)}/></label>}
    <button className="secondary-button" type="submit" disabled={!valid}>Показать остатки</button>
   </form>
-  {data.loading&&!data.data&&<p role="status">Загружаем остатки…</p>}
+  {data.loading&&<p role="status">Загружаем остатки…</p>}
   {data.failed&&<p role="alert">Отчёт недоступен. <button className="secondary-button" onClick={data.retry}>Повторить</button></p>}
   {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
-  {data.data&&<><dl className="usd-market-stock-summary" aria-label="Итого по фильтрам">
+  {!data.loading&&!data.failed&&data.data&&<><dl className="usd-market-stock-summary" aria-label="Итого по фильтрам">
    {cols.map(key=><div key={key}><dt>{headings[key]}</dt><dd>{n(data.data!.summary[key])}</dd></div>)}
   </dl>
   <p>Строк: {n(data.data.summary.rows)}</p>
