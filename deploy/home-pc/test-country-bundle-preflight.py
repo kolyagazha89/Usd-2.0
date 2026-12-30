@@ -48,7 +48,15 @@ class CountryBundleTest(unittest.TestCase):
                     partner_spec=importlib.util.spec_from_file_location("combined_review_for_nine_fixture",HERE/"country-partner-proposal-bundle-preflight.py")
                     partner=importlib.util.module_from_spec(partner_spec)
                     partner_spec.loader.exec_module(partner)
-                    partner.classify(cls.old,rows,cls.lock,cls.lock,mode=partner.MODES[1])
+                    if len(rows)==partner.FULL_COUNT:
+                        partner.classify(cls.old,rows,cls.lock,cls.lock,mode=partner.MODES[1])
+                    else:
+                        review_spec=importlib.util.spec_from_file_location("central_review_for_prefix_fixture",HERE/"country-partner-central-review-bundle-preflight.py")
+                        review=importlib.util.module_from_spec(review_spec)
+                        review_spec.loader.exec_module(review)
+                        review.classify(cls.old,rows,cls.lock,cls.lock)
+                        with unittest.TestCase().assertRaises(partner.Refused):
+                            partner.classify(cls.old,rows,cls.lock,cls.lock,mode=partner.MODES[1])
                     with unittest.TestCase().assertRaises(judge.Refused):
                         judge.classify(cls.old,rows,cls.lock,cls.lock)
                 with unittest.TestCase().assertRaises(active.Refused):
@@ -109,7 +117,7 @@ class CountryBundleTest(unittest.TestCase):
     def test_full_active_tree_never_admitted_by_nine_file_verifier(self):
         if self.full_active_rows is None:
             self.skipTest("Exact earlier 163-file source export; no tenth SQL")
-        self.assertIn(len(self.full_active_rows),(164,165,166))
+        self.assertIn(len(self.full_active_rows),(164,165,166,167))
         self.assertEqual(len(self.new),163)
         with self.assertRaisesRegex(m.Refused,"UNREVIEWED_SUFFIX"):
             self.classify(new=self.full_active_rows)

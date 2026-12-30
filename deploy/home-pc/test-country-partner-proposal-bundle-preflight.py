@@ -20,11 +20,25 @@ class PartnerBundleTest(unittest.TestCase):
     def setUpClass(cls):
         cls.source=Path(os.environ.get("USD_PARTNER_COMBINED_MIGRATIONS",HERE.parent.parent/"backend/prisma/migrations"))
         cls.rows,cls.lock=m.filesystem_snapshot(cls.source)
+        cls.work=tempfile.TemporaryDirectory()
+        cls.full_review_rows=None
+        if len(cls.rows)!=m.FULL_COUNT:
+            review_spec=importlib.util.spec_from_file_location("central_review_for_combined_fixture",HERE/"country-partner-central-review-bundle-preflight.py")
+            review=importlib.util.module_from_spec(review_spec);review_spec.loader.exec_module(review)
+            review.classify(cls.rows[:154],cls.rows,cls.lock,cls.lock)
+            with unittest.TestCase().assertRaises(m.Refused):
+                m.classify(cls.rows[:154],cls.rows,cls.lock,cls.lock,mode=m.MODES[1])
+            cls.full_review_rows=cls.rows
+            prefix=Path(cls.work.name)/"exact-166-prefix"
+            prefix.mkdir();shutil.copyfile(cls.source/"migration_lock.toml",prefix/"migration_lock.toml")
+            for name,*_ in cls.rows[:m.FULL_COUNT]:
+                entry=prefix/name;entry.mkdir();shutil.copyfile(cls.source/name/"migration.sql",entry/"migration.sql")
+            cls.source=prefix;cls.rows,lock=m.filesystem_snapshot(prefix)
+            if lock!=cls.lock or cls.rows!=cls.full_review_rows[:m.FULL_COUNT]:raise AssertionError("Exact 166 prefix changed during copy")
         cls.original=cls.rows[:154];cls.ten=cls.rows[:164];cls.judge=cls.rows[:165]
         # Verify the full tree before deriving a separate exact alternative
         # fixture, not a way to admit an alternate actual candidate.
         m.classify(cls.original,cls.rows,cls.lock,cls.lock,mode=m.MODES[1])
-        cls.work=tempfile.TemporaryDirectory()
         path=Path(cls.work.name)/"partner-alternative"
         path.mkdir()
         shutil.copyfile(cls.source/"migration_lock.toml",path/"migration_lock.toml")
@@ -46,6 +60,11 @@ class PartnerBundleTest(unittest.TestCase):
                     "production_history_verified","restored_backup_rehearsed"):
             self.assertIs(result[key],False)
         return result
+
+    def test_full_review_never_admitted_by_existing_profile(self):
+        if self.full_review_rows is None:self.skipTest("Exact previous 166 fixture")
+        self.assertEqual(len(self.full_review_rows),167)
+        with self.assertRaises(m.Refused):self.classify(self.original,self.full_review_rows,m.MODES[1])
 
     def test_exact_four_modes_and_no_auto_selection(self):
         for old,new,mode,count,n in ((self.original,self.alt,m.MODES[0],165,11),

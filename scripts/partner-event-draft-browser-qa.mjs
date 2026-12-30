@@ -75,7 +75,8 @@ async function testAdmin(width){
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
  }finally{await ctx.close()}
 }
-const row=(values={})=>({...flags,id:uid(20),seasonId:season.id,countryCode:'BY',seriesCode:'USD_BY',name:'Весенний черновик',city:'Минск',calendarDate:'2027-05-10',revision:uid(21),generation:1,operationId:uid(22),receiptDigest:'3'.repeat(64),updatedAt:'2026-12-30T12:00:00.000Z',status:'PROPOSAL_DRAFT',replayed:false,...values});
+const reviewEnabled=process.env.USD_QA_PARTNER_PROPOSAL_REVIEW_UI==='1';
+const row=(values={})=>({...flags,...(reviewEnabled?{review:null}:{}),id:uid(20),seasonId:season.id,countryCode:'BY',seriesCode:'USD_BY',name:'Весенний черновик',city:'Минск',calendarDate:'2027-05-10',revision:uid(21),generation:1,operationId:uid(22),receiptDigest:'3'.repeat(64),updatedAt:'2026-12-30T12:00:00.000Z',status:'PROPOSAL_DRAFT',replayed:false,...values});
 async function verifyRegionalHeader(page){
  await page.evaluate(()=>window.scrollTo(0,0));
  await page.waitForFunction(()=>{const header=document.querySelector('.regional-calendar-header'),main=document.querySelector('.regional-calendar-content');if(!header||!main)return false;
@@ -108,12 +109,19 @@ async function testRecipient(width){
   if(width<=430)assert.ok(await list.getByRole('heading',{name:'Весенний черновик'}).evaluate(el=>el.getBoundingClientRect().top)<680,'Actual proposals must appear above mobile fold');
   if(width===390||width===1440)await page.screenshot({path:join(out,width+'-partner-list.png'),fullPage:true});
   await list.getByRole('button',{name:'Создать черновик'}).click();const form=main.getByRole('form',{name:'Новое предложение'});
-  await form.getByRole('combobox',{name:'Сезон',exact:true}).selectOption(season.id);await form.getByLabel('Название',{exact:true}).fill('Летнее предложение');await form.getByLabel('Город (необязательно)').fill('Минск');await form.getByLabel('Дата проведения').fill('2027-07-01');
+  await form.getByRole('combobox',{name:'Сезон',exact:true}).selectOption(season.id);await form.getByLabel('Название',{exact:true}).fill('Летнее предложение');await form.getByLabel('Город (необязательно)').fill('Минск');await form.getByLabel('Дата проведения').fill('2027-07-01');await form.getByText(/^Дата: 1 июля 2027/).waitFor();
   if(width===390||width===1440)await form.screenshot({path:join(out,width+'-partner-create.png')});
   await form.getByRole('button',{name:'Сохранить черновик'}).click();await list.getByText('Черновик подтверждён сервером. Этап не создан и не опубликован.',{exact:true}).waitFor();assert.equal(writes.length,1);
   const item=list.locator('.partner-draft-row').filter({hasText:'Летнее предложение'});await item.getByRole('button',{name:'Редактировать'}).click();
   const edit=main.getByRole('form',{name:'Редактирование предложения'});await edit.getByLabel('Название',{exact:true}).fill('Летнее предложение 2');assert.equal(await edit.locator('select').count(),0);
   await edit.getByRole('button',{name:'Сохранить черновик'}).click();await list.getByRole('heading',{name:'Летнее предложение 2'}).waitFor();assert.equal(writes.length,2);
+  if(reviewEnabled){
+   items=items.map(x=>x.name==='Летнее предложение 2'?{...x,review:{decision:'APPROVED_DRAFT',stageId:uid(81),reason:null}}:x);
+   await main.getByRole('button',{name:'Обновить предложения'}).click();await list.getByText('Создан неопубликованный черновик этапа',{exact:true}).waitFor();assert.equal(await item.getByRole('button',{name:'Редактировать'}).isDisabled(),true);
+   assert.doesNotMatch(await main.innerText(),/00112233|USD_BY/);
+   items=items.map(x=>{const{review,...legacy}=x;return legacy});
+   await main.getByRole('button',{name:'Обновить предложения'}).click();await list.getByText('Статус рассмотрения не подтверждён',{exact:true}).first().waitFor();assert.equal(await item.getByRole('button',{name:'Редактировать'}).isDisabled(),true);
+  }
   if(width===390){
    deny=true;await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));assert.equal(await main.getByText('Летнее предложение 2',{exact:true}).count(),0);
    await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));await main.getByRole('heading',{name:'Доступ не подтверждён'}).waitFor();assert.equal(await main.getByText('Летнее предложение 2',{exact:true}).count(),0);

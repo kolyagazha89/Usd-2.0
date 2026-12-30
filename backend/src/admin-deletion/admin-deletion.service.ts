@@ -241,7 +241,8 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
     const regionalStaffHolds=user?await regionalStaffHoldErasureSnapshot(tx,id):[];
     const regionalStaffReadAuthorities=user?await regionalStaffReadErasureSnapshot(tx,id):[];
     const regionalJudgeInspection=user?await regionalJudgeInspectionErasureSnapshot(tx,id):[];
-    const partnerEventDrafts=user?await partnerEventDraftErasureSnapshot(tx,id):{authorities:[],proposals:[],operations:[]};
+    const partnerEventDrafts=user?await partnerEventDraftErasureSnapshot(tx,id):{authorities:[],proposals:[],operations:[],reviews:[]};
+    if(stage){const review=await tx.$queryRaw<{operationId:string}[]>`SELECT "operationId"::text FROM "PartnerEventDraftReview" WHERE "stageId"=${id} LIMIT 1`;if(review.length)throw new ConflictException('Этап связан с решением по заявке партнёра');}
     await this.assertNoCommercialOrders(tx,kind,id);
     // Merged profiles are historical aliases: deleting either side would break
     // the redirect and its rollback manifest. Recover the merge first.
@@ -473,6 +474,8 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
       partnerEventDraftAuthorityActs:partnerEventDrafts.authorities.filter(row=>row.actorId===id).length,
       partnerEventDraftProposals:partnerEventDrafts.proposals.length,
       partnerEventDraftOperations:partnerEventDrafts.operations.length,
+      partnerProposalReviews:partnerEventDrafts.reviews.filter(r=>r.ownerId===id).length,
+      partnerProposalReviewActs:partnerEventDrafts.reviews.filter(r=>r.reviewerId===id).length,
       participants: participant ? 1 : 0,
       accounts: user ? 1 : 0,
       teamMemberships: teamMemberships.length,
@@ -670,6 +673,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
             await tx.$queryRaw`SELECT set_config('usd.regional_staff_read_erase_user',${id},true)`;
             await tx.$queryRaw`SELECT set_config('usd.regional_judge_inspection_erase_user',${id},true)`;
             await tx.$queryRaw`SELECT set_config('usd.partner_event_draft_erase_user',${id},true)`;
+            await tx.$queryRaw`SELECT set_config('usd.partner_event_draft_review_erase_user',${id},true)`;
           }
           await tx.record.deleteMany({
             where: { id: { in: ids(plan.records) } },
@@ -851,6 +855,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
               WHERE (h."userId"=${id} OR h."actorId"=${id}) AND a.action IN ('PARTNER_EVENT_PROPOSAL_AUTHORITY_GRANTED','PARTNER_EVENT_PROPOSAL_AUTHORITY_REVOKED') AND a.metadata->>'operationId'=h."operationId"::text`;
             await tx.$executeRaw`DELETE FROM "AuditLog" a USING "PartnerEventDraftOperation" h
               WHERE h."ownerId"=${id} AND a.action IN ('PARTNER_EVENT_PROPOSAL_CREATED','PARTNER_EVENT_PROPOSAL_EDITED') AND a.metadata->>'operationId'=h."operationId"::text`;
+            await tx.$executeRaw`DELETE FROM "AuditLog" a USING "PartnerEventDraftReview" r WHERE (r."ownerId"=${id} OR r."reviewerId"=${id}) AND a.action='PARTNER_EVENT_PROPOSAL_REVIEWED' AND a.metadata->>'operationId'=r."operationId"::text`;
             await tx.user.delete({ where: { id } });
           }
           const entityIds = [

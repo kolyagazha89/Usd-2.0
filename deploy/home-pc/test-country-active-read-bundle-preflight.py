@@ -37,7 +37,15 @@ class ActiveReadBundleTest(unittest.TestCase):
                 partner_spec=importlib.util.spec_from_file_location("combined_review_for_ten_fixture",HERE/"country-partner-proposal-bundle-preflight.py")
                 partner=importlib.util.module_from_spec(partner_spec)
                 partner_spec.loader.exec_module(partner)
-                partner.classify(original,cls.rows,cls.lock,cls.lock,mode=partner.MODES[1])
+                if len(cls.rows)==partner.FULL_COUNT:
+                    partner.classify(original,cls.rows,cls.lock,cls.lock,mode=partner.MODES[1])
+                else:
+                    review_spec=importlib.util.spec_from_file_location("central_review_for_prefix_fixture",HERE/"country-partner-central-review-bundle-preflight.py")
+                    review=importlib.util.module_from_spec(review_spec)
+                    review_spec.loader.exec_module(review)
+                    review.classify(original,cls.rows,cls.lock,cls.lock)
+                    with unittest.TestCase().assertRaises(partner.Refused):
+                        partner.classify(original,cls.rows,cls.lock,cls.lock,mode=partner.MODES[1])
                 with unittest.TestCase().assertRaises(judge.Refused):
                     judge.classify(original,cls.rows,cls.lock,cls.lock)
             with unittest.TestCase().assertRaises(m.Refused):
@@ -65,7 +73,7 @@ class ActiveReadBundleTest(unittest.TestCase):
     def test_full_judge_tree_never_admitted_by_ten_file_verifier(self):
         if self.full_judge_rows is None:
             self.skipTest("Exact earlier 164-file source export; no eleventh SQL")
-        self.assertIn(len(self.full_judge_rows),(165,166))
+        self.assertIn(len(self.full_judge_rows),(165,166,167))
         with self.assertRaises(m.Refused):
             self.classify(self.old,self.full_judge_rows)
         self.assertFalse(self.classify(self.old,self.rows)["admit_release"])

@@ -185,3 +185,13 @@ export async function currentPartnerCalendarIdentity(tx:Tx,userId:string){
  await validateCurrentScope(tx,userId,current);
  return {calendarOperationId:current.operationId,calendarReceiptDigest:current.receiptDigest,countryCode:current.countryCode,seriesCode:current.seriesCode,draftRevision:current.draftRevision};
 }
+
+/** Queue-only central administration, no fake target and no write authority. */
+export async function withPartnerProposalCentralRead<T>(db:Db,req:Credential,run:(tx:Tx)=>Promise<T>){
+ const c=credential(req);if(c.user.role!=='ADMIN'||c.user.sportAuthorityMode!=='LEGACY_RU'||c.user.customRoleId)throw denied();assertCentralLegacyAuthority(c.user.sub);
+ return db.$transaction(async tx=>{
+  await tx.$executeRaw`SET LOCAL lock_timeout='3000ms'`;
+  const admin=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id=${c.user.sub} AND role='ADMIN' AND "sportAuthorityMode"='LEGACY_RU' AND "customRoleId" IS NULL AND "isActive" AND "emailVerifiedAt" IS NOT NULL FOR SHARE`;
+  if(admin.length!==1||admin[0].id!==c.user.sub)throw denied();await freshSession(tx,c);return run(tx);
+ },{isolationLevel:'ReadCommitted',maxWait:3000,timeout:10000});
+}

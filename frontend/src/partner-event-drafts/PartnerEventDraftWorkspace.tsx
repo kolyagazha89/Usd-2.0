@@ -6,7 +6,7 @@ import {apiGet,apiPatchOnce,apiPostOnce,type User} from '../api';
 import InternalLink from '../navigation/InternalLink';
 import {canProbeRegionalCalendar,regionalCalendarPath,regionalCountryName} from '../regional-calendar/regional-calendar-model';
 import {partnerEventDraftUiAvailable} from './partner-event-draft-gate';
-import {confirmsProposalCommand,parsePartnerPortfolio,parsePartnerProposal,partnerEventDraftPath,partnerProposalBase,partnerProposalPath,portfolioScopeMatches,proposalCommand,type PartnerPortfolio,type Proposal,type ProposalCommand,type ProposalForm} from './partner-event-draft-model';
+import {civilDateLabel,confirmsProposalCommand,parsePartnerPortfolio,parsePartnerProposal,partnerEventDraftPath,partnerProposalBase,partnerProposalPath,portfolioScopeMatches,proposalCommand,recipientProposalEditable,type PartnerPortfolio,type Proposal,type ProposalCommand,type ProposalForm} from './partner-event-draft-model';
 import '../regional-calendar/regional-calendar.css';
 import './partner-event-draft.css';
 type Editor={prior:Proposal|null;form:ProposalForm};
@@ -19,8 +19,10 @@ const dateFormat=new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',yea
 const initialForm=(p:Proposal|null):ProposalForm=>p?{seasonId:p.seasonId,name:p.name,city:p.city??'',calendarDate:p.calendarDate}:{seasonId:'',name:'',city:'',calendarDate:''};
 export default function PartnerEventDraftWorkspace({user,path,go,onLogout}:{user:User;path:string;go:(path:string)=>void;onLogout:()=>Promise<void>}){
  const headerRef=useHeaderSize('--usd-member-header-size');
+ const requireReviewProof=import.meta.env?.VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE==='proposal-central-review-v1';
  const enabled=path===partnerEventDraftPath&&partnerEventDraftUiAvailable()&&canProbeRegionalCalendar(user);
  const [data,setData]=useState<PartnerPortfolio|null>(null),[state,setState]=useState<State>(enabled?'loading':'denied'),[editor,setEditor]=useState<Editor|null>(null),[detailLoading,setDetailLoading]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const terminalSeen=useRef(new Set<string>());
  const mounted=useRef(false),serial=useRef(0),invalidated=useRef(false),writeLock=useRef(false),pending=useRef<Pending|null>(null);
  const current=(n:number)=>mounted.current&&!invalidated.current&&serial.current===n;
  function clear(next:State='loading'){serial.current++;setData(null);setEditor(null);setDetailLoading(false);setError('');setNotice('');setState(next)}
@@ -35,9 +37,10 @@ export default function PartnerEventDraftWorkspace({user,path,go,onLogout}:{user
    if(operation){
     const receipt=next.items.find(item=>item.operationId===operation.command.operationId)??null;
     const confirmed=portfolioScopeMatches(next,operation.data)&&confirmsProposalCommand(receipt,operation.command,operation.prior,operation.data);
-    setNotice(confirmed?'Черновик подтверждён сервером. Этап не создан и не опубликован.':operation.responseConfirmed?'Ответ о сохранении был подтверждён, но журнал уже изменился. Показано текущее состояние.':'Сохранение не подтверждено. Показан актуальный список; автоматической повторной записи не было.');
+    setNotice(confirmed?(receipt?.review?.decision==='APPROVED_DRAFT'?'Предложение уже рассмотрено: создан неопубликованный черновик этапа.':receipt?.review?.decision==='REJECTED'?'Предложение уже рассмотрено и отклонено.':'Черновик подтверждён сервером. Этап не создан и не опубликован.'):operation.responseConfirmed?'Ответ о сохранении был подтверждён, но журнал уже изменился. Показано текущее состояние.':'Сохранение не подтверждено. Показан актуальный список; автоматической повторной записи не было.');
     pending.current=null;
    }
+   for(const p of next.items)if(p.review)terminalSeen.current.add(p.id);
    setData(next);setState('ready');
   }catch(e){if(current(n)){if(deniedStatus(e)){deny()}else{setState('error');setError('Не удалось сверить предложения. Предыдущие данные не сохранены. Повторите загрузку.')}}}
  }
@@ -53,14 +56,15 @@ export default function PartnerEventDraftWorkspace({user,path,go,onLogout}:{user
   return()=>{mounted.current=false;serial.current++;window.removeEventListener('usd:session-expired',expiry);window.removeEventListener('pagehide',pageHide);window.removeEventListener('pageshow',pageShow);document.removeEventListener('visibilitychange',visibility)};
  },[enabled,user.id,path]);
  async function openEdit(item:Proposal){
-  if(!data||state!=='ready'||busy||detailLoading||writeLock.current||!data.items.some(row=>row.id===item.id))return;
+  if(!recipientProposalEditable(item,requireReviewProof,terminalSeen.current.has(item.id))||!data||state!=='ready'||busy||detailLoading||writeLock.current||!data.items.some(row=>row.id===item.id))return;
   const snapshot=data,n=++serial.current;setDetailLoading(true);setEditor(null);setError('');setNotice('');
   try{
    const p=parsePartnerProposal(await apiGet<unknown>(partnerProposalPath(item.id)),snapshot);
    if(!p||p.id!==item.id||p.seasonId!==item.seasonId||p.replayed||p.generation<item.generation||p.generation===item.generation&&(p.revision!==item.revision||p.receiptDigest!==item.receiptDigest))throw Error('Stale proposal');
    if(!current(n))return;
    setData({...snapshot,items:snapshot.items.map(row=>row.id===p.id?p:row).sort((a,b)=>a.calendarDate.localeCompare(b.calendarDate)||a.id.localeCompare(b.id))});
-   setEditor({prior:p,form:initialForm(p)});
+   if(p.review)terminalSeen.current.add(p.id);
+   if(!recipientProposalEditable(p,requireReviewProof,terminalSeen.current.has(p.id))){setNotice(p.review?'Предложение уже рассмотрено. Редактирование закрыто.':'Сервер не подтвердил статус рассмотрения. Редактирование недоступно.')}else setEditor({prior:p,form:initialForm(p)});
   }catch(e){if(current(n)){
    if([401,403,503].includes(statusOf(e)??0))deny();
    else {setNotice('Черновик изменился или недоступен. Список сверяется с сервером.');void refresh(true)}
@@ -87,11 +91,12 @@ export default function PartnerEventDraftWorkspace({user,path,go,onLogout}:{user
  }
  const seasonFor=(id:string)=>data?.seasons.find(s=>s.id===id);
  const selectedSeason=editor?seasonFor(editor.form.seasonId):null;
+ const selectedDateLabel=selectedSeason&&editor?civilDateLabel(editor.form.calendarDate,selectedSeason.year):null;
  const update=(patch:Partial<ProposalForm>)=>setEditor(old=>old?{...old,form:{...old.form,...patch}}:old);
  return <div className="participant-portal usd-member regional-calendar-workspace partner-draft-workspace">
   <header ref={headerRef} className="participant-portal-header regional-calendar-header"><button type="button" className="secondary-button compact" onClick={()=>go(regionalCalendarPath)}><ArrowLeft size={16} aria-hidden/>К календарю</button><strong>USD · ПРЕДЛОЖЕНИЯ</strong><button type="button" className="secondary-button compact" onClick={()=>void onLogout()}><LogOut size={15} aria-hidden/>Выйти</button></header>
   <main className="participant-portal-main regional-calendar-content partner-draft-content">
-   <section className="participant-section partner-draft-intro"><div className="participant-section-head"><div><span className="eyebrow"><ShieldCheck size={16} aria-hidden/> ЧЕРНОВИКИ · СОБСТВЕННЫЕ</span><h1>Предложения мероприятий</h1>{data&&<p className="partner-draft-scope">{regionalCountryName(data.countryCode)} · Национальная серия</p>}</div>{enabled&&!invalidated.current&&<button type="button" className="secondary-button compact" aria-label="Обновить предложения" onClick={()=>void refresh()} disabled={state==='loading'||busy||detailLoading}><RefreshCw size={15} aria-hidden/>Обновить</button>}</div><p>Предложите название, город и дату для своего сезона. Настоящий этап не создаётся и не публикуется.</p></section>
+   <section className="participant-section partner-draft-intro"><div className="participant-section-head"><div><span className="eyebrow"><ShieldCheck size={16} aria-hidden/> ЧЕРНОВИКИ · СОБСТВЕННЫЕ</span><h1>Предложения мероприятий</h1>{data&&<p className="partner-draft-scope">{regionalCountryName(data.countryCode)} · Национальная серия</p>}</div>{enabled&&!invalidated.current&&<button type="button" className="secondary-button compact" aria-label="Обновить предложения" onClick={()=>void refresh()} disabled={state==='loading'||busy||detailLoading}><RefreshCw size={15} aria-hidden/>Обновить</button>}</div><p>Предложите название, город и дату для своего сезона. Только центральное рассмотрение может создать неопубликованный черновик этапа.</p></section>
    {!enabled?<section className="participant-section" role="status"><h2>Раздел недоступен</h2><p>Ссылка или сборка не разрешает работу с предложениями.</p><InternalLink href={regionalCalendarPath} go={go} className="secondary-button">К календарю</InternalLink></section>:null}
    {enabled&&state==='loading'&&<section className="participant-section" role="status" aria-busy="true">{busy?'Сохраняем предложение…':'Сверяем полномочие и предложения…'}</section>}
    {enabled&&state==='denied'&&<section className="participant-section" role="alert"><h2>Доступ не подтверждён</h2><p>Отдельное полномочие могло быть отозвано или выпуск отключён. После изменения полномочий войдите заново. Другие данные не подставляются.</p></section>}
@@ -108,11 +113,11 @@ export default function PartnerEventDraftWorkspace({user,path,go,onLogout}:{user
        <label>Сезон{editor.prior?<span className="partner-draft-fixed">{selectedSeason?.year} · {selectedSeason?.name}</span>:<select required value={editor.form.seasonId} onChange={event=>update({seasonId:event.target.value,calendarDate:''})}><option value="">Выберите разрешённый сезон</option>{data.seasons.map(s=><option key={s.id} value={s.id}>{s.year} · {s.name}</option>)}</select>}</label>
        <label>Название<input required maxLength={160} value={editor.form.name} onChange={event=>update({name:event.target.value})}/></label>
        <label>Город (необязательно)<input maxLength={120} value={editor.form.city} onChange={event=>update({city:event.target.value})}/></label>
-       <label>Дата проведения<input type="date" required disabled={!selectedSeason} min={selectedSeason?selectedSeason.year+'-01-01':undefined} max={selectedSeason?selectedSeason.year+'-12-31':undefined} value={editor.form.calendarDate} onChange={event=>update({calendarDate:event.target.value})}/></label>
+       <label>Дата проведения<input type="date" required disabled={!selectedSeason} min={selectedSeason?selectedSeason.year+'-01-01':undefined} max={selectedSeason?selectedSeason.year+'-12-31':undefined} value={editor.form.calendarDate} onChange={event=>update({calendarDate:event.target.value})}/>{selectedDateLabel&&<small role="status">Дата: {selectedDateLabel}</small>}</label>
       </fieldset>
       <div className="partner-draft-actions"><button type="submit" className="primary-button" disabled={!preview||busy}><Save size={16} aria-hidden/>Сохранить черновик</button><button type="button" className="secondary-button" disabled={busy} onClick={()=>setEditor(null)}>Отмена</button></div>
      </form>}
-     {!data.items.length&&!editor?<div className="partner-draft-empty"><CalendarDays size={28} aria-hidden/><strong>Предложений пока нет</strong><p>{data.seasons.length?'Создайте первый черновик в доступном сезоне.':'Дождитесь открытия активного сезона.'}</p></div>:<div className="partner-draft-rows">{data.items.map(item=><article key={item.id} className="partner-draft-row"><div className="partner-draft-date"><CalendarDays size={17} aria-hidden/><time dateTime={item.calendarDate}>{dateFormat.format(new Date(item.calendarDate+'T12:00:00Z'))}</time></div><div className="partner-draft-row-main"><span className="partner-draft-badge">Черновик предложения</span><h3>{item.name}</h3><span>{seasonFor(item.seasonId)?.year} · {seasonFor(item.seasonId)?.name}</span><span><MapPin size={14} aria-hidden/>{item.city??'Город не указан'}</span></div><button type="button" className="secondary-button compact" disabled={busy||detailLoading||!!editor||item.generation>=256} onClick={()=>void openEdit(item)}><Edit3 size={15} aria-hidden/>Редактировать</button></article>)}</div>}
+     {!data.items.length&&!editor?<div className="partner-draft-empty"><CalendarDays size={28} aria-hidden/><strong>Предложений пока нет</strong><p>{data.seasons.length?'Создайте первый черновик в доступном сезоне.':'Дождитесь открытия активного сезона.'}</p></div>:<div className="partner-draft-rows">{data.items.map(item=><article key={item.id} className="partner-draft-row"><div className="partner-draft-date"><CalendarDays size={17} aria-hidden/><time dateTime={item.calendarDate}>{dateFormat.format(new Date(item.calendarDate+'T12:00:00Z'))}</time></div><div className="partner-draft-row-main"><span className="partner-draft-badge">{item.review?.decision==='APPROVED_DRAFT'?'Создан неопубликованный черновик этапа':item.review?.decision==='REJECTED'?'Отклонено':(!recipientProposalEditable(item,requireReviewProof,terminalSeen.current.has(item.id)))?'Статус рассмотрения не подтверждён':'Черновик предложения'}</span><h3>{item.name}</h3><span>{seasonFor(item.seasonId)?.year} · {seasonFor(item.seasonId)?.name}</span><span><MapPin size={14} aria-hidden/>{item.city??'Город не указан'}</span>{item.review?.reason&&<span>{item.review.reason}</span>}</div><button type="button" className="secondary-button compact" disabled={busy||detailLoading||!!editor||item.generation>=256||!recipientProposalEditable(item,requireReviewProof,terminalSeen.current.has(item.id))} onClick={()=>void openEdit(item)}><Edit3 size={15} aria-hidden/>Редактировать</button></article>)}</div>}
     </section>
    </>}
   </main>

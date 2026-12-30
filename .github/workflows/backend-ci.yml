@@ -329,6 +329,14 @@ jobs:
           createdb -T usd_market_template usd_partner_event_draft
           trap 'dropdb --if-exists usd_partner_event_draft' EXIT
           npm run test:e2e -- --runInBand --runTestsByPath test/partner-event-draft.e2e-spec.ts
+      - name: Verify partner proposal central review and post-contract DRAFT conversion on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_partner_event_draft
+          USD_PARTNER_EVENT_REVIEW_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_partner_event_draft
+          trap 'dropdb --if-exists usd_partner_event_draft' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/partner-event-draft-review.e2e-spec.ts
       - name: Verify mixed regional capability erasure and rollback on PostgreSQL 18
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_regional_capabilities_mixed

@@ -18,6 +18,7 @@ const instant=(v:unknown):v is string=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T
 const text=(v:unknown,max:number):string|null=>typeof v==='string'&&!/[\p{Cc}\p{Bidi_Control}]/u.test(v)&&v.trim().normalize('NFC').length>0&&v.trim().normalize('NFC').length<=max?v.trim().normalize('NFC'):null;
 const canonicalText=(v:unknown,max:number):v is string=>typeof v==='string'&&text(v,max)===v;
 const civil=(v:unknown,year:number):v is string=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number(v.slice(0,4))===year&&Number.isFinite(Date.parse(v+'T12:00:00Z'))&&new Date(v+'T12:00:00Z').toISOString().slice(0,10)===v;
+export const civilDateLabel=(value:unknown,year:number)=>civil(value,year)?new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(value+'T12:00:00Z')):null;
 type Scope={countryCode:string;seriesCode:string};
 type Preparation=Scope&{calendarOperationId:string;calendarReceiptDigest:string;draftRevision:string;policyDigest:string};
 export type AuthorityKind='ACTIVE_DRAFT_ONLY'|'REVOKED_DRAFT_ONLY';
@@ -72,15 +73,24 @@ export function confirmsAuthorityHistory(previous:AuthorityReceipt|null,next:Par
   previous.status==='ACTIVE_DRAFT_ONLY'&&next.status==='REVOKED_DRAFT_ONLY'&&next.generation===2&&next.previousOperationId===previous.operationId&&next.previousReceiptDigest===previous.receiptDigest;
 }
 export type PartnerSeason={id:string;year:number;name:string};
-export type Proposal=Scope&{id:string;seasonId:string;name:string;city:string|null;calendarDate:string;revision:string;generation:number;operationId:string;receiptDigest:string;updatedAt:string;status:'PROPOSAL_DRAFT';replayed:boolean};
+export type RecipientReview={decision:'APPROVED_DRAFT'|'REJECTED';stageId:string|null;reason:string|null};
+export type Proposal=Scope&{id:string;seasonId:string;name:string;city:string|null;calendarDate:string;revision:string;generation:number;operationId:string;receiptDigest:string;updatedAt:string;status:'PROPOSAL_DRAFT';replayed:boolean;review:RecipientReview|null;reviewKnown:boolean};
+export const recipientProposalEditable=(p:Proposal,requireReviewProof:boolean,terminalSeen=false)=>!p.review&&!terminalSeen&&(!requireReviewProof||p.reviewKnown);
 export type PartnerPortfolio=Scope&{seasons:PartnerSeason[];items:Proposal[];limit:128};
 export const portfolioScopeMatches=(a:Scope,b:Scope)=>a.countryCode===b.countryCode&&a.seriesCode===b.seriesCode;
 const proposalKeys=['id','seasonId','countryCode','seriesCode','name','city','calendarDate','revision','generation','operationId','receiptDigest','updatedAt','status','replayed',...flags];
 export function parsePartnerProposal(raw:unknown,scope:Pick<PartnerPortfolio,'countryCode'|'seriesCode'|'seasons'>):Proposal|null{
- if(!object(raw)||!exact(raw,proposalKeys)||!hasFlags(raw)||!uuid(raw.id)||!id(raw.seasonId)||raw.countryCode!==scope.countryCode||raw.seriesCode!==scope.seriesCode||
+ if(!object(raw)||!(exact(raw,proposalKeys)||exact(raw,[...proposalKeys,'review']))||!hasFlags(raw)||!uuid(raw.id)||!id(raw.seasonId)||raw.countryCode!==scope.countryCode||raw.seriesCode!==scope.seriesCode||
    !canonicalText(raw.name,160)||(raw.city!==null&&!canonicalText(raw.city,120))||!uuid(raw.revision)||!integer(raw.generation,1,256)||!uuid(raw.operationId)||!digest(raw.receiptDigest)||!instant(raw.updatedAt)||raw.status!=='PROPOSAL_DRAFT'||typeof raw.replayed!=='boolean')return null;
+ const reviewKnown=Object.hasOwn(raw,'review');let review:RecipientReview|null=null;
+ if(reviewKnown&&raw.review!==null){
+  const r=raw.review;if(!object(r)||!exact(r,['decision','stageId','reason'])||(r.reason!==null&&!canonicalText(r.reason,1000)))return null;
+  if(r.decision==='APPROVED_DRAFT'){if(!uuid(r.stageId))return null}
+  else if(r.decision!=='REJECTED'||r.stageId!==null||!canonicalText(r.reason,1000))return null;
+  review={decision:r.decision,stageId:r.stageId as string|null,reason:r.reason as string|null};
+ }
  const season=scope.seasons.find(s=>s.id===raw.seasonId);if(!season||!civil(raw.calendarDate,season.year))return null;
- return {id:raw.id,seasonId:raw.seasonId,countryCode:scope.countryCode,seriesCode:scope.seriesCode,name:raw.name,city:raw.city as string|null,calendarDate:raw.calendarDate,revision:raw.revision,generation:raw.generation,operationId:raw.operationId,receiptDigest:raw.receiptDigest,updatedAt:raw.updatedAt,status:'PROPOSAL_DRAFT',replayed:raw.replayed};
+ return {id:raw.id,seasonId:raw.seasonId,countryCode:scope.countryCode,seriesCode:scope.seriesCode,name:raw.name,city:raw.city as string|null,calendarDate:raw.calendarDate,revision:raw.revision,generation:raw.generation,operationId:raw.operationId,receiptDigest:raw.receiptDigest,updatedAt:raw.updatedAt,status:'PROPOSAL_DRAFT',replayed:raw.replayed,review,reviewKnown};
 }
 export function parsePartnerPortfolio(raw:unknown):PartnerPortfolio|null{
  if(!object(raw)||!exact(raw,['countryCode','seriesCode','seasons','items','limit',...flags])||!hasFlags(raw)||!country(raw.countryCode)||!series(raw.seriesCode)||raw.limit!==128||
@@ -103,7 +113,7 @@ export function proposalCommand(data:PartnerPortfolio|null,prior:Proposal|null,f
  const season=data.seasons.find(s=>s.id===form.seasonId);const name=text(form.name,160),city=form.city.trim()?text(form.city,120):null;
  if(!season||!name||(form.city.trim()&&!city)||!civil(form.calendarDate,season.year))return null;
  if(prior){
-  if(!portfolioScopeMatches(prior,data)||prior.seasonId!==season.id||prior.generation>=256||!uuid(prior.revision)||(prior.name===name&&prior.city===city&&prior.calendarDate===form.calendarDate))return null;
+  if(prior.review||!portfolioScopeMatches(prior,data)||prior.seasonId!==season.id||prior.generation>=256||!uuid(prior.revision)||(prior.name===name&&prior.city===city&&prior.calendarDate===form.calendarDate))return null;
   return {operationId,expectedRevision:prior.revision,name,city,calendarDate:form.calendarDate};
  }
  if(data.items.length>=data.limit)return null;

@@ -23,6 +23,8 @@ const labels: Record<string, string> = {
   partnerEventDraftAuthorityActs: "Квитанции полномочий партнёра, созданные администратором (автор будет обезличен)",
   partnerEventDraftProposals: "Предложения мероприятий партнёра",
   partnerEventDraftOperations: "История изменений предложений мероприятий",
+  partnerProposalReviews: "Решения по предложениям партнёра (удалятся; созданные этапы сохранятся)",
+  partnerProposalReviewActs: "Решения по предложениям, принятые этим администратором (автор будет обезличен)",
   regionalJudgeInspectionReceipts: "Квитанции полномочий судьи (удалятся)",
   regionalJudgeInspectionActs: "Квитанции полномочий, созданные администратором (автор будет обезличен)",
   teamMemberships: "Привязки к командам",

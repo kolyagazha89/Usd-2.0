@@ -1,3 +1,4 @@
+import {PartnerEventDraftReviewController} from './partner-event-draft-review.controller';
 import {PartnerEventDraftController} from './partner-event-draft.controller';
 import { Module } from '@nestjs/common';
 import { CompetitionContextsController } from './competition-contexts.controller';
@@ -13,7 +14,7 @@ import { PublicRegionalPerformanceReadController } from './public-regional-perfo
 import { PublicCalendarV1Controller } from './public-calendar-v1.controller';
 
 @Module({
-  controllers: [PartnerEventDraftController, RegionalJudgeInspectionController, RegionalStaffActiveReadController, RegionalStaffActivationHoldController, CompetitionContextsController, ScopedPublicReadPreviewController, RegionalDraftReadinessController, ScopedStageDraftEditController, RegionalPublicPerformancePreviewController, PublicRegionalPerformanceReadController, PublicCalendarV1Controller],
+  controllers: [PartnerEventDraftReviewController, PartnerEventDraftController, RegionalJudgeInspectionController, RegionalStaffActiveReadController, RegionalStaffActivationHoldController, CompetitionContextsController, ScopedPublicReadPreviewController, RegionalDraftReadinessController, ScopedStageDraftEditController, RegionalPublicPerformancePreviewController, PublicRegionalPerformanceReadController, PublicCalendarV1Controller],
   providers: [CompetitionContextsService],
 })
 export class CompetitionContextsModule {}

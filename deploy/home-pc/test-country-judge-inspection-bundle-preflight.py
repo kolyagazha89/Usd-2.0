@@ -31,7 +31,15 @@ class JudgeInspectionBundleTest(unittest.TestCase):
             partner_spec=importlib.util.spec_from_file_location("combined_review_for_judge_fixture",HERE/"country-partner-proposal-bundle-preflight.py")
             partner=importlib.util.module_from_spec(partner_spec)
             partner_spec.loader.exec_module(partner)
-            partner.classify(original,cls.rows,cls.lock,cls.lock,mode=partner.MODES[1])
+            if len(cls.rows)==partner.FULL_COUNT:
+                partner.classify(original,cls.rows,cls.lock,cls.lock,mode=partner.MODES[1])
+            else:
+                review_spec=importlib.util.spec_from_file_location("central_review_for_prefix_fixture",HERE/"country-partner-central-review-bundle-preflight.py")
+                review=importlib.util.module_from_spec(review_spec)
+                review_spec.loader.exec_module(review)
+                review.classify(original,cls.rows,cls.lock,cls.lock)
+                with unittest.TestCase().assertRaises(partner.Refused):
+                    partner.classify(original,cls.rows,cls.lock,cls.lock,mode=partner.MODES[1])
             with unittest.TestCase().assertRaises(m.Refused):
                 m.classify(original,cls.rows,cls.lock,cls.lock)
             cls.combined=cls.rows
@@ -55,7 +63,7 @@ class JudgeInspectionBundleTest(unittest.TestCase):
 
     def test_combined_never_admitted_by_judge_profile(self):
         if self.combined is None:self.skipTest("Exact earlier 165 source; no partner SQL")
-        self.assertEqual(len(self.combined),166)
+        self.assertIn(len(self.combined),(166,167))
         with self.assertRaises(m.Refused):self.classify(self.old,self.combined)
 
     def classify(self, old, rows, after_ten=False):

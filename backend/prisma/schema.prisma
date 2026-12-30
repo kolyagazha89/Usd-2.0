@@ -46,6 +46,8 @@ model User {
   regionalJudgeInspectionActs RegionalJudgeInspectionAuthority[] @relation("RegionalJudgeInspectionActor")
   partnerEventDraftAuthorityReceipts PartnerEventDraftAuthority[] @relation("PartnerDraftAuthorityTarget")
   partnerEventDraftAuthorityActs PartnerEventDraftAuthority[] @relation("PartnerDraftAuthorityActor")
+  partnerEventDraftReviewsOwned PartnerEventDraftReview[] @relation("PartnerDraftReviewOwner")
+  partnerEventDraftReviewsActed PartnerEventDraftReview[] @relation("PartnerDraftReviewActor")
   partnerEventDraftProposals PartnerEventDraftProposal[]
   partnerEventDraftOperations PartnerEventDraftOperation[]
   isActive                 Boolean                  @default(true)
@@ -884,6 +886,7 @@ model Stage {
   registrationNumbers   RegistrationNumber[]
   participantInspections ParticipantStageInspection[]
 
+  partnerEventDraftReview PartnerEventDraftReview?
   @@unique([seasonId, stageNumber])
   @@index([seasonId])
   @@index([date])
@@ -2033,6 +2036,7 @@ model PartnerEventDraftProposal {
   season Season @relation(fields:[seasonId],references:[id],onDelete:Restrict,onUpdate:Restrict)
   series CompetitionSeries @relation(fields:[seriesCode,countryCode],references:[code,countryCode],onDelete:Restrict,onUpdate:Restrict,map:"PartnerEventDraftProposal_series_scope_fkey")
   operations PartnerEventDraftOperation[]
+  review PartnerEventDraftReview?
   @@index([ownerId])
   @@index([seasonId])
   @@index([seriesCode,countryCode],map:"PartnerEventDraftProposal_series_scope_idx")
@@ -2060,6 +2064,39 @@ model PartnerEventDraftOperation {
   proposal PartnerEventDraftProposal @relation(fields:[proposalId],references:[id],onDelete:Cascade,onUpdate:Restrict)
   @@unique([proposalId,generation])
   @@index([ownerId])
+}
+
+enum PartnerEventDraftReviewDecision {
+  APPROVED_DRAFT
+  REJECTED
+}
+model PartnerEventDraftReview {
+  operationId String @id @db.Uuid
+  proposalId String @unique @db.Uuid
+  ownerId String
+  reviewerId String?
+  decision PartnerEventDraftReviewDecision
+  proposalRevision String @db.Uuid
+  proposalGeneration Int
+  proposalReceiptDigest String @db.Char(64)
+  authorityOperationId String @db.Uuid
+  seasonId String
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  stageId String? @unique
+  stageNumber Int?
+  stageUpdatedAt DateTime? @db.Timestamptz(3)
+  reason String? @db.VarChar(1000)
+  releaseSha String @db.Char(40)
+  requestDigest String @db.Char(64)
+  receiptDigest String @db.Char(64)
+  createdAt DateTime @db.Timestamptz(3)
+  proposal PartnerEventDraftProposal @relation(fields:[proposalId],references:[id],onDelete:Cascade,onUpdate:Restrict)
+  owner User @relation("PartnerDraftReviewOwner",fields:[ownerId],references:[id],onDelete:Cascade,onUpdate:Restrict)
+  reviewer User? @relation("PartnerDraftReviewActor",fields:[reviewerId],references:[id],onDelete:SetNull,onUpdate:Restrict)
+  stage Stage? @relation(fields:[stageId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  @@index([ownerId])
+  @@index([reviewerId])
 }
 
 enum RegistrationSource {
