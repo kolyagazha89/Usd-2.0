@@ -11,28 +11,33 @@ const published = (id:string,stageId:string,place:number|null=1) => ({
  registrationClass:{class:{id:'class-1',name:'SPL Limited 2.0',direction:{name:'SPL'}}},
 });
 
+const doc='legal-document-photoProfileConsent-team-test';
+const legal={legalApproved:true,legalVersion:'1',documents:{photoProfileConsent:{url:'/doc',targetId:doc}}};
+const member=(id:string,results=true)=>({participant:{id,isPublic:true,publicationConsentAt:new Date(),publicationConsentVersion:'publication-v1@'+doc,publicationConsent:{identity:true,team:true,results}}});
+function withConsent(db:any) {db.siteSettings={findUnique:async()=>({legal})};db.$transaction=async(fn:any)=>fn(db);return db;}
+
 describe('published team-stage performances',()=>{
- const db:any={
+ const db:any=withConsent({
   team:{findUnique:jest.fn()},
   result:{findMany:jest.fn()},
- };
+ });
  const service=new TeamsService(db);
  beforeEach(()=>{
   jest.clearAllMocks();
   db.team.findUnique.mockResolvedValue({
    id:'team-1',name:'Team USD',
-   memberships:[{participantId:'participant-1'}],
+   memberships:[member('participant-1'),member('denied',false)],
   });
   db.result.findMany.mockResolvedValue([published('r1','stage-1',1),published('r2','stage-1',2),published('r3','stage-2',null)]);
  });
 
- it('includes approved members in official stage results regardless of public profile visibility',async()=>{
+ it('includes only currently consenting approved members in derived results',async()=>{
   const result=await service.publicStageAchievements('team-1');
   expect(db.team.findUnique).toHaveBeenCalledWith(expect.objectContaining({
    where:{id:'team-1'},
    select:expect.objectContaining({
     memberships:expect.objectContaining({
-     where:{status:'APPROVED'},
+     where:{status:'APPROVED',participant:{isPublic:true,mergeAsSource:{is:null}}},
     }),
    }),
   }));
@@ -79,10 +84,10 @@ describe('published team-stage performances',()=>{
 
 describe('team current-roster analytics boundaries',()=>{
   it('counts distinct people and individual prize places without mixing incompatible units',async()=>{
-    const db:any={
-      team:{findUnique:jest.fn().mockResolvedValue({id:'t',name:'T',memberships:[{participantId:'p1'},{participantId:'p2'}]})},
+    const db:any=withConsent({
+      team:{findUnique:jest.fn().mockResolvedValue({id:'t',name:'T',memberships:[member('p1'),member('p2')]})},
       result:{findMany:jest.fn()},
-    };
+    });
     db.result.findMany.mockResolvedValue([
       {...published('a','s1',1),registration:{...published('a','s1').registration,participant:{id:'p1',firstName:'A',lastName:'B'}}},
       {...published('b','s1',3),registration:{...published('b','s1').registration,participant:{id:'p2',firstName:'C',lastName:'D'}},registrationClass:{class:{name:'Gate',direction:{name:'BFSPL'}}}},
