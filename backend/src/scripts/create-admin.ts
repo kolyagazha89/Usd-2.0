@@ -2,7 +2,7 @@ import 'dotenv/config';
 
 import * as bcrypt from 'bcrypt';
 import { passwordPolicyError } from '../auth/password-policy';
-import { PrismaPg } from '@prisma/adapter-pg';
+import { createUtcPrismaAdapter } from '../prisma/utc-prisma-adapter';
 import { PrismaClient } from '../generated/prisma/client';
 
 function requiredEnv(name: string): string {
@@ -19,9 +19,7 @@ async function main() {
   const policyError = passwordPolicyError(password);
   if (policyError) throw new Error(policyError);
 
-  const adapter = new PrismaPg({
-    connectionString: requiredEnv('DATABASE_URL'),
-  });
+  const adapter = createUtcPrismaAdapter(requiredEnv('DATABASE_URL'));
 
   const prisma = new PrismaClient({ adapter });
 

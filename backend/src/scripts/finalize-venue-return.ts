@@ -1,6 +1,6 @@
 import {russianStageWhere} from '../common/sporting-scope';
 import 'dotenv/config';
-import { PrismaPg } from '@prisma/adapter-pg';
+import { createUtcPrismaAdapter } from '../prisma/utc-prisma-adapter';
 import { PrismaClient } from '../generated/prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { ResultsRankingService } from '../results/results-ranking.service';
@@ -61,7 +61,7 @@ export async function finalizeVenueStage(stageId: string, connectionString: stri
     throw new Error('Нужны проверенный stageId и центральная DATABASE_URL');
   }
   return withVenueDerivedStageLock(stageId,connectionString,async()=>{
-   const prisma=new PrismaClient({adapter:new PrismaPg({connectionString})});
+   const prisma=new PrismaClient({adapter:createUtcPrismaAdapter(connectionString)});
    try {
     const database=await prisma.$queryRawUnsafe<Array<{dbname:string}>>(
       'SELECT current_database() AS dbname');

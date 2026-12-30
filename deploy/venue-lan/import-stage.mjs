@@ -12,7 +12,8 @@
  */
 import {randomUUID} from 'node:crypto';
 import {readFile,stat} from 'node:fs/promises';
-import {resolve} from 'node:path';
+import {readFileSync} from 'node:fs';
+import {dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {verifyVenueStageHandoff} from './verify-stage-package.mjs';
@@ -366,6 +367,44 @@ const sortById=(a,b)=>a.id.localeCompare(b.id);
 /** Never migrate or judge with the bootstrap PostgreSQL superuser.
  * A copied old venue_db volume may still have the unsafe historical owner.
  */
+// LAN scripts can be mounted into a retained, older API image independently
+// of its lockfile. Old pg-pool can silently ignore onConnect. Inspect the
+// exact transitive packages resolved from the adapter entry (not hoisted
+// top-level lookalikes) and fail before constructing an unsupported pool.
+function resolvedPackage(dependencyRequire,name){
+ const entry=dependencyRequire.resolve(name);
+ let directory=dirname(entry);
+ for(;;){
+  try{
+   const manifest=JSON.parse(readFileSync(resolve(directory,'package.json'),'utf8'));
+   if(manifest.name===name)return {entry,version:manifest.version};
+  }catch(error){if(error?.code!=='ENOENT')throw error;}
+  const parent=dirname(directory);
+  if(parent===directory)throw new Error('USD VENUE UTC runtime package is missing');
+  directory=parent;
+ }
+}
+function assertVenueUtcRuntime(dependencyRequire){
+ try{
+  const adapter=resolvedPackage(dependencyRequire,'@prisma/adapter-pg');
+  const pg=resolvedPackage(createRequire(adapter.entry),'pg');
+  const pool=resolvedPackage(createRequire(pg.entry),'pg-pool');
+  // These exact versions were independently exercised with native PostgreSQL
+  // and a real awaited hook. A dependency upgrade needs the same proof.
+  if(adapter.version==='7.10.1'&&pg.version==='8.23.1'&&pool.version==='3.14.0')return;
+ }catch{/* No package path, environment or connection details in operator output. */}
+ throw new Error('USD VENUE UTC runtime is unsupported; install the matching reviewed API image and kit');
+}
+// Keep the helper in the already-mounted importer, without a new mount or
+// loosening the existing LAN URL fences. Preserve the URL completely opaque.
+export function venueUtcPoolConfig(connectionString,dependencyRequire){
+ assertVenueUtcRuntime(dependencyRequire);
+ return {connectionString,onConnect:async client=>{
+  const result=await client.query({text:"SELECT pg_catalog.set_config('TimeZone','UTC',false) AS timezone",query_timeout:5000});
+  if(result.rows.length!==1||result.rows[0].timezone!=='UTC')throw new Error('USD database UTC session initialization failed');
+ }};
+}
+
 export async function assertVenueDatabaseRole(tx){
  const roles=await tx.$queryRawUnsafe('SELECT rolsuper FROM pg_roles WHERE rolname = current_user');
  if(!Array.isArray(roles)||roles.length!==1||roles[0].rolsuper!==false)
@@ -995,7 +1034,7 @@ async function main(){
  const require=createRequire(import.meta.url);
  const {PrismaPg}=require('@prisma/adapter-pg');
  const {PrismaClient}=require('/app/dist/generated/prisma/client.js');
- const prisma=new PrismaClient({adapter:new PrismaPg({connectionString:process.env.DATABASE_URL})});
+ const prisma=new PrismaClient({adapter:new PrismaPg(venueUtcPoolConfig(process.env.DATABASE_URL,require))});
  try{
   if(mode==='--check-uninstalled'){
    const stageId=signed.snapshot.stageId;

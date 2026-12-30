@@ -1,13 +1,11 @@
 import 'dotenv/config';
 
 import * as bcrypt from 'bcrypt';
-import { PrismaPg } from '@prisma/adapter-pg';
+import { createUtcPrismaAdapter } from '../src/prisma/utc-prisma-adapter';
 import { PrismaClient } from '../src/generated/prisma/client';
 import {ensureRussianSeasonByYear} from '../src/common/season-year-scope';
 
-const adapter = new PrismaPg({
-  connectionString: process.env.DATABASE_URL!,
-});
+const adapter = createUtcPrismaAdapter(process.env.DATABASE_URL!);
 
 const prisma = new PrismaClient({ adapter });
 

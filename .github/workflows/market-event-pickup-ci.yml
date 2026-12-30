@@ -7,6 +7,8 @@ on:
     branches: [main]
     paths:
       - "backend/prisma/**"
+      - "backend/src/prisma/**"
+      - "backend/package-lock.json"
       - "backend/src/auth/roles.guard.ts"
       - "backend/src/market/**"
       - "backend/test/market-event-pickup.e2e-spec.ts"
