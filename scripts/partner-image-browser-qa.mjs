@@ -79,11 +79,11 @@ try{
    if(await cookies.isVisible())await cookies.click();
    const edit=()=>page.locator('tr').filter({hasText:'Aura Sound Equipment'}).getByTitle('Изменить').click();
    await edit();
-   // Every tier previews exactly the public card renderer; the current tier
+   // Every available tier previews exactly the public card renderer; the current tier
    // is first, and changing the category must not mutate other CMS partners.
    const gallery=page.locator('.partner-image-preview-gallery');
-   assert.equal(await gallery.locator('[data-preview-tier]').count(),4);
-   for(const tier of ['GENERAL','PREMIUM','REGULAR','STUDIO']){
+   assert.equal(await gallery.locator('[data-preview-tier]').count(),3);
+   for(const tier of ['GENERAL','PREMIUM','REGULAR']){
     const item=gallery.locator('[data-preview-tier="'+tier+'"]');
     assert.equal(await item.count(),1);
     assert.equal(await item.locator('.usd-partner-card--'+tier.toLowerCase()).count(),1);
@@ -97,8 +97,8 @@ try{
    assert.equal(await page.locator('[name="imageScale"]').inputValue(),'105');
    const previewFits=await gallery.locator('.partner-image-frame img').evaluateAll(imgs=>
     imgs.map(img=>({fit:getComputedStyle(img).objectFit,radius:getComputedStyle(img).borderTopLeftRadius})));
-   assert.equal(previewFits.length,4);
-   assert.ok(previewFits.every(v=>v.fit==='cover'&&v.radius!=='0px'),'all four previews share current banner/corner settings');
+   assert.equal(previewFits.length,3);
+   assert.ok(previewFits.every(v=>v.fit==='cover'&&v.radius!=='0px'),'all available previews share current banner/corner settings');
    await assertViewport();
    if([390,1440].includes(width)){
     await page.evaluate(()=>scrollTo(0,0));
@@ -203,15 +203,30 @@ try{
    assert.match(await studios.textContent(),/Студия Тест/);
    assert.doesNotMatch(await page.locator('.usd-partner-tier--regular').textContent(),/Студия Тест/);
    await page.goto(base+'/admin/partners',{waitUntil:'networkidle'});
+   // Existing studio cards keep the studio preview; ordinary partners never
+   // receive an unavailable category in either the dropdown or preview grid.
+   await page.getByRole('button',{name:'Редактировать партнёра Студия Тест',exact:true}).click();
+   assert.equal(await page.locator('.partner-image-preview-gallery [data-preview-tier]').count(),4);
+   assert.equal(await page.locator('.partner-image-preview-gallery [data-preview-tier="STUDIO"][data-selected="true"]').count(),1);
+   await page.getByRole('button',{name:'К списку',exact:true}).click();
    await page.getByRole('button',{name:'Добавить партнёра'}).click();
-   await page.getByLabel('Название',{exact:true}).fill('Новая студия');
-   await page.locator('.resource-editor-page select').first().selectOption('STUDIO');
+   await page.getByLabel('Название',{exact:true}).fill('Новый обычный партнёр');
+   assert.equal(await page.locator('.resource-editor-page select').first().locator('option[value="STUDIO"]').count(),0);
+   assert.equal(await page.getByRole('link',{name:'Перейти к заявкам студий'}).getAttribute('href'),'/admin/partners?section=usd-pro');
+   assert.ok((await page.getByRole('link',{name:'Перейти к заявкам студий'}).getAttribute('class')).includes('secondary-button'));
+   assert.equal(await page.locator('.partner-image-preview-gallery [data-preview-tier]').count(),3);
+   assert.equal(await page.locator('.partner-image-preview-gallery [data-preview-tier="STUDIO"]').count(),0);
+   if([390,1440].includes(width))await page.screenshot({path:path.join(output,`studio-admission-admin-${width}.png`),fullPage:true});
    await page.getByLabel('Опубликован на сайте').check();
    await page.getByRole('button',{name:'Сохранить партнёра',exact:true}).click();
-   await page.locator('.data-table tr').filter({hasText:'Новая студия'}).waitFor();
-   assert.equal(settings.partners.find(item=>item.name==='Новая студия')?.tier,'STUDIO');
+   await page.locator('.data-table tr').filter({hasText:'Новый обычный партнёр'}).waitFor();
+   assert.equal(settings.partners.find(item=>item.name==='Новый обычный партнёр')?.tier,'REGULAR');
+   await page.getByRole('button',{name:'Редактировать партнёра Новый обычный партнёр',exact:true}).click();
+   assert.equal(await page.locator('.resource-editor-page select').first().locator('option[value="STUDIO"]').count(),0);
+   assert.equal(await page.locator('.partner-image-preview-gallery [data-preview-tier="STUDIO"]').count(),0);
+   await page.getByRole('button',{name:'К списку',exact:true}).click();
    await page.goto(base+'/partners',{waitUntil:'networkidle'});
-   assert.equal(await page.locator('.usd-partner-tier--studio .usd-partner-card').count(),5);
+   assert.equal(await page.locator('.usd-partner-tier--studio .usd-partner-card').count(),4);
    await assertViewport();
    if([390,1440].includes(width))await page.screenshot({path:path.join(output,`studio-partners-${width}.png`),fullPage:true});
 
@@ -234,9 +249,9 @@ try{
    assert.equal(await page.locator('.u-home-partners .usd-partner-carousel').count(),2);
    assert.equal(await page.locator('.u-home-partners .usd-partner-tier--regular .usd-partner-carousel').count(),1);
    assert.equal(await page.locator('.u-home-partners .usd-partner-tier--studio .usd-partner-carousel').count(),1);
-   assert.equal(await page.locator('.u-home-partners .usd-partner-tier--studio .usd-partner-carousel .usd-partner-card').count(),5);
+   assert.equal(await page.locator('.u-home-partners .usd-partner-tier--studio .usd-partner-carousel .usd-partner-card').count(),4);
    assert.equal(await page.locator('.u-home-partners .usd-partner-tier--premium .usd-partner-carousel').count(),0);
-   assert.equal(await page.locator('.u-home-partners .usd-partner-tier--regular .usd-partner-carousel .usd-partner-card').count(),4);
+   assert.equal(await page.locator('.u-home-partners .usd-partner-tier--regular .usd-partner-carousel .usd-partner-card').count(),5);
    for(const tier of ['regular','studio']){
     const rail=page.locator('.u-home-partners .usd-partner-tier--'+tier+' .usd-partner-carousel');
     const railMetrics=await rail.evaluate(node=>({
