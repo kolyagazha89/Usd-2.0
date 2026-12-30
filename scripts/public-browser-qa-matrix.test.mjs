@@ -166,7 +166,7 @@ test('combined regional role QA remains independent, normal and fixture-gated on
 
 
 test('central proposal review has an independent normal and gated browser matrix with exact recipient proof',()=>{
- const reviewJob=workflow.split('  candidate-partner-central-review:')[1]?.split('  candidate-market-commercial:')[0];
+ const reviewJob=workflow.split('  candidate-partner-central-review:')[1]?.split('  candidate-regional-intake-measurement:')[0];
  assert.ok(reviewJob);
  assert.match(reviewJob,/engine: \[chromium, webkit\]/);
  assert.match(reviewJob,/mode: \[normal, gated\]/);
@@ -180,4 +180,15 @@ test('central proposal review has an independent normal and gated browser matrix
  assert.match(reviewJob,/USD_QA_PARTNER_EVENT_DRAFT_UI:[^\n]+\n\s+USD_QA_PARTNER_PROPOSAL_REVIEW_UI:[^\n]+\n\s+USD_QA_OUT: candidate-partner-review\/recipient\n\s+run: node scripts\/partner-event-draft-browser-qa\.mjs/);
  assert.doesNotMatch(reviewJob,/continue-on-error|self-hosted|api\.usd-russia\.ru/);
  assert.match(reviewJob,/if: always\(\)/);
+});
+
+
+test('measurement and national intake candidate gates stay independent and default off',()=>{
+ const job=workflow.split('  candidate-regional-intake-measurement:')[1]?.split('  candidate-market-commercial:')[0];assert.ok(job);
+ assert.match(job,/engine: \[chromium, webkit\]/);assert.match(job,/mode: \[normal, gated\]/);assert.match(job,/USD_QA_WIDTHS: '375,390,430,768,1024,1440,1920'/);
+ assert.match(job,/env -u VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE[^\n]+-u VITE_USD_REGIONAL_JUDGE_MEASUREMENT_RELEASE -u VITE_USD_NATIONAL_INTAKE_PREVIEW/);
+ assert.match(job,/VITE_USD_REGIONAL_JUDGE_MEASUREMENT_RELEASE: private-pending-measurement-v1/);assert.match(job,/VITE_USD_NATIONAL_INTAKE_PREVIEW: national-intake-readiness-v1/);
+ assert.match(job,/node scripts\/public-entry-budget\.mjs/);
+ for(const script of ['regional-judge-measurement-authority-browser-qa','regional-judge-measurement-recipient-browser-qa','national-intake-readiness-browser-qa'])assert.ok(job.includes('run: node scripts/'+script+'.mjs'),script);
+ assert.doesNotMatch(job,/continue-on-error|self-hosted|api\.usd-russia\.ru/);assert.match(job,/if: always\(\)/);
 });

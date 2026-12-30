@@ -624,7 +624,7 @@ jobs:
       - name: Build exact normal candidate with every experimental role flag off
         if: matrix.mode == 'normal'
         run: |
-          env -u VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE -u VITE_USD_REGIONAL_STAFF_ACTIVE_READ_RELEASE -u VITE_USD_REGIONAL_JUDGE_INSPECTION_CREATE_RELEASE -u VITE_USD_PARTNER_EVENT_DRAFT_RELEASE -u VITE_USD_PUBLIC_CALENDAR_RELEASE -u VITE_USD_PUBLIC_PERFORMANCE_RELEASE npm run build --prefix frontend
+          env -u VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE -u VITE_USD_REGIONAL_STAFF_ACTIVE_READ_RELEASE -u VITE_USD_REGIONAL_JUDGE_INSPECTION_CREATE_RELEASE -u VITE_USD_PARTNER_EVENT_DRAFT_RELEASE -u VITE_USD_PUBLIC_CALENDAR_RELEASE -u VITE_USD_PUBLIC_PERFORMANCE_RELEASE -u VITE_USD_REGIONAL_JUDGE_MEASUREMENT_RELEASE -u VITE_USD_NATIONAL_INTAKE_PREVIEW npm run build --prefix frontend
           node scripts/public-entry-budget.mjs
       - name: Build separately gated synthetic candidate with independent role flags
         if: matrix.mode == 'gated'
@@ -633,7 +633,7 @@ jobs:
           VITE_USD_REGIONAL_JUDGE_INSPECTION_CREATE_RELEASE: vehicle-inspection-create-v1
           VITE_USD_PARTNER_EVENT_DRAFT_RELEASE: partner-event-draft-v1
         run: |
-          env -u VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE -u VITE_USD_PUBLIC_CALENDAR_RELEASE -u VITE_USD_PUBLIC_PERFORMANCE_RELEASE npm run build --prefix frontend
+          env -u VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE -u VITE_USD_PUBLIC_CALENDAR_RELEASE -u VITE_USD_PUBLIC_PERFORMANCE_RELEASE -u VITE_USD_REGIONAL_JUDGE_MEASUREMENT_RELEASE -u VITE_USD_NATIONAL_INTAKE_PREVIEW npm run build --prefix frontend
           node scripts/public-entry-budget.mjs
       - name: Verify independent judge admin grant and terminal revoke
         env:
@@ -696,7 +696,7 @@ jobs:
       - name: Build exact normal candidate with every experimental role flag off
         if: matrix.mode == 'normal'
         run: |
-          env -u VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE -u VITE_USD_REGIONAL_STAFF_ACTIVE_READ_RELEASE -u VITE_USD_REGIONAL_JUDGE_INSPECTION_CREATE_RELEASE -u VITE_USD_PARTNER_EVENT_DRAFT_RELEASE -u VITE_USD_PUBLIC_CALENDAR_RELEASE -u VITE_USD_PUBLIC_PERFORMANCE_RELEASE npm run build --prefix frontend
+          env -u VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE -u VITE_USD_REGIONAL_STAFF_ACTIVE_READ_RELEASE -u VITE_USD_REGIONAL_JUDGE_INSPECTION_CREATE_RELEASE -u VITE_USD_PARTNER_EVENT_DRAFT_RELEASE -u VITE_USD_PUBLIC_CALENDAR_RELEASE -u VITE_USD_PUBLIC_PERFORMANCE_RELEASE -u VITE_USD_REGIONAL_JUDGE_MEASUREMENT_RELEASE -u VITE_USD_NATIONAL_INTAKE_PREVIEW npm run build --prefix frontend
           node scripts/public-entry-budget.mjs
       - name: Build separately gated synthetic review candidate
         if: matrix.mode == 'gated'
@@ -706,7 +706,7 @@ jobs:
           VITE_USD_PARTNER_EVENT_DRAFT_RELEASE: partner-event-draft-v1
           VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE: proposal-central-review-v1
         run: |
-          env -u VITE_USD_PUBLIC_CALENDAR_RELEASE -u VITE_USD_PUBLIC_PERFORMANCE_RELEASE npm run build --prefix frontend
+          env -u VITE_USD_PUBLIC_CALENDAR_RELEASE -u VITE_USD_PUBLIC_PERFORMANCE_RELEASE -u VITE_USD_REGIONAL_JUDGE_MEASUREMENT_RELEASE -u VITE_USD_NATIONAL_INTAKE_PREVIEW npm run build --prefix frontend
           node scripts/public-entry-budget.mjs
       - name: Verify central queue, contract refusal and terminal decision without publication
         env:
@@ -725,6 +725,72 @@ jobs:
         with:
           name: candidate-partner-review-${{ matrix.engine }}-${{ matrix.mode }}-${{ github.run_attempt }}
           path: candidate-partner-review/
+          if-no-files-found: warn
+          retention-days: 7
+
+  # Independent candidate only: synthetic grants and diagnostic intake reads.
+  candidate-regional-intake-measurement:
+    name: candidate-regional-intake-measurement (${{ matrix.engine }}, ${{ matrix.mode }})
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+        mode: [normal, gated]
+    env:
+      USD_BROWSER_TOOLING: /tmp/usd-browser-tooling
+      USD_BROWSER_ENGINE: ${{ matrix.engine }}
+      USD_QA_WIDTHS: '375,390,430,768,1024,1440,1920'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install isolated browser and candidate dependencies
+        run: |
+          npm install --prefix "$USD_BROWSER_TOOLING" --no-save --no-package-lock playwright@1.64.1
+          npm ci --ignore-scripts --prefix frontend
+      - name: Build exact normal candidate with every experimental role and intake flag off
+        if: matrix.mode == 'normal'
+        run: |
+          env -u VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE -u VITE_USD_REGIONAL_STAFF_ACTIVE_READ_RELEASE -u VITE_USD_REGIONAL_JUDGE_INSPECTION_CREATE_RELEASE -u VITE_USD_PARTNER_EVENT_DRAFT_RELEASE -u VITE_USD_REGIONAL_JUDGE_MEASUREMENT_RELEASE -u VITE_USD_NATIONAL_INTAKE_PREVIEW -u VITE_USD_PUBLIC_CALENDAR_RELEASE -u VITE_USD_PUBLIC_PERFORMANCE_RELEASE npm run build --prefix frontend
+          node scripts/public-entry-budget.mjs
+      - name: Build separately gated synthetic candidate
+        if: matrix.mode == 'gated'
+        env:
+          VITE_USD_REGIONAL_STAFF_ACTIVE_READ_RELEASE: active-readonly-v1
+          VITE_USD_REGIONAL_JUDGE_INSPECTION_CREATE_RELEASE: vehicle-inspection-create-v1
+          VITE_USD_PARTNER_EVENT_DRAFT_RELEASE: partner-event-draft-v1
+          VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE: proposal-central-review-v1
+          VITE_USD_REGIONAL_JUDGE_MEASUREMENT_RELEASE: private-pending-measurement-v1
+          VITE_USD_NATIONAL_INTAKE_PREVIEW: national-intake-readiness-v1
+        run: |
+          env -u VITE_USD_PUBLIC_CALENDAR_RELEASE -u VITE_USD_PUBLIC_PERFORMANCE_RELEASE npm run build --prefix frontend
+          node scripts/public-entry-budget.mjs
+      - name: Verify independent judge measurement grant and terminal revoke
+        env:
+          USD_QA_JUDGE_MEASUREMENT_UI: ${{ matrix.mode == 'gated' && '1' || '0' }}
+          USD_QA_OUT: candidate-intake-measurement/measurement-admin
+        run: node scripts/regional-judge-measurement-authority-browser-qa.mjs
+      - name: Verify exact sticker and pending-only judge measurement receipt
+        env:
+          USD_QA_JUDGE_MEASUREMENT_UI: ${{ matrix.mode == 'gated' && '1' || '0' }}
+          USD_QA_OUT: candidate-intake-measurement/measurement-recipient
+        run: node scripts/regional-judge-measurement-recipient-browser-qa.mjs
+      - name: Verify central exact intake readiness and no registration or payment writes
+        env:
+          USD_QA_NATIONAL_INTAKE_UI: ${{ matrix.mode == 'gated' && '1' || '0' }}
+          USD_QA_OUT: candidate-intake-measurement/intake
+        run: node scripts/national-intake-readiness-browser-qa.mjs
+      - name: Save synthetic acceptance screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-intake-measurement-${{ matrix.engine }}-${{ matrix.mode }}-${{ github.run_attempt }}
+          path: candidate-intake-measurement/
           if-no-files-found: warn
           retention-days: 7
 

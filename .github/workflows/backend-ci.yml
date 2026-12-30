@@ -321,6 +321,14 @@ jobs:
           createdb -T usd_market_template usd_regional_judge_inspection
           trap 'dropdb --if-exists usd_regional_judge_inspection' EXIT
           npm run test:e2e -- --runInBand --runTestsByPath test/regional-judge-vehicle-inspection.e2e-spec.ts
+      - name: Verify private pending judge measurement capability on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_regional_judge_measurement
+          USD_REGIONAL_JUDGE_MEASUREMENT_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_regional_judge_measurement
+          trap 'dropdb --if-exists usd_regional_judge_measurement' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/regional-judge-measurement.e2e-spec.ts
       - name: Verify independent partner event draft capability on PostgreSQL 18
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_partner_event_draft
@@ -345,6 +353,14 @@ jobs:
           createdb -T usd_market_template usd_regional_capabilities_mixed
           trap 'dropdb --if-exists usd_regional_capabilities_mixed' EXIT
           npm run test:e2e -- --runInBand --runTestsByPath test/regional-capabilities-mixed-erasure.e2e-spec.ts
+      - name: Verify read-only national intake readiness on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_national_intake_preview
+          USD_NATIONAL_INTAKE_PREVIEW_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_national_intake_preview
+          trap 'dropdb --if-exists usd_national_intake_preview' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/national-intake-readiness.e2e-spec.ts
       - name: Verify real inspection and result race isolation on PostgreSQL 18
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_inspection_result_race

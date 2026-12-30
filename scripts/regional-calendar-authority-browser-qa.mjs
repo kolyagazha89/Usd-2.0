@@ -54,6 +54,7 @@ async function testAdmin(width){
   if(p==='/auth/admin/roles')return json([]);
   if(p===base&&method==='GET')return json({version:1,capability:'REGIONAL_STAFF_DRAFT_ONLY',activationAuthorized:false,userId:target.id,editable:!active,roles,countries,assignment:{role:scope.role,countryCode:scope.countryCode,seriesCode:scope.seriesCode,stageId:scope.stageId,revision}});
   if(p===holdPath&&method==='GET')return json(hold());
+  if(p===base+'/measurement-capture-authority'&&method==='GET')return json({message:'Not found'},404);
   if(p===base+'/inspection-create-authority'&&method==='GET')return json({status:'NONE',preparation:null,releaseEnabled:false,globalAuthority:false,resultWriteAuthorized:false});
   if(p===base+'/event-draft-authority'&&method==='GET')return json({capability:'OWN_NATIONAL_EVENT_PROPOSAL_DRAFT_V1',stageCreationAuthorized:false,publishAuthorized:false,financialAuthority:false,globalAuthority:false,status:'NONE',userId:target.id,preparation:null,releaseEnabled:false});
   if(p===authorityPath){

@@ -94,6 +94,8 @@ export async function runDeletionWorkflow() {
   const reviewAct=[...document.querySelectorAll('.permanent-delete-counts div')].find(row=>row.querySelector('dt')?.textContent==='Решения по предложениям, принятые этим администратором (автор будет обезличен)');
   assert.equal(reviewAct?.querySelector('dd')?.textContent,'3');
   assert.equal(document.body.textContent?.includes('partnerProposalReview'),false);
+  for(const [label,count] of [['Полномочия записи черновика замера','4'],['Акты выдачи полномочий записи замера','5'],['Черновики замеров (не официальные результаты)','6']]){const row=[...document.querySelectorAll('.permanent-delete-counts div')].find(row=>row.querySelector('dt')?.textContent===label);assert.equal(row?.querySelector('dd')?.textContent,count);}
+  assert.equal(document.body.textContent?.includes('regionalMeasurement'),false);
   assert.equal(button().disabled,true);
   await act(async () => root.unmount());
   assert.equal(document.querySelector('.permanent-delete-overlay'), null);

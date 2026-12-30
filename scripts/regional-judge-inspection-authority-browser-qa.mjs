@@ -60,6 +60,7 @@ async function testInspectionAdmin(width){
   if(p===holdPath&&method==='GET')return json(hold);
   if(p===authorityPath&&method==='GET')return json(calendarReceipt);
   if(p===base+'/event-draft-authority'&&method==='GET')return json({capability:'OWN_NATIONAL_EVENT_PROPOSAL_DRAFT_V1',stageCreationAuthorized:false,publishAuthorized:false,financialAuthority:false,globalAuthority:false,status:'NONE',userId:target.id,preparation:null,releaseEnabled:false});
+  if(p===base+'/measurement-capture-authority'&&method==='GET')return json({message:'Not found'},404);
   if(p===inspectionPath){
    assert.equal(u.search,'');requests.push(method);if(mode==='denied')return json({message:'Forbidden'},403);
    if(method==='GET')return json(project());

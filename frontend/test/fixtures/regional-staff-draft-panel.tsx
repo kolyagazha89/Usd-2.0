@@ -101,6 +101,7 @@ export async function runActiveAuthorityParent(){
  testGlobal.__regionalRequest=async(method:string,p:string,body:any)=>{
   if(p===path+'/event-draft-authority'){if(mode==='deny-partner')throw Object.assign(Error('forbidden'),{status:403});return {capability:'OWN_NATIONAL_EVENT_PROPOSAL_DRAFT_V1',stageCreationAuthorized:false,publishAuthorized:false,financialAuthority:false,globalAuthority:false,status:'NONE',userId:'u1',preparation:null,releaseEnabled:false};}
   if(p===path+'/inspection-create-authority')throw Object.assign(Error('inspection route unavailable'),{status:mode==='deny-inspection'?403:404});
+  if(p===path+'/measurement-capture-authority')throw Object.assign(Error('measurement route unavailable'),{status:mode==='deny-measurement'?403:404});
   if(p===path+'/calendar-authority'){
    if(method==='GET'){if(mode==='deny')throw Object.assign(Error('forbidden'),{status:403});return current;}
    assert.equal(method,'POST');writes.push(body);assert.deepEqual(body,{kind:'REVOKED_READ_ONLY',operationId:body.operationId,expectedGeneration:1,previousOperationId:operation,previousReceiptDigest:active.receiptDigest,holdOperationId:holdId,holdReceiptDigest:hold.receiptDigest,draftRevision:revision,readPolicyDigest:active.readPolicyDigest});
@@ -128,6 +129,9 @@ export async function runActiveAuthorityParent(){
   assert.match(host.textContent!,/Недостаточно прав/);assert.doesNotMatch(host.textContent!,/stage-by|Беларусь/);assert.equal(host.querySelector('select[aria-label="Региональная роль"]'),null);assert.equal(button('Отозвать доступ к календарю'),undefined);
   mode='deny-partner';
   await act(async()=>root.render(<RegionalStaffDraftPanel key="partner-denial" userId="u1" actorId="central" targetMode="SCOPED"/>));await flush();
+  assert.match(host.textContent!,/Недостаточно прав/);assert.doesNotMatch(host.textContent!,/stage-by|Беларусь/);assert.equal(host.querySelector('select[aria-label="Региональная роль"]'),null);assert.equal(button('Отозвать доступ к календарю'),undefined);
+  mode='deny-measurement';
+  await act(async()=>root.render(<RegionalStaffDraftPanel key="measurement-denial" userId="u1" actorId="central" targetMode="SCOPED"/>));await flush();
   assert.match(host.textContent!,/Недостаточно прав/);assert.doesNotMatch(host.textContent!,/stage-by|Беларусь/);assert.equal(host.querySelector('select[aria-label="Региональная роль"]'),null);assert.equal(button('Отозвать доступ к календарю'),undefined);
  }finally{await act(async()=>root.unmount());host.remove();delete testGlobal.__regionalRequest}
 }

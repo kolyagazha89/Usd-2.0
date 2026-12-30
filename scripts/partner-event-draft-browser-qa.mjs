@@ -42,6 +42,7 @@ async function testAdmin(width){
   if(p===base&&m==='GET')return json({version:1,capability:'REGIONAL_STAFF_DRAFT_ONLY',activationAuthorized:false,userId:target.id,editable:false,roles,countries,assignment:{role:'PARTNER',countryCode:'BY',seriesCode:'USD_BY',stageId:null,revision:scope.draftRevision}});
   if(p===holdPath&&m==='GET')return json(hold);
   if(p===calendarAuthorityPath&&m==='GET')return json(calendarReceipt);
+  if(p===base+'/measurement-capture-authority'&&m==='GET')return json({message:'Not found'},404);
   if(p===base+'/inspection-create-authority'&&m==='GET')return json({status:'NONE',preparation:null,releaseEnabled:false,globalAuthority:false,resultWriteAuthorized:false});
   if(p===authorityPath){
    requests.push(m);assert.equal(u.search,'');
