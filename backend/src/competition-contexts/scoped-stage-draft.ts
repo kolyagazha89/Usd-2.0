@@ -4,6 +4,8 @@ import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {isPrismaWriteConflict} from '../common/prisma-write-conflict';
 import type {Prisma} from '../generated/prisma/client';
 import type {PrismaService} from '../prisma/prisma.service';
+import {lockLegacyAuthority,isLegacyRawLockConflict} from '../auth/legacy-authority-lock';
+import {readScopedStageStamp,isCanonicalStageInstant} from './stage-draft-revision';
 import {lockStageSeason} from '../stages/stage-final-state';
 import {stageCalendarDate} from '../stages/stage-schedule';
 import {draftCountryCode} from './draft-catalog-validation';
@@ -36,9 +38,9 @@ function readInput(value:unknown):Input{
  const hostCountryCode=draftCountryCode(row.hostCountryCode);if(hostCountryCode==='RU')throw invalid();
  return {operationId,seasonId,expectedSeriesCode,expectedSeasonYear,hostCountryCode,name:text(row.name,160),city:row.city===null?null:text(row.city,120),calendarDate};
 }
-const select={id:true,seasonId:true,stageNumber:true,name:true,city:true,date:true,hostCountryCode:true,status:true,isDeleted:true,registrationOpen:true,registrationStartsAt:true,registrationEndsAt:true,resultsPublishedAt:true,startTimeMsk:true,eventTimeZone:true,startsAt:true} as const satisfies Prisma.StageSelect;
+const select={id:true,seasonId:true,stageNumber:true,name:true,city:true,hostCountryCode:true,status:true,isDeleted:true,registrationOpen:true,registrationStartsAt:true,registrationEndsAt:true,resultsPublishedAt:true,startTimeMsk:true,eventTimeZone:true,startsAt:true} as const satisfies Prisma.StageSelect;
 type Stage=Prisma.StageGetPayload<{select:typeof select}>;
-const unchanged=(stage:Stage,input:Input,number:number,date:Date)=>uuid.test(stage.id)&&stage.seasonId===input.seasonId&&stage.stageNumber===number&&stage.name===input.name&&stage.city===input.city&&stage.date instanceof Date&&stage.date.getTime()===date.getTime()&&stage.hostCountryCode===input.hostCountryCode&&stage.status==='DRAFT'&&stage.isDeleted===false&&stage.registrationOpen===false&&stage.registrationStartsAt===null&&stage.registrationEndsAt===null&&stage.resultsPublishedAt===null&&stage.startTimeMsk===null&&stage.eventTimeZone===null&&stage.startsAt===null;
+const unchanged=(stage:Stage,input:Input,number:number)=>uuid.test(stage.id)&&stage.seasonId===input.seasonId&&stage.stageNumber===number&&stage.name===input.name&&stage.city===input.city&&stage.hostCountryCode===input.hostCountryCode&&stage.status==='DRAFT'&&stage.isDeleted===false&&stage.registrationOpen===false&&stage.registrationStartsAt===null&&stage.registrationEndsAt===null&&stage.resultsPublishedAt===null&&stage.startTimeMsk===null&&stage.eventTimeZone===null&&stage.startsAt===null;
 function receipt(stage:Stage,input:Input,replayed:boolean){return {id:stage.id,seasonId:stage.seasonId,seriesCode:input.expectedSeriesCode,hostCountryCode:stage.hostCountryCode,stageNumber:stage.stageNumber,name:stage.name,city:stage.city,calendarDate:input.calendarDate,status:'DRAFT' as const,isDeleted:false,registrationOpen:false,startTimeMsk:null,eventTimeZone:null,startsAt:null,replayed};}
 const jsonRecord=(value:unknown):Record<string,unknown>|null=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:null;
 function sameInput(value:unknown,input:Input){const row=jsonRecord(value);const keys=Object.keys(input) as (keyof Input)[];return !!row&&Object.keys(row).length===keys.length&&keys.every(key=>Object.hasOwn(row,key)&&row[key]===input[key]);}
@@ -53,6 +55,7 @@ export async function createScopedStageDraft(db:Db,actor:Actor,body:unknown,ipAd
  const dayStart=new Date(input.calendarDate+'T00:00:00.000Z'),dayEnd=new Date(dayStart.getTime()+86400000);
  const auditIp=typeof ipAddress==='string'&&ipAddress.length<=128&&!/[\p{Cc}\p{Bidi_Control}]/u.test(ipAddress)?ipAddress:null;
  try{return await db.$transaction(async tx=>{
+  await tx.$executeRaw`SET LOCAL lock_timeout='3s'`;await lockLegacyAuthority(tx);
   const admin=await tx.$queryRaw<{id:string}[]>`SELECT id FROM public."User" WHERE id=${actor.sub} AND role='ADMIN' AND "sportAuthorityMode"='LEGACY_RU' AND "isActive"=true AND "emailVerifiedAt" IS NOT NULL FOR SHARE`;
   if(admin.length!==1||admin[0].id!==actor.sub)throw denied();
   // Reuse postcontract schema/index check under the table lock. The number
@@ -75,7 +78,8 @@ export async function createScopedStageDraft(db:Db,actor:Actor,body:unknown,ipAd
    const meta=jsonRecord(previous.metadata),number=meta?.stageNumber;
    if(previous.id!==input.operationId||previous.userId!==actor.sub||previous.action!=='SCOPED_STAGE_DRAFT_CREATED'||previous.entity!=='Stage'||typeof previous.entityId!=='string'||!uuid.test(previous.entityId)||!sameInput(meta?.request,input)||typeof number!=='number'||!Number.isInteger(number)||number<1||number>999)throw conflict('SCOPED_STAGE_DRAFT_OPERATION_CONFLICT','Идентификатор операции уже занят');
    const saved=await tx.stage.findUnique({where:{id:previous.entityId},select});
-   if(!saved||saved.id!==previous.entityId||!unchanged(saved,input,number,date))throw conflict('SCOPED_STAGE_DRAFT_REPLAY_STALE','Исходный черновик изменился или удалён. Обновите каталог.');
+   const stamp=saved?await readScopedStageStamp(tx,saved.id):null;
+   if(!saved||saved.id!==previous.entityId||!unchanged(saved,input,number)||!stamp||stamp.dateText!==input.calendarDate+'T12:00:00.000Z'||!meta||!isCanonicalStageInstant(meta.stageUpdatedAt)||stamp.updatedAtText!==meta.stageUpdatedAt||await tx.auditLog.count({where:{entity:'Stage',entityId:saved.id,action:'SCOPED_STAGE_DRAFT_EDITED'}})!==0)throw conflict('SCOPED_STAGE_DRAFT_REPLAY_STALE','Исходный черновик изменился или удалён. Обновите каталог.');
    return receipt(saved,input,true);
   }
   // Natural duplicate includes deleted rows and all timestamps for this civil
@@ -86,11 +90,13 @@ export async function createScopedStageDraft(db:Db,actor:Actor,body:unknown,ipAd
   if(max!==null&&(!Number.isInteger(max)||max<1||max>=999))throw conflict('SCOPED_STAGE_DRAFT_NUMBER_EXHAUSTED','Следующий номер этапа недоступен');
   const stageNumber=(max??0)+1;
   const saved=await tx.stage.create({data:{seasonId:season.id,stageNumber,name:input.name,city:input.city,date,hostCountryCode:input.hostCountryCode,status:'DRAFT',isDeleted:false,registrationOpen:false,registrationStartsAt:null,registrationEndsAt:null,resultsPublishedAt:null,startTimeMsk:null,eventTimeZone:null,startsAt:null},select});
-  if(!unchanged(saved,input,stageNumber,date))throw conflict('SCOPED_STAGE_DRAFT_CONFLICT','Сохранённый черновик не соответствует операции');
-  await tx.auditLog.create({data:{id:input.operationId,userId:actor.sub,action:'SCOPED_STAGE_DRAFT_CREATED',entity:'Stage',entityId:saved.id,ipAddress:auditIp,metadata:{request:input,stageNumber}}});
+  if(!unchanged(saved,input,stageNumber))throw conflict('SCOPED_STAGE_DRAFT_CONFLICT','Сохранённый черновик не соответствует операции');
+  const stamp=await readScopedStageStamp(tx,saved.id);
+  if(!stamp||stamp.dateText!==input.calendarDate+'T12:00:00.000Z')throw conflict('SCOPED_STAGE_DRAFT_CONFLICT','Версия сохранённого черновика не подтверждена');
+  await tx.auditLog.create({data:{id:input.operationId,userId:actor.sub,action:'SCOPED_STAGE_DRAFT_CREATED',entity:'Stage',entityId:saved.id,ipAddress:auditIp,metadata:{request:input,stageNumber,stageUpdatedAt:stamp.updatedAtText}}});
   return receipt(saved,input,false);
  },{isolationLevel:'ReadCommitted',maxWait:5000,timeout:15000});}catch(error){
-  if(isScopedSeasonLockUnavailable(error))throw conflict('SCOPED_STAGE_DRAFT_BUSY','Этапы или сезоны изменяются. Обновите каталог и повторите позже.');
+  if(isScopedSeasonLockUnavailable(error)||isLegacyRawLockConflict(error))throw conflict('SCOPED_STAGE_DRAFT_BUSY','Этапы или сезоны изменяются. Обновите каталог и повторите позже.');
   if(isPrismaWriteConflict(error)||(typeof error==='object'&&error!==null&&'code' in error&&error.code==='P2002'))throw conflict('SCOPED_STAGE_DRAFT_CONFLICT','Черновик изменился или занят. Обновите каталог.');
   throw error;
  }

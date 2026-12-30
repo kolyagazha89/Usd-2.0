@@ -463,6 +463,16 @@ jobs:
           createdb -T usd_market_template usd_scoped_stage_draft_test
           trap 'dropdb --if-exists --force usd_scoped_stage_draft_test' EXIT
           node --import ./node_modules/tsx/dist/loader.mjs test/scoped-stage-draft-native-rehearsal.ts
+      - name: Verify disabled national stage descriptive edit and immutable provenance on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_scoped_stage_edit_test
+          USD_SCOPED_STAGE_EDIT_NATIVE_TEST: '1'
+          CHECKPOINT_DISABLE: '1'
+        run: |
+          set -eu
+          createdb -T usd_market_template usd_scoped_stage_edit_test
+          trap 'dropdb --if-exists --force usd_scoped_stage_edit_test' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/scoped-stage-draft-edit.e2e-spec.ts
       - name: Verify international host preflight and final-slot reconciliation on PostgreSQL 18
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_int_host_preflight_test

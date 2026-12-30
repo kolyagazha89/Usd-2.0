@@ -18,6 +18,8 @@ export async function assertExactNativeMigrationHistory(raw:Client){
  assert.ok(expected.length>0);
  const actual=(await raw.query<{migration_name:string;checksum:string;complete:boolean}>('SELECT migration_name, checksum, finished_at IS NOT NULL AND rolled_back_at IS NULL AS complete FROM "_prisma_migrations" ORDER BY migration_name')).rows;
  assert.ok(actual.every(row=>row.complete===true),'migration history must contain only completed exact migrations');
- assert.deepEqual(actual.map(({migration_name,checksum})=>({migration_name,checksum})).sort((a,b)=>a.migration_name<b.migration_name?-1:a.migration_name>b.migration_name?1:0),expected,'native rehearsal migration history must match the candidate SQL exactly');
+ // Jest VM and native pg/fs arrays may originate in different realms. Compare
+ // the exact sorted canonical scalar tuples, not realm-specific prototypes.
+ assert.equal(JSON.stringify(actual.map(({migration_name,checksum})=>({migration_name,checksum})).sort((a,b)=>a.migration_name<b.migration_name?-1:a.migration_name>b.migration_name?1:0)),JSON.stringify(expected),'native rehearsal migration history must match the candidate SQL exactly');
  return expected.length;
 }
