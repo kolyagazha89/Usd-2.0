@@ -1,0 +1,15 @@
+import {NationalIntakeLookupLimiter,readNationalIntakeInput,readNationalIntakeLookupInput,readNationalIntakePolicy} from './national-intake-readiness';
+const sparse:string[]=[];sparse.length=1;
+const input={stageId:'stage',participantId:'person',carId:'car',classIds:['one','two']};
+const revision='a'.repeat(40),policy={countryCode:'BY',seriesCode:'USD_BY',legalVersion:'fixture-v1',protocolVersion:'fixture-doc',rulesRevision:'fixture-rules',legalEvidenceDigest:'b'.repeat(64)};
+describe('national intake diagnostic input and image-owned policy',()=>{
+ it('accepts only exact bounded identifiers and distinct selected classes',()=>{expect(readNationalIntakeInput(input)).toEqual(input);for(const value of [null,[],{...input,scope:'RU'},{...input,source:'ON_SITE'},{...input,feeQuoteDigest:'a'.repeat(64)},{...input,classIds:[]},{...input,classIds:['one','one']},{...input,classIds:Array.from({length:101},(_,i)=>'id-'+i)},{...input,classIds:sparse},{...input,participantId:' person'}])expect(()=>readNationalIntakeInput(value)).toThrow();});
+ it('rejects accessors and sparse or decorated arrays without invoking the getter',()=>{let called=false;const list=['one'];Object.defineProperty(list,'0',{get(){called=true;return 'one';},enumerable:true});expect(()=>readNationalIntakeInput({...input,classIds:list})).toThrow();expect(called).toBe(false);const extra=['one'];Object.assign(extra,{evil:1});expect(()=>readNationalIntakeInput({...input,classIds:extra})).toThrow();});
+ it('policy is pinned to current release and explicit foreign national country/series; no implicit selection',()=>{expect(readNationalIntakePolicy({releaseRevision:revision,countries:[policy]},revision)).toEqual([policy]);for(const rows of [[],[{...policy,countryCode:'RU'}],[{...policy,seriesCode:'INT'}],[{...policy,legalEvidenceDigest:'bad'}],[policy,{...policy,seriesCode:'OTHER'}],[policy,{...policy,countryCode:'KZ'}]])expect(readNationalIntakePolicy({releaseRevision:revision,countries:rows},revision)).toBeNull();expect(readNationalIntakePolicy({releaseRevision:'f'.repeat(40),countries:[policy]},revision)).toBeNull();});
+});
+
+describe('exact lookup locator and bounded actor budget',()=>{
+ const base={stageId:'stage',expectedCountryCode:'BY',expectedSeriesCode:'USD_BY',usdIdToken:'a'.repeat(48)};
+ it('accepts only a full lowercase opaque locator and expected non-RU country/series',()=>{expect(readNationalIntakeLookupInput(base)).toEqual(base);for(const v of [{...base,usdIdToken:'abc'},{...base,usdIdToken:'A'.repeat(48)},{...base,usdIdToken:' https://example.invalid/usd-id/'+base.usdIdToken},{...base,expectedCountryCode:'RU'},{...base,expectedSeriesCode:'INT'},{...base,participantId:'person'},{...base,name:'person'}])expect(()=>readNationalIntakeLookupInput(v)).toThrow();});
+ it('per actor 30/min and expiry without storing locator',()=>{let t=1000;const limiter=new NationalIntakeLookupLimiter(()=>t);for(let n=0;n<30;n++)limiter.consume('actor');expect(()=>limiter.consume('actor')).toThrow();limiter.consume('other');t+=60000;limiter.consume('actor');});
+});

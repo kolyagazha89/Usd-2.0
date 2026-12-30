@@ -162,3 +162,47 @@ export async function readRegionalJudgeInspectionOperation(db:Db,req:RegionalCal
   return {status:'COMMITTED' as const,operationId,capability:INSPECTION_CAPABILITY,inspection:result(a.row,input,inspection,true)};
  },readOptions).catch(inspectionTransactionConflict);
 }
+
+/** Private measurement composition only: no Result, inspection or grant write.
+ * Caller must prove its distinct measurement authority before target access. */
+export async function lockRegionalMeasurementStage(tx:Tx,req:RegionalCalendarCredential,hint:{actorId:string;stageId:string},operationId:string|null,read=false){
+ await setInspectionLockTimeout(tx);await tx.$executeRaw`SET LOCAL statement_timeout = '3000ms'`;await lockEntryFeeIdentityRead(tx);if(read)await tryJudgeReadConcurrency(tx,hint.actorId);
+ if(operationId!==null)await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'regional-judge-measurement-operation:'+operationId}))`;
+ await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'bassrace-import:'+hint.stageId}))`;await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${hint.stageId}))`;await lockCatalogAdmission(tx);
+ return requireJudgeInspectionOperationAuthority(tx,req,hint.stageId);
+}
+export async function readLockedMeasurementTarget(tx:Tx,authority:Authority,registrationId:string,registrationClassId:string){
+ const stage=authority.row;
+ const hint=await tx.$queryRaw<{classId:string}[]>`SELECT rc."classId" FROM "RegistrationClass" rc JOIN "Registration" r ON r.id=rc."registrationId" WHERE rc.id=${registrationClassId} AND r.id=${registrationId} AND r."stageId"=${stage.stageId}`;
+ if(hint.length!==1||!id(hint[0].classId))throw notFound();
+ // Shared all-time series/class record namespace before registration/inspection
+ // row locks. Private measurements never update this pair.
+ await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'usd-record:'+stage.seriesCode}),hashtext(${hint[0].classId}))`;
+ const {r,operationId}=await requirePassedMeasurementRegistration(tx,authority,registrationId);
+ const target=await tx.$queryRaw<{registrationClassId:string;classId:string;numberId:string;unit:string;classCode:string;className:string;directionName:string}[]>`SELECT rc.id AS "registrationClassId",cl.id AS "classId",rn.id AS "numberId",cl.unit::text AS unit,cl.code AS "classCode",cl.name AS "className",d.name AS "directionName" FROM "RegistrationClass" rc JOIN "RegistrationNumber" rn ON rn.id=rc."numberId" AND rn."registrationId"=rc."registrationId" AND rn."stageId"=${stage.stageId} JOIN "Class" cl ON cl.id=rc."classId" JOIN "Direction" d ON d.id=cl."directionId" JOIN "StageClass" sc ON sc."stageId"=${stage.stageId} AND sc."classId"=cl.id WHERE rc.id=${registrationClassId} AND rc."registrationId"=${r.id} AND cl.id=${hint[0].classId} AND cl."isActive" AND d."isActive" AND sc."isActive" FOR UPDATE OF rc,rn NOWAIT`;
+ if(target.length!==1||!r.classes.some(c=>c.id===target[0].registrationClassId&&c.classId===target[0].classId&&c.numberId===target[0].numberId)||!['DB','MPS'].includes(target[0].unit)||await tx.result.count({where:{registrationClassId}})!==0||await tx.registrationClassInspection.count({where:{registrationClassId}})!==0)throw conflict('REGIONAL_JUDGE_MEASUREMENT_CLASS_UNSUPPORTED');
+ return {...target[0],registrationId:r.id,subjectUserId:r.participant.user!.id,participantId:r.participantId,inspectionId:r.inspection!.id,inspectionOperationId:operationId,stageId:stage.stageId,countryCode:stage.countryCode,seriesCode:stage.seriesCode};
+}
+
+async function requirePassedMeasurementRegistration(tx:Tx,authority:Authority,registrationId:string){const stage=authority.row;
+ const r=await lockOperationRegistration(tx,authority,registrationId);await operationPrerequisites(tx,r,stage,authority.policy);
+ if(r.stageInspection||r.participantStageInspectionId||!r.inspection||r.inspection.status!=='PASSED'||r.inspection.checkedByUserId!==authority.actorId||r.inspection.createdByUserId!==authority.actorId||!r.teamAffiliationCapturedAt||!r.participant.user||await tx.auditLog.findFirst({where:{entity:'Stage',entityId:stage.stageId,action:'STAGE_RESULTS_PUBLISHED'},select:{id:true}}))throw conflict('REGIONAL_JUDGE_MEASUREMENT_INSPECTION_REQUIRED');
+ const locked=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "Inspection" WHERE id=${r.inspection.id} AND "registrationId"=${r.id} AND status='PASSED' AND "checkedByUserId"=${authority.actorId} AND "createdByUserId"=${authority.actorId} AND notes IS NOT DISTINCT FROM ${r.inspection.notes}::text FOR SHARE NOWAIT`;
+ if(locked.length!==1)throw conflict('REGIONAL_JUDGE_MEASUREMENT_INSPECTION_REQUIRED');
+ const audit=await tx.$queryRaw<OperationAudit[]>`SELECT "userId","entityId",metadata FROM "AuditLog" WHERE action='REGIONAL_JUDGE_VEHICLE_INSPECTION_CREATED' AND "entityId"=${r.inspection.id} LIMIT 2`;
+ const operationId=(audit[0]?.metadata as {operationId?:unknown}|null)?.operationId;
+ if(!uuid(operationId)||!receiptMatches(audit,r,{operationId,registrationId:r.id,status:'PASSED',notes:r.inspection.notes},authority))throw conflict('REGIONAL_JUDGE_MEASUREMENT_INSPECTION_REQUIRED');
+ return {r,operationId};
+}
+
+/** Exact sticker only, stage derived from fresh actor authority. No record pair
+ * writes and no broad registration/participant access. */
+export async function readLockedMeasurementSticker(tx:Tx,authority:Authority,number:number){
+ const stage=authority.row,rows=await tx.$queryRaw<{id:string;registrationId:string;number:number}[]>`SELECT rn.id,rn."registrationId",rn.number FROM "RegistrationNumber" rn JOIN "Registration" r ON r.id=rn."registrationId" AND r."stageId"=rn."stageId" WHERE rn."stageId"=${stage.stageId} AND rn.number=${number} AND r.status='ACTIVE' LIMIT 2`;
+ if(rows.length!==1||rows[0].number!==number||!id(rows[0].registrationId)||!id(rows[0].id))throw notFound();
+ const {r,operationId}=await requirePassedMeasurementRegistration(tx,authority,rows[0].registrationId);
+ if(!r.numbers.some(n=>n.id===rows[0].id&&n.number===number))throw notFound();
+ const classes=await tx.$queryRaw<{registrationClassId:string;classId:string;numberId:string;unit:string;classCode:string;className:string;directionName:string;blocked:boolean}[]>`SELECT rc.id AS "registrationClassId",cl.id AS "classId",rn.id AS "numberId",cl.unit::text AS unit,cl.code AS "classCode",cl.name AS "className",d.name AS "directionName",(EXISTS(SELECT 1 FROM "Result" score WHERE score."registrationClassId"=rc.id) OR EXISTS(SELECT 1 FROM "RegistrationClassInspection" ci WHERE ci."registrationClassId"=rc.id)) AS blocked FROM "RegistrationClass" rc JOIN "RegistrationNumber" rn ON rn.id=rc."numberId" AND rn."stageId"=${stage.stageId} AND rn."registrationId"=rc."registrationId" JOIN "Class" cl ON cl.id=rc."classId" JOIN "Direction" d ON d.id=cl."directionId" JOIN "StageClass" sc ON sc."stageId"=${stage.stageId} AND sc."classId"=cl.id WHERE rc."registrationId"=${r.id} AND rn.id=${rows[0].id} AND cl."isActive" AND d."isActive" AND sc."isActive" ORDER BY rc.id LIMIT 17`;
+ if(classes.length>16||classes.some(c=>!r.classes.some(x=>x.id===c.registrationClassId&&x.classId===c.classId&&x.numberId===c.numberId)))throw conflict('REGIONAL_JUDGE_MEASUREMENT_CLASS_UNSUPPORTED');
+ return {registrationId:r.id,stageId:stage.stageId,classes:classes.map(c=>({...c,registrationId:r.id,subjectUserId:r.participant.user!.id,participantId:r.participantId,inspectionId:r.inspection!.id,inspectionOperationId:operationId,stageId:stage.stageId,countryCode:stage.countryCode,seriesCode:stage.seriesCode}))};
+}

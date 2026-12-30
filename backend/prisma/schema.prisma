@@ -44,6 +44,10 @@ model User {
   regionalStaffReadAuthorityActs RegionalStaffReadAuthority[] @relation("RegionalStaffReadActor")
   regionalJudgeInspectionReceipts RegionalJudgeInspectionAuthority[] @relation("RegionalJudgeInspectionTarget")
   regionalJudgeInspectionActs RegionalJudgeInspectionAuthority[] @relation("RegionalJudgeInspectionActor")
+  regionalJudgeMeasurementReceipts RegionalJudgeMeasurementAuthority[] @relation("RegionalMeasurementTarget")
+  regionalJudgeMeasurementActs RegionalJudgeMeasurementAuthority[] @relation("RegionalMeasurementGrantActor")
+  regionalJudgeMeasurements RegionalJudgeMeasurementCandidate[] @relation("RegionalMeasurementActor")
+  regionalSubjectMeasurements RegionalJudgeMeasurementCandidate[] @relation("RegionalMeasurementSubject")
   partnerEventDraftAuthorityReceipts PartnerEventDraftAuthority[] @relation("PartnerDraftAuthorityTarget")
   partnerEventDraftAuthorityActs PartnerEventDraftAuthority[] @relation("PartnerDraftAuthorityActor")
   partnerEventDraftReviewsOwned PartnerEventDraftReview[] @relation("PartnerDraftReviewOwner")
@@ -1091,6 +1095,7 @@ model StageClass {
 }
 
 model Registration {
+  regionalMeasurementCandidates RegionalJudgeMeasurementCandidate[]
   id            String  @id @default(uuid())
   stageId       String
   participantId String
@@ -1307,6 +1312,7 @@ model RegistrationNumber {
 }
 
 model RegistrationClass {
+  regionalMeasurementCandidate RegionalJudgeMeasurementCandidate?
   id             String             @id @default(uuid())
   registrationId String
   classId        String
@@ -1325,6 +1331,7 @@ model RegistrationClass {
 }
 
 model Inspection {
+  regionalMeasurementCandidates RegionalJudgeMeasurementCandidate[]
   id              String           @id @default(uuid())
   registrationId  String           @unique
   status          InspectionStatus
@@ -1982,6 +1989,70 @@ model RegionalJudgeInspectionAuthority {
   @@unique([userId,generation])
   @@index([actorId])
 }
+
+enum RegionalJudgeMeasurementAuthorityKind {
+  ACTIVE_MEASUREMENT_CAPTURE
+  REVOKED_MEASUREMENT_CAPTURE
+}
+
+model RegionalJudgeMeasurementAuthority {
+  operationId String @id @db.Uuid
+  userId String
+  actorId String?
+  generation Int
+  kind RegionalJudgeMeasurementAuthorityKind
+  previousOperationId String? @db.Uuid
+  previousReceiptDigest String? @db.Char(64)
+  inspectionOperationId String @db.Uuid
+  inspectionReceiptDigest String @db.Char(64)
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  stageId String
+  draftRevision String @db.Uuid
+  policyDigest String @db.Char(64)
+  activationReleaseSha String @db.Char(40)
+  requestDigest String @db.Char(64)
+  revokedSessionCount Int
+  receiptDigest String @db.Char(64)
+  createdAt DateTime @db.Timestamptz(3)
+  user User @relation("RegionalMeasurementTarget", fields:[userId], references:[id], onDelete:Cascade, onUpdate:Restrict)
+  actor User? @relation("RegionalMeasurementGrantActor", fields:[actorId], references:[id], onDelete:SetNull, onUpdate:Restrict)
+
+  @@unique([userId,generation])
+  @@index([actorId])
+}
+model RegionalJudgeMeasurementCandidate {
+  operationId String @id @db.Uuid
+  authorityOperationId String @db.Uuid
+  authorityReceiptDigest String @db.Char(64)
+  actorId String
+  subjectUserId String
+  participantId String
+  registrationId String
+  registrationClassId String @unique
+  classId String
+  numberId String
+  inspectionId String
+  inspectionOperationId String @db.Uuid
+  stageId String
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  value Decimal @db.Decimal(10,3)
+  unit ResultUnit
+  requestDigest String @db.Char(64)
+  receiptDigest String @db.Char(64)
+  createdAt DateTime @db.Timestamptz(3)
+  actor User @relation("RegionalMeasurementActor",fields:[actorId],references:[id],onDelete:Cascade,onUpdate:Restrict)
+  subjectUser User @relation("RegionalMeasurementSubject",fields:[subjectUserId],references:[id],onDelete:Cascade,onUpdate:Restrict)
+  registration Registration @relation(fields:[registrationId],references:[id],onDelete:Cascade,onUpdate:Restrict)
+  registrationClass RegistrationClass @relation(fields:[registrationClassId],references:[id],onDelete:Cascade,onUpdate:Restrict)
+  inspection Inspection @relation(fields:[inspectionId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  @@index([actorId])
+  @@index([subjectUserId])
+  @@index([registrationId])
+  @@index([inspectionId])
+}
+
 
 // Proposal-only delegated capability, separate from calendar read and Stage.
 enum PartnerEventDraftAuthorityKind {

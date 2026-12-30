@@ -1,3 +1,5 @@
+import {intakeUiAllowed} from '../national-intake/intake-gate';
+import {route as intakeRoute} from '../national-intake/intake-model';
 import {reviewUiAllowed} from '../partner-proposal-review/review-gate';
 import {route as reviewRoute} from '../partner-proposal-review/review-model';
 import {canEditCountryTariffs} from './country-tariff-model';
@@ -35,6 +37,7 @@ const nav = [
  {workspace:'events',label:'Инспекции',path:'/admin/inspections',icon:ShieldAlert,roles:['ADMIN']},
  {workspace:'events',label:'Результаты',path:'/admin/results',icon:Trophy,roles:['ADMIN']},
  {workspace:'events',label:'Сезоны',path:'/admin/seasons',icon:CalendarDays,roles:['ADMIN']},
+ {workspace:'events',label:'Проверка региональной регистрации',path:intakeRoute,icon:ClipboardCheck,roles:['ADMIN']},
  {workspace:'events',label:'Предложения партнёров',path:reviewRoute,icon:ClipboardCheck,roles:['ADMIN']},
  {workspace:'events',label:'Страны и тарифы участия',path:'/admin/country-tariffs',icon:Flag,roles:['ADMIN']},
  {workspace:'events',label:'Классы',path:'/admin/classes',icon:Gauge,roles:['ADMIN']},
@@ -264,6 +267,7 @@ export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageC
  const visibleNav=nav.filter(item=>{
   if(!venueAdminMenuAllowed(item.path,venueMode))return false;
   if(item.workspace==='knowledge'&&user.role!=='ADMIN')return false;
+  if(item.path===intakeRoute&&!intakeUiAllowed(user,venueMode))return false;
   if(item.path===reviewRoute&&!reviewUiAllowed(user,venueMode))return false;
   if(item.path==='/admin/country-tariffs'&&!canEditCountryTariffs(user,venueMode))return false;
   if(item.path==='/admin/market'&&(user.role!=='ADMIN'||(!marketPilot&&routePath!=='/admin/market')))return false;

@@ -1,3 +1,4 @@
+import {measurementErasureSnapshot} from '../competition-contexts/regional-judge-measurement-erasure';
 import {regionalJudgeInspectionErasureSnapshot,type RegionalJudgeInspectionErasureRow} from '../competition-contexts/regional-judge-inspection-erasure';
 import {partnerEventDraftErasureSnapshot,type PartnerEventDraftErasureSnapshot} from '../competition-contexts/partner-event-draft-erasure';
 import {regionalStaffReadErasureSnapshot,type RegionalStaffReadErasureRow} from '../competition-contexts/regional-staff-active-read-erasure';
@@ -242,6 +243,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
     const regionalStaffReadAuthorities=user?await regionalStaffReadErasureSnapshot(tx,id):[];
     const regionalJudgeInspection=user?await regionalJudgeInspectionErasureSnapshot(tx,id):[];
     const partnerEventDrafts=user?await partnerEventDraftErasureSnapshot(tx,id):{authorities:[],proposals:[],operations:[],reviews:[]};
+    const measurements=await measurementErasureSnapshot(tx,kind,id);
     if(stage){const review=await tx.$queryRaw<{operationId:string}[]>`SELECT "operationId"::text FROM "PartnerEventDraftReview" WHERE "stageId"=${id} LIMIT 1`;if(review.length)throw new ConflictException('Этап связан с решением по заявке партнёра');}
     await this.assertNoCommercialOrders(tx,kind,id);
     // Merged profiles are historical aliases: deleting either side would break
@@ -476,6 +478,9 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
       partnerEventDraftOperations:partnerEventDrafts.operations.length,
       partnerProposalReviews:partnerEventDrafts.reviews.filter(r=>r.ownerId===id).length,
       partnerProposalReviewActs:partnerEventDrafts.reviews.filter(r=>r.reviewerId===id).length,
+      regionalMeasurementReceipts:measurements.authorities.filter(r=>r.userId===id).length,
+      regionalMeasurementActs:measurements.authorities.filter(r=>r.actorId===id).length,
+      regionalMeasurementCandidates:measurements.candidates.length,
       participants: participant ? 1 : 0,
       accounts: user ? 1 : 0,
       teamMemberships: teamMemberships.length,
@@ -509,6 +514,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
           regionalStaffReadAuthorities,
           regionalJudgeInspection,
           partnerEventDrafts,
+          measurements,
           stage,
           participant,
           teamMemberships,
@@ -546,6 +552,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
       regionalStaffReadAuthorities,
       regionalJudgeInspection,
       partnerEventDrafts,
+      measurements,
       stage,
       participant,
       teamMemberships,
@@ -674,6 +681,24 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
             await tx.$queryRaw`SELECT set_config('usd.regional_judge_inspection_erase_user',${id},true)`;
             await tx.$queryRaw`SELECT set_config('usd.partner_event_draft_erase_user',${id},true)`;
             await tx.$queryRaw`SELECT set_config('usd.partner_event_draft_review_erase_user',${id},true)`;
+          }
+          // All domain erasure markers are confined to the confirmed plan.
+          const freshMeasurements=await this.prisma.$transaction(async fresh=>{
+            await fresh.$executeRaw`SET TRANSACTION READ ONLY`;
+            await fresh.$executeRaw`SET LOCAL statement_timeout = '3000ms'`;
+            return measurementErasureSnapshot(fresh,kind,id);
+          },{isolationLevel:'ReadCommitted',maxWait:3000,timeout:5000});
+          if(JSON.stringify(freshMeasurements)!==JSON.stringify(plan.measurements))throw new ConflictException('Журнал черновиков замеров изменился. Заново подтвердите удаление');
+          await tx.$queryRaw`SELECT set_config('usd.regional_measurement_erase_kind',${kind},true),set_config('usd.regional_measurement_erase_id',${id},true)`;
+          if(kind==='user'){
+            await tx.$queryRaw`SELECT set_config('usd.regional_judge_measurement_erase_user',${id},true)`;
+            await tx.$executeRaw`DELETE FROM "AuditLog" a USING "RegionalJudgeMeasurementAuthority" h WHERE (h."userId"=${id} OR h."actorId"=${id}) AND a.action='REGIONAL_JUDGE_MEASUREMENT_AUTHORITY_CHANGED' AND a.metadata->>'operationId'=h."operationId"::text`;
+          }
+          if(plan.measurements.candidates.length){
+            const opIds=plan.measurements.candidates.map(r=>r.operationId);
+            await tx.$executeRaw`DELETE FROM "AuditLog" WHERE action='REGIONAL_JUDGE_PRIVATE_MEASUREMENT_CAPTURED' AND "entityId"=ANY(${opIds}::text[])`;
+            const removed=await tx.$executeRaw`DELETE FROM "RegionalJudgeMeasurementCandidate" WHERE "operationId"::text=ANY(${opIds}::text[])`;
+            if(removed!==opIds.length)throw new ConflictException('Журнал черновиков замеров изменился');
           }
           await tx.record.deleteMany({
             where: { id: { in: ids(plan.records) } },
