@@ -1,3 +1,4 @@
+import { requireRussianSportScope, russianSeasonWhere, russianStageWhere, russianRegistrationWhere, russianRegistrationClassWhere, russianResultWhere } from '../common/sporting-scope';
 import {missingEquipmentRequirement,requiredEquipmentZone} from './equipment-admission';
 import { randomUUID } from 'crypto';
 import {
@@ -40,6 +41,61 @@ export class RegistrationsService {
     @Optional() private readonly emailNotifications?: EmailNotificationsService,
   ) {}
 
+  private venueStageId(): string | undefined {
+    if (process.env.USD_VENUE_LAN_MODE !== 'true') return undefined;
+    const stageId=process.env.VENUE_STAGE_ID;
+    if (!stageId) throw new NotFoundException('Активный этап не найден');
+    return stageId;
+  }
+
+  private assertVenueStage(stageId: string): void {
+    const pinned=this.venueStageId();
+    if (pinned && pinned !== stageId) throw new NotFoundException('Активный этап не найден');
+  }
+
+  private async assertActiveVenue(db:Pick<Prisma.TransactionClient,'$queryRaw'>,stageId?:string):Promise<void> {
+    const pinned=this.venueStageId();
+    if(!pinned)return;
+    if(stageId!==undefined&&stageId!==pinned)throw new NotFoundException('Активный этап не найден');
+    const active=await db.$queryRaw<{stageId:string}[]>`SELECT stage_id AS "stageId" FROM venue_private.active_stage WHERE singleton=true`;
+    if(active.length!==1||active[0].stageId!==pinned)throw new NotFoundException('Активный этап не найден');
+  }
+
+  private registrationScope(): Prisma.RegistrationWhereInput {
+    const pinned=this.venueStageId();
+    return { ...russianRegistrationWhere(), ...(pinned?{stageId:pinned}:{}),
+      OR:[{participantStageInspectionId:null},{stageInspection:{stage:russianStageWhere()}}] };
+  }
+
+  /** A mutation must never release a number or cascade through another registration. */
+  private registrationMutationScope(id: string, stageId?: string): Prisma.RegistrationWhereInput {
+    return { AND:[this.registrationScope(), {
+      ...(stageId?{stageId}:{}),
+      numbers:{every:{stage:russianStageWhere(),...(stageId?{stageId}:{}),classes:{every:{registrationId:id}}}},
+      classes:{every:{AND:[russianRegistrationClassWhere(),{
+        number:{registrationId:id,...(stageId?{stageId}:{})},
+        results:{every:{registrationId:id}},
+      }]}},
+    }]};
+  }
+
+  /** Keep global identity information, but never expose malformed cross-registration links. */
+  private projectRegistration<T extends {
+    id:string;stageId:string;participantId:string;
+    classes:{id:string;number:{stageId:string;registrationId:string}}[];
+    numbers:{stageId:string;registrationId:string}[];
+    results:{registrationId:string;registrationClassId:string}[];
+    stageInspection?:{stageId:string;participantId:string}|null;
+  }>(row:T):T {
+    const classes=row.classes.filter(item=>item.number?.registrationId===row.id && item.number.stageId===row.stageId);
+    const classIds=new Set(classes.map(item=>item.id));
+    const numbers=row.numbers.filter(item=>item.registrationId===row.id && item.stageId===row.stageId);
+    const results=row.results.filter(item=>item.registrationId===row.id && classIds.has(item.registrationClassId));
+    const stageInspection=row.stageInspection && (row.stageInspection.stageId!==row.stageId || row.stageInspection.participantId!==row.participantId)
+      ? null:row.stageInspection;
+    return redactArchivedRegistration({...row,classes,numbers,results,stageInspection} as T);
+  }
+
   private readonly registrationInclude = {
     stage: {
       include: {
@@ -76,6 +132,7 @@ export class RegistrationsService {
       },
     },
     classes: {
+      where:russianRegistrationClassWhere(),
       include: {
         class: {
           include: {
@@ -87,11 +144,12 @@ export class RegistrationsService {
       },
     },
     numbers: {
+      where:{stage:russianStageWhere(),registration:russianRegistrationWhere()},
       orderBy: { number: 'asc' as const },
     },
     inspection: true,
     stageInspection: true,
-    results: true,
+    results: {where:russianResultWhere()},
   };
 
 
@@ -108,7 +166,7 @@ export class RegistrationsService {
   ) {
     const stage = await tx.stage.findUnique({
       where: {
-        id: stageId,
+        id: stageId, AND:[russianStageWhere()],
       },
       select: {
         id: true,
@@ -156,8 +214,9 @@ export class RegistrationsService {
    * remains authoritative (also after cancellations and concurrent signups).
    */
   async previewStageRegistration(stageId: string) {
+    await this.assertActiveVenue(this.prisma,stageId);
     const stage = await this.prisma.stage.findUnique({
-      where: { id: stageId },
+      where: { id: stageId, AND:[russianStageWhere()] },
       select: { id: true, status: true, isDeleted: true },
     });
     if (!stage || stage.isDeleted || stage.status !== 'PUBLISHED') {
@@ -165,11 +224,11 @@ export class RegistrationsService {
     }
     const [registrations, numbers] = await Promise.all([
       this.prisma.registration.findMany({
-        where: { stageId, status: 'ACTIVE' },
+        where: { stageId, status: 'ACTIVE', ...russianRegistrationWhere() },
         select: { participantId: true },
       }),
       this.prisma.registrationNumber.findMany({
-        where: { stageId, number: { gt: 0 } },
+        where: { stageId, stage:russianStageWhere(), number: { gt: 0 } },
         select: { number: true },
       }),
     ]);
@@ -193,8 +252,12 @@ export class RegistrationsService {
     stageId?: string,
     status?: RegistrationStatus,
   ) {
+    if(stageId!==undefined&&(typeof stageId!=='string'||!stageId.trim()))throw new BadRequestException('Укажите один этап');
+    if(status!==undefined&&status!=='ACTIVE'&&status!=='CANCELLED')throw new BadRequestException('Неверный статус регистрации');
+    await this.assertActiveVenue(this.prisma,stageId);
     return this.prisma.registration.findMany({
       where: {
+        AND:[this.registrationScope()],
         ...(stageId ? { stageId } : {}),
         ...(status ? { status } : {}),
       },
@@ -203,7 +266,7 @@ export class RegistrationsService {
         { participantNumber: 'asc' },
       ],
       include: this.registrationInclude,
-    }).then(rows => rows.map(redactArchivedRegistration));
+    }).then(rows => rows.map(row=>this.projectRegistration(row)));
   }
 
   // ==========================================
@@ -214,8 +277,11 @@ export class RegistrationsService {
     participantId: string,
     status?: RegistrationStatus,
   ) {
+    if(status!==undefined&&status!=='ACTIVE'&&status!=='CANCELLED')throw new BadRequestException('Неверный статус регистрации');
+    await this.assertActiveVenue(this.prisma);
     return this.prisma.registration.findMany({
       where: {
+        AND:[this.registrationScope()],
         participantId,
         ...(status ? { status } : {}),
       },
@@ -224,14 +290,15 @@ export class RegistrationsService {
         { participantNumber: 'asc' },
       ],
       include: this.registrationInclude,
-    }).then(rows => rows.map(redactArchivedRegistration));
+    }).then(rows => rows.map(row=>this.projectRegistration(row)));
   }
 
   async findOne(id: string) {
+    await this.assertActiveVenue(this.prisma);
     const registration =
       await this.prisma.registration.findUnique({
         where: {
-          id,
+          id, AND:[this.registrationScope()],
         },
         include: this.registrationInclude,
       });
@@ -242,7 +309,7 @@ export class RegistrationsService {
       );
     }
 
-    return redactArchivedRegistration(registration);
+    return this.projectRegistration(registration);
   }
 
   private async requireGateCreationAccess(request: AuthenticatedRequest, insideInspection = false): Promise<void> {
@@ -252,9 +319,9 @@ export class RegistrationsService {
       }
       const actor = await this.prisma.user.findUnique({
         where: { id: request.user.sub },
-        select: { isActive: true, emailVerifiedAt: true, customRoleId: true },
+        select: { isActive: true, emailVerifiedAt: true, customRoleId: true, sportAuthorityMode:true },
       });
-      if (!actor?.isActive || !actor.emailVerifiedAt || actor.customRoleId !== request.user.customRoleId) {
+      if (!actor?.isActive || !actor.emailVerifiedAt || actor.sportAuthorityMode!=='LEGACY_RU' || actor.customRoleId !== request.user.customRoleId) {
         throw new BadRequestException('Учётная запись сотрудника недоступна');
       }
       const role = await this.prisma.role.findUnique({
@@ -283,29 +350,27 @@ export class RegistrationsService {
    * reserves a number, creates equipment or returns any garage/profile details. */
   async availableOnSiteCars(
     request: AuthenticatedRequest,
-    { stageId, participantId }: AvailableOnSiteCarsDto,
+    { stageId, participantId, scope }: AvailableOnSiteCarsDto,
   ) {
+    requireRussianSportScope(undefined,scope);
+    this.assertVenueStage(stageId);
     await this.requireGateCreationAccess(request, true);
     return this.prisma.$transaction(async tx => {
-      if (process.env.USD_VENUE_LAN_MODE === 'true') {
-        if (process.env.VENUE_STAGE_ID !== stageId) throw new NotFoundException('Активный этап не найден');
-        const active = await tx.$queryRaw<{ stageId: string }[]>`SELECT stage_id AS "stageId" FROM venue_private.active_stage WHERE singleton=true`;
-        if (active.length !== 1 || active[0].stageId !== stageId) throw new NotFoundException('Активный этап не найден');
-      }
+      await this.assertActiveVenue(tx,stageId);
       const stage = await tx.stage.findUnique({
-        where: { id: stageId }, select: { status: true, isDeleted: true, season: { select: { status: true } } },
+        where: { id: stageId, AND:[russianStageWhere()] }, select: { status: true, isDeleted: true, season: { select: { status: true } } },
       });
       if (!stage || stage.isDeleted) throw new NotFoundException('Этап не найден или удалён');
       if (stage.status !== 'PUBLISHED' || stage.season.status !== 'ACTIVE') {
         throw new ConflictException('На этом этапе нельзя оформить регистрацию');
       }
       const visit = await tx.registration.findFirst({
-        where: { stageId, participantId, status: 'ACTIVE', participant: { mergeAsSource: { is: null } } },
+        where: { stageId, participantId, status: 'ACTIVE', ...russianRegistrationWhere(), participant: { mergeAsSource: { is: null } } },
         select: { id: true },
       });
       if (!visit) throw new NotFoundException('Нет действующей регистрации участника на этом этапе');
       const inspection = await tx.participantStageInspection.findUnique({
-        where: { participantId_stageId: { participantId, stageId } }, select: { status: true },
+        where: { participantId_stageId: { participantId, stageId }, AND:[{stage:russianStageWhere()}] }, select: { status: true },
       });
       if (inspection?.status === 'FAILED') {
         throw new ConflictException('Участник не допущен к этапу по результатам общей инспекции');
@@ -314,7 +379,7 @@ export class RegistrationsService {
       if (blocked.length) throw new ConflictException('Регистрация участника на этом этапе недоступна');
       await this.requirePastConfigurationComplete(tx, participantId, stageId, new Date(), false);
       const rows = await tx.car.findMany({
-        where: { participantId, isActive: true, registrations: { none: { stageId, status: 'ACTIVE' } } },
+        where: { participantId, isActive: true, registrations: { none: { stageId, status: 'ACTIVE', ...russianRegistrationWhere() } } },
         select: { id: true }, orderBy: { id: 'asc' },
       });
       return { carIds: rows.map(row => row.id) };
@@ -326,10 +391,10 @@ export class RegistrationsService {
   ) {
     const prior = await tx.registration.findMany({
       where: {
-        participantId, status: 'ACTIVE', stageId: { not: stageId }, stage: { isDeleted: false, date: { lt: now } },
+        participantId, status: 'ACTIVE', stageId: { not: stageId }, stage: { ...russianStageWhere(), isDeleted: false, date: { lt: now } },
         configurationSnapshot: { path: ['configurationPending'], equals: true },
       },
-      select: { id: true, configurationSnapshot: true, classes: pendingEquipmentClassProjection },
+      select: { id: true, configurationSnapshot: true, classes: {...pendingEquipmentClassProjection,where:russianRegistrationClassWhere()} },
     });
     const missing = prior.find(item => configurationStillPending(item.configurationSnapshot, item.classes));
     if (missing) {
@@ -346,6 +411,8 @@ export class RegistrationsService {
    * the existing profile. This operation is not a stage registration.
    */
   async createOnSiteProfile(request: AuthenticatedRequest, body: CreateOnSiteProfileDto) {
+    requireRussianSportScope(undefined,body.scope);
+    await this.assertActiveVenue(this.prisma);
     await this.requireGateCreationAccess(request);
     if (body.privacyConsent !== true || body.termsAccepted !== true) {
       throw new BadRequestException('Для создания профиля на месте необходимо согласие участника на обработку данных и условия');
@@ -383,6 +450,7 @@ export class RegistrationsService {
       const nameKey = 'gate-name:' + lastName.toLocaleLowerCase('ru-RU') + ':' + firstName.toLocaleLowerCase('ru-RU');
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${nameKey}))`;
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${plateKey}))`;
+      await this.assertActiveVenue(tx);
       const sameName = await tx.participant.findFirst({
         where: { firstName: { equals: firstName, mode: 'insensitive' },
                  lastName: { equals: lastName, mode: 'insensitive' }, mergeAsSource: { is: null } },
@@ -420,6 +488,8 @@ export class RegistrationsService {
    * Never reassign someone else's plate or silently change the participant owner.
    */
   async createOnSiteCar(request: AuthenticatedRequest, body: CreateOnSiteCarDto) {
+    requireRussianSportScope(undefined,body.scope);
+    await this.assertActiveVenue(this.prisma);
     await this.requireGateCreationAccess(request);
     if (body.privacyConsent !== true || body.termsAccepted !== true) {
       throw new BadRequestException('Для добавления автомобиля на месте подтвердите согласия участника');
@@ -445,6 +515,7 @@ export class RegistrationsService {
       throw new BadRequestException('Укажите участника, марку, модель и корректный госномер автомобиля');
     }
     return this.prisma.$transaction(async tx => {
+      await this.assertActiveVenue(tx);
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${plateAdvisoryKey(country,number)}))`;
       const participant = await tx.participant.findUnique({
         where: { id: body.participantId },
@@ -482,34 +553,39 @@ export class RegistrationsService {
    * No registration number, stage, class or historic result is ever rewritten.
    */
   async confirmOnSiteConfiguration(
-    request: AuthenticatedRequest, registrationId: string, versionId: string,
+    request: AuthenticatedRequest, registrationId: string, versionId: string, scope?:unknown,
   ) {
+    requireRussianSportScope(undefined,scope);
     if (!versionId || !/^[a-f0-9-]{36}$/i.test(versionId)) {
       throw new BadRequestException('Укажите действительную версию конфигурации');
     }
     return this.prisma.$transaction(async tx => {
+      await this.assertActiveVenue(tx);
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${registrationId}))`;
       const registration = await tx.registration.findUnique({
-        where: { id: registrationId },
+        where: { id: registrationId, AND:[this.registrationMutationScope(registrationId)] },
         include: {
           stage: { select: { status: true, isDeleted: true } },
-          classes: { include: { class: { include: { direction: true } } } },
+          classes: { include: { class: { include: { direction: true } },number:true } },
+          numbers:true,
           results: { select: { id: true } },
         },
       });
       if (!registration) throw new NotFoundException('Регистрация не найдена');
+      await this.assertActiveVenue(tx,registration.stageId);
+      if(registration.numbers?.some(row=>row.stageId!==registration.stageId || row.registrationId!==registration.id) || registration.classes.some(row=>row.number && (row.number.stageId!==registration.stageId || row.number.registrationId!==registration.id))) throw new ConflictException('Нарушена связь номера с регистрацией');
       if (request.user.role !== 'ADMIN') {
         const own = request.user.participantId === registration.participantId;
         if (!own) {
           if (!request.user.customRoleId) throw new ForbiddenException('Недостаточно прав на изменение регистрации');
-          const actor = await this.prisma.user.findUnique({
+          const actor = await tx.user.findUnique({
             where: { id: request.user.sub },
-            select: { isActive: true, customRoleId: true, emailVerifiedAt: true },
+            select: { isActive: true, customRoleId: true, emailVerifiedAt: true, sportAuthorityMode:true },
           });
-          if (!actor?.isActive || !actor.emailVerifiedAt || actor.customRoleId !== request.user.customRoleId) {
+          if (!actor?.isActive || !actor.emailVerifiedAt || actor.sportAuthorityMode!=='LEGACY_RU' || actor.customRoleId !== request.user.customRoleId) {
             throw new ForbiddenException('Учётная запись сотрудника недоступна');
           }
-          const role = await this.prisma.role.findUnique({
+          const role = await tx.role.findUnique({
             where: { id: request.user.customRoleId },
             select: { permissions: true },
           });
@@ -568,7 +644,7 @@ export class RegistrationsService {
         },
       };
       await tx.registration.update({
-        where: { id: registrationId },
+        where: { id: registrationId, AND:[this.registrationMutationScope(registrationId,registration.stageId)] },
         data: { configurationSnapshot: snapshot },
       });
       await tx.auditLog.create({
@@ -591,6 +667,7 @@ export class RegistrationsService {
     request: AuthenticatedRequest,
     body: {
       stageId: string;
+      scope?:unknown;
       participantId?: string;
       carId: string;
       classIds: string[];
@@ -603,6 +680,8 @@ export class RegistrationsService {
       protocolConsent?: boolean;
     },
   ) {
+    requireRussianSportScope(undefined,body.scope);
+    await this.assertActiveVenue(this.prisma,body.stageId);
     const {
       stageId,
       carId,
@@ -811,11 +890,12 @@ export class RegistrationsService {
           )
         `;
 
+        await this.assertActiveVenue(tx,stageId);
         // 1. Проверяем этап.
         const stage =
           await tx.stage.findUnique({
             where: {
-              id: stageId,
+              id: stageId, AND:[russianStageWhere()],
             },
           });
 
@@ -832,7 +912,7 @@ export class RegistrationsService {
         }
 
         const season = await tx.season.findUnique({
-          where: { id: stage.seasonId },
+          where: { id: stage.seasonId, AND:[russianSeasonWhere()] },
           select: { status: true },
         });
 
@@ -981,7 +1061,7 @@ export class RegistrationsService {
         const stageClasses =
           await tx.stageClass.findMany({
             where: {
-              stageId,
+              stageId, stage:russianStageWhere(),
               classId: {
                 in: classIds,
               },
@@ -1049,6 +1129,7 @@ export class RegistrationsService {
               classId: stageClass.classId,
               registration: {
                 stageId,
+                ...russianRegistrationWhere(),
                 status: 'ACTIVE',
               },
             },
@@ -1070,7 +1151,8 @@ export class RegistrationsService {
         // Один участник может иметь несколько машин
         // на одном этапе.
         const existing = await tx.registration.findUnique({
-          where: { stageId_carId: { stageId, carId } },
+          where: { stageId_carId: { stageId, carId }, AND:[this.registrationScope()] },
+          include:{numbers:{include:{classes:{select:{registrationId:true}}}},classes:{include:{number:true,results:{select:{registrationId:true}}}},results:{select:{id:true}}},
         });
 
         if (existing?.status === 'ACTIVE') {
@@ -1154,6 +1236,9 @@ export class RegistrationsService {
         // Удаляем старые резервы отменённой регистрации до поиска свободных
         // номеров: повторная регистрация получает новый номер, если старый уже занят.
         if (existing?.status === 'CANCELLED') {
+          if (existing.results?.length || existing.numbers?.some(n=>n.stageId!==stageId || n.classes.some(c=>c.registrationId!==existing.id)) || existing.classes?.some(c=>c.number.registrationId!==existing.id || c.number.stageId!==stageId || c.results.length>0)) {
+            throw new ConflictException('Нарушена связь старых номеров или результатов с регистрацией');
+          }
           await tx.registrationClass.deleteMany({ where: { registrationId: existing.id } });
           await tx.inspection.deleteMany({ where: { registrationId: existing.id } });
           await tx.registrationNumber.deleteMany({ where: { registrationId: existing.id } });
@@ -1164,10 +1249,10 @@ export class RegistrationsService {
         // any class linked to them. Remove those stale reservations before
         // allocating numbers for a different registration.
         await tx.registrationNumber.deleteMany({
-          where: { stageId, isPrimary: false, classes: { none: {} } },
+          where: { stageId, stage:russianStageWhere(), registration:{stageId,...russianRegistrationWhere()}, isPrimary: false, classes: { none: {} } },
         });
         const occupiedRows = await tx.registrationNumber.findMany({
-          where: { stageId },
+          where: { stageId,stage:russianStageWhere() },
           select: { number: true },
         });
         const occupiedNumbers = new Set(occupiedRows.map((item: { number: number }) => item.number));
@@ -1189,7 +1274,7 @@ export class RegistrationsService {
 
         // A participant has one shared inspection per stage. New registrations inherit it.
         const sharedInspection = await tx.participantStageInspection.findUnique({
-          where: { participantId_stageId: { participantId, stageId } },
+          where: { participantId_stageId: { participantId, stageId }, AND:[{stage:russianStageWhere()}] },
           select: { id: true, status: true },
         });
         if (sharedInspection?.status === 'FAILED') {
@@ -1237,7 +1322,7 @@ export class RegistrationsService {
         };
 
         const registration = existing?.status === 'CANCELLED'
-          ? await tx.registration.update({ where: { id: existing.id }, data: registrationData })
+          ? await tx.registration.update({ where: { id: existing.id, AND:[this.registrationScope()] }, data: registrationData })
           : await tx.registration.create({ data: registrationData });
 
         if (numberRows.length > 0) {
@@ -1250,11 +1335,12 @@ export class RegistrationsService {
         }
 
         const createdNumbers = await tx.registrationNumber.findMany({
-          where: { registrationId: registration.id },
+          where: { registrationId: registration.id,stageId,stage:russianStageWhere(),registration:{stageId,...russianRegistrationWhere()} },
           orderBy: [{ isPrimary: 'desc' }, { number: 'asc' }],
         });
 
-        const primaryNumber = createdNumbers.find((item) => item.isPrimary) ?? createdNumbers[0];
+        const primaryNumber = createdNumbers.find((item) => item.isPrimary);
+        if(createdNumbers.length!==requiredNumberCount || !primaryNumber) throw new ConflictException('Не удалось подтвердить выделенные номера регистрации');
         const numberByClassId = new Map<string, string>();
         // With five non-BassRace classes the primary sticker is full.
         // Every BassRace class therefore starts on the next number.
@@ -1277,24 +1363,25 @@ export class RegistrationsService {
         });
 
         return tx.registration.findUniqueOrThrow({
-          where: { id: registration.id },
+          where: { id: registration.id, AND:[this.registrationScope()] },
           include: this.registrationInclude,
         });
       },
     );
     // Success is shown in the participant account after the saved response.
     // Do not send a duplicate registration-confirmation email.
-    return registration;
+    return this.projectRegistration(registration);
   }
   // ==========================================
   // ОТМЕНА
   // ==========================================
 
   async cancel(id: string, request: AuthenticatedRequest) {
+    await this.assertActiveVenue(this.prisma);
     const identity =
       await this.prisma.registration.findUnique({
         where: {
-          id,
+          id, AND:[this.registrationScope()],
         },
         select: { stageId: true },
       });
@@ -1315,8 +1402,9 @@ export class RegistrationsService {
       await tx.$executeRaw`
         SELECT pg_advisory_xact_lock(hashtext(${id}))
       `;
+      await this.assertActiveVenue(tx,identity.stageId);
       const registration = await tx.registration.findUnique({
-        where: { id },
+        where: { id, AND:[this.registrationMutationScope(id,identity.stageId)] },
         include: {
           results: { select: { id: true } },
           stage: { select: { id: true, status: true } },
@@ -1324,6 +1412,7 @@ export class RegistrationsService {
       });
       if (!registration) throw new NotFoundException('Регистрация не найдена');
 
+      if(request.user.role==='PARTICIPANT' && request.user.participantId!==registration.participantId) throw new ForbiddenException('Нет доступа к этой регистрации');
       if (registration.status === 'CANCELLED') {
         throw new BadRequestException('Регистрация уже отменена');
       }
@@ -1350,14 +1439,14 @@ export class RegistrationsService {
       // the cancelled audit row a unique negative archival value. Sticker
       // allocation only uses positive numbers, so the released number is reusable.
       const lowestNumber = await tx.registration.aggregate({
-        where: { stageId: registration.stage.id },
+        where: { stageId: registration.stage.id, ...russianRegistrationWhere() },
         _min: { participantNumber: true },
       });
       const archivalNumber = Math.min(lowestNumber._min.participantNumber ?? 0, 0) - 1;
 
       const changed = await tx.registration.update({
         where: {
-          id,
+          id, AND:[this.registrationScope()],
         },
         data: {
           status: 'CANCELLED',
@@ -1387,7 +1476,7 @@ export class RegistrationsService {
     if (typeof this.emailNotifications?.registrationCancelled === 'function') {
       void Promise.resolve(this.emailNotifications.registrationCancelled(updated.id, new Date())).catch(() => undefined);
     }
-    return updated;
+    return this.projectRegistration(updated);
   }
 
 }

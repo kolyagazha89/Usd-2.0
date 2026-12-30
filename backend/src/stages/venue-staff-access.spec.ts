@@ -4,12 +4,12 @@ import {sealVenueStaffAccess,eligibleVenueStaff} from './venue-staff-access';
 const admin={
  id:'c510f672-79f7-44eb-8173-2a8ff94b1c0e',email:'administrator@usd.test',
  name:'Организатор',role:'ADMIN',passwordHash:'$2b$12$'+'A'.repeat(53),
- isActive:true,emailVerifiedAt:new Date('2026-11-01'),customRoleId:null,customRole:null,
+ isActive:true,emailVerifiedAt:new Date('2026-11-01'),sportAuthorityMode:'LEGACY_RU',customRoleId:null,customRole:null,
 };
 const judge={
  id:'b510f672-79f7-44eb-8173-2a8ff94b1c0e',email:'judge@usd.test',
  name:'Судья',role:'PARTICIPANT',passwordHash:'$2b$12$'+'B'.repeat(53),
- isActive:true,emailVerifiedAt:new Date('2026-11-01'),
+ isActive:true,emailVerifiedAt:new Date('2026-11-01'),sportAuthorityMode:'LEGACY_RU',
  customRoleId:'e510f672-79f7-44eb-8173-2a8ff94b1c0e',
  customRole:{id:'e510f672-79f7-44eb-8173-2a8ff94b1c0e',key:'judge',name:'Судья',
   permissions:{registrations:['view','create'],inspections:['view','create','update'],
@@ -20,6 +20,12 @@ describe('AES-GCM staff admission for offline competition',()=>{
  it('uses real, active, verified online identities only',()=>{
   expect(eligibleVenueStaff([judge,admin])).toEqual([admin,judge]);
   expect(eligibleVenueStaff([judge,{...judge,isActive:false}, {...admin,emailVerifiedAt:null}])).toEqual([judge]);
+ });
+ it('cannot convert a scoped staff account into a global offline v1 role',()=>{
+  const scoped={...judge,sportAuthorityMode:'SCOPED'};
+  expect(eligibleVenueStaff([admin,scoped])).toEqual([admin]);
+  expect(()=>sealVenueStaffAccess(stage,[admin,scoped])).toThrow();
+  expect(()=>sealVenueStaffAccess(stage,[{...admin,sportAuthorityMode:'SCOPED'}])).toThrow();
  });
  it('never exports a plaintext password hash; returns a distinct single-use key',()=>{
   const {staffAccess,staffKey}=sealVenueStaffAccess(stage,[admin,judge]);

@@ -1,3 +1,4 @@
+import {russianStageWhere} from '../common/sporting-scope';
 import {withUtcVenueGrant} from './venue-grant-time';
 import { ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
@@ -47,7 +48,7 @@ export class VenueStageService {
   if(!signingKey)throw new ServiceUnavailableException('Подпись пакетов площадки пока не настроена');
   const generatedAt=new Date();
   const data=await this.prisma.stage.findFirst({
-   where:{id,isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},
+   where:{id,...russianStageWhere(),isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},
    select:{
     id:true,seasonId:true,stageNumber:true,name:true,city:true,date:true,venue:true,address:true,
     status:true,registrationOpen:true,registrationStartsAt:true,registrationEndsAt:true,

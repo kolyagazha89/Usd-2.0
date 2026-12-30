@@ -4,6 +4,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { requireRussianSportScope,russianResultWhere } from '../common/sporting-scope';
+import { recordWriterSeriesOfResult } from '../records/record-writer-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import { RecordsService } from '../records/records.service';
 import { ResultsRankingService } from './results-ranking.service';
@@ -18,7 +20,8 @@ export class ResultDeletionService {
     private readonly rankingService: ResultsRankingService,
   ) {}
 
-  async delete(id: string, data: DeleteResultDto, request: AuthenticatedRequest) {
+  async delete(id: string, data: DeleteResultDto, request: AuthenticatedRequest,scope?:unknown) {
+    requireRussianSportScope(scope,data.scope);
     if (request.user.role !== 'ADMIN') {
       throw new ForbiddenException('Удаление результатов доступно только ADMIN');
     }
@@ -33,13 +36,13 @@ export class ResultDeletionService {
 
     const deleted = await this.prisma.$transaction(async (tx: any) => {
       const existing = await tx.result.findUnique({
-        where: { id },
+        where: { id, AND:[russianResultWhere()] },
         include: {
           registration: {
-            select: { id: true, stageId: true, participantId: true },
+            select: { id: true, stageId: true, participantId: true,stage:{select:{id:true,seasonId:true,season:{select:{id:true,seriesCode:true}}}} },
           },
           registrationClass: {
-            select: { classId: true, class: { select: { name: true } } },
+            select: { id:true,classId: true,registrationId:true,numberId:true,number:{select:{id:true,registrationId:true,stageId:true}},class: { select: { name: true } } },
           },
         },
       });
@@ -52,10 +55,8 @@ export class ResultDeletionService {
       }
 
       // Preserve record history while detaching the record rows from the deleted result.
-      await tx.record.updateMany({
-        where: { resultId: id },
-        data: { resultId: null, isCurrent: false, isManualOverride: false },
-      });
+      const series=recordWriterSeriesOfResult(existing);
+      await this.recordsService.detachRecordForResult(tx,series,existing.registrationClass.classId,id);
 
       await tx.auditLog.create({
         data: {
@@ -79,8 +80,9 @@ export class ResultDeletionService {
         },
       });
 
-      await tx.result.delete({ where: { id } });
+      await tx.result.delete({ where: { id,AND:[russianResultWhere()] } });
       return {
+        series,
         stageId: existing.registration.stageId,
         classId: existing.registrationClass.classId,
       };
@@ -88,7 +90,7 @@ export class ResultDeletionService {
 
     const postProcessingWarnings: string[] = [];
     try {
-      await this.recordsService.recalculateCurrentRecord(deleted.classId);
+      await this.recordsService.recalculateCurrentRecord(deleted.series,deleted.classId);
     } catch {
       postProcessingWarnings.push(
         'Результат удалён, но не удалось автоматически пересчитать рекорд класса. Проверьте рекорды в админке.',

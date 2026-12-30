@@ -8,6 +8,7 @@ const snapshot={stageId:stage,packageSha256:'d'.repeat(64),generatedAt:new Date(
  expiresAt:new Date(now+60000).toISOString(),entries:{[digest]:participantId}};
 const dbFor=(record:unknown=snapshot,current=stage)=>({
  $queryRaw:jest.fn<() => Promise<Array<{stageId:string}>>>().mockResolvedValue([{stageId:current}]),
+ stage:{findUnique:jest.fn<() => Promise<any>>().mockResolvedValue({id:stage})},
  siteSettings:{findUnique:jest.fn<() => Promise<any>>().mockResolvedValue({registration:{venueUsdIdSnapshot:record}})},
  auditLog:{findFirst:jest.fn<() => Promise<any>>().mockResolvedValue({id:'local-receipt'})},
  participant:{findUnique:jest.fn<() => Promise<any>>().mockResolvedValue({
@@ -55,7 +56,7 @@ describe('installed sports-only USD ID on a LAN without Internet',()=>{
    await expect(service.resolveUsdId(token)).resolves.toMatchObject({id:participantId,registrations:[{id:'one-reg',stageId:stage}]});
    expect(db.participant.findUnique).toHaveBeenLastCalledWith({
     where:{id:participantId},select:expect.objectContaining({registrations:expect.objectContaining({
-     where:{status:'ACTIVE',stageId:stage,stage:{isDeleted:false}},
+     where:{status:'ACTIVE',stageId:stage,stage:{isDeleted:false},AND:[{stage:{id:stage,season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}}}]},
     })}),
    });
    await expect(service.resolveUsdId(token,other)).rejects.toMatchObject({status:404});

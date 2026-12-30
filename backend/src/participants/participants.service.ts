@@ -1,3 +1,4 @@
+import {sessionAuthority} from '../auth/sport-authority-session';
 import {filledEquipmentZones} from '../registrations/equipment-admission';
 import {
   BadRequestException,
@@ -2220,6 +2221,7 @@ export class ParticipantsService {
           isActive: true,
           participantId: true,
           customRoleId: true,
+          sportAuthorityMode:true,
         },
       });
 
@@ -2235,7 +2237,7 @@ export class ParticipantsService {
       );
     }
 
-    return user;
+    return {...user,...sessionAuthority(user)};
   }
 
   private async requireAdmin(

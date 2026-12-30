@@ -137,7 +137,7 @@ describe('Signed LAN stage export',()=>{
    for(const forbidden of ['passwordHash','phone','birthDate','refreshToken','usdIdToken','DO_NOT_EXPORT'])
     expect(data).not.toContain(forbidden);
    expect(prisma.stage.findFirst).toHaveBeenCalledWith(expect.objectContaining({
-    where:{id:stageId,isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},
+    where:{id:stageId,season:{OR:[{seriesCode:'RU'},{seriesCode:null}]},isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},
    }));
    expect(prisma.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
     data:expect.objectContaining({action:'VENUE_STAGE_PACKAGE_EXPORTED',entityId:stageId}),

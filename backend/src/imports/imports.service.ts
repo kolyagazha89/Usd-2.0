@@ -1,3 +1,7 @@
+import {RecordsService} from '../records/records.service';
+import {ResultsRankingService} from '../results/results-ranking.service';
+import {russianStageWhere} from '../common/sporting-scope';
+import {recordWriterSeriesOfSeason} from '../records/record-writer-scope';
 import { HISTORICAL_STAGE_MAPPINGS } from './historical-stage-mappings';
 import {normalizedSourceEmail,sameHistoricalFullName} from '../auth/historical-email-reconciliation';
 import { archivalAliasDisplayLabel, archivalAliasKey, globalHistoricalAliasKey, historicalAliasStickerDiscriminators } from './historical-alias-identity';
@@ -77,7 +81,7 @@ export class ImportsService {
   async getImportJob(id: string) {
     const importJob = await this.prisma.importJob.findFirst({
       where: {
-        id,
+        id,stage:russianStageWhere(),
       },
       include: {
         stage: true,
@@ -119,7 +123,7 @@ export class ImportsService {
 
     const stage = await this.prisma.stage.findUnique({
       where: {
-        id: body.stageId,
+        id: body.stageId,AND:[russianStageWhere()],
       },
     });
 
@@ -569,7 +573,7 @@ export class ImportsService {
       if (!season) {
         season = await this.prisma.season.create({
           data: {
-            year: mapping.year,
+            seriesCode:'RU',year: mapping.year,
             name: `USD ${mapping.year}`,
             status: mapping.year === 2026 ? 'ACTIVE' : 'ARCHIVED',
             isActive: true,
@@ -577,6 +581,7 @@ export class ImportsService {
         });
       }
 
+      recordWriterSeriesOfSeason(season);
       const existingStage = await this.prisma.stage.findUnique({
         where: { seasonId_stageNumber: { seasonId: season.id, stageNumber: mapping.number } },
       });
@@ -715,7 +720,7 @@ export class ImportsService {
 
     for (const item of prepared.prepared) {
       const job = await this.prisma.importJob.findUnique({
-        where: { id: item.importJobId },
+        where: { id: item.importJobId, AND:[{stage:russianStageWhere()}] },
         include: { rows: true },
       });
       if (!job) continue;
@@ -858,7 +863,7 @@ export class ImportsService {
         });
       } catch (error) {
         const fresh = await this.prisma.importJob.findUnique({
-          where: { id: item.importJobId },
+          where: { id: item.importJobId, AND:[{stage:russianStageWhere()}] },
           include: { rows: true },
         });
         const remaining = fresh?.rows
@@ -3553,7 +3558,7 @@ export class ImportsService {
       await this.prisma.importRow.findFirst({
         where: {
           id: rowId,
-          importJobId: importId,
+          importJobId: importId,importJob:{stage:russianStageWhere()},
         },
 
         include: {
@@ -3584,7 +3589,7 @@ export class ImportsService {
     const importJob =
       await this.prisma.importJob.findUnique({
         where: {
-          id: importId,
+          id: importId,AND:[{stage:russianStageWhere()}],
         },
 
         select: {
@@ -3714,7 +3719,7 @@ export class ImportsService {
       await this.prisma.importRow.findFirst({
         where: {
           id: rowId,
-          importJobId: importId,
+          importJobId: importId,importJob:{stage:russianStageWhere()},
         },
       });
 
@@ -3818,7 +3823,7 @@ export class ImportsService {
       }
       if (action === 'CREATE_ALIAS') {
         const job = await this.prisma.importJob.findUnique({
-          where: { id: importId },
+          where: { id: importId,AND:[{stage:russianStageWhere()}] },
           select: { metadata: true },
         });
         if (row.type !== 'RESULT' || (job?.metadata as any)?.historicalResults !== true) {
@@ -4925,7 +4930,7 @@ export class ImportsService {
         const importJob =
           await tx.importJob.findUnique({
             where: {
-              id: importId,
+              id: importId,AND:[{stage:russianStageWhere()}],
             },
 
             include: {
@@ -5075,6 +5080,20 @@ export class ImportsService {
         // the common identity lock first, then the stage lock, in that order.
         await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('USD_IMPORT_IDENTITIES'))::text`;
         await tx.$queryRaw<{ locked: string }[]>`SELECT pg_advisory_xact_lock(hashtext(${importJob.stageId}))::text AS locked`;
+        // The signed/online record engine uses the same class-pair locks.
+        // Lock the stage's entire class set before any measurements change.
+        const recordPairs=await tx.$queryRaw<Array<{classId:string}>>`
+          SELECT "classId" FROM "StageClass" WHERE "stageId"=${importJob.stageId}
+          UNION SELECT rc."classId" FROM "RegistrationClass" rc JOIN "Registration" r ON r.id=rc."registrationId" WHERE r."stageId"=${importJob.stageId}
+          ORDER BY "classId"
+        `;
+        for(const row of recordPairs)
+          await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${'usd-result-rank:'+importJob.stageId}),hashtext(${row.classId}))::text`;
+        for(const row of recordPairs)
+          await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('usd-record:RU'),hashtext(${row.classId}))::text`;
+        const lockedRecordClasses=new Set(recordPairs.map(row=>row.classId));
+        const derivedRecordClasses=new Set<string>(),derivedRankClasses=new Set<string>();
+
 
         const historicalMaxSourceNumber = Math.max(0, ...importJob.rows.map((row) =>
           this.parseParticipantNumber(
@@ -7022,10 +7041,12 @@ export class ImportsService {
                   value: true,
                   place: true,
                   unit: true,
+                  isHistorical:true,verificationStatus:true,
                 },
               },
             );
 
+          if(!lockedRecordClasses.has(classId))throw new BadRequestException('Состав классов этапа изменился. Повторите импорт.');
           let resultId: string;
 
           const importedValueNumber = Number(value);
@@ -7046,9 +7067,12 @@ export class ImportsService {
             } else if (existingAction === 'REPLACE') {
               const replaced = await tx.result.update({
                 where: { id: existingResult.id },
-                data: { value, unit, place, notes },
+                data: { value, unit, place, notes,
+                  ...(existingResult.isHistorical&&!sameExistingResult?{verificationStatus:'PENDING' as const,verifiedAt:null,verifiedByUserId:null}:{}) },
               });
               resultId = replaced.id;
+              derivedRecordClasses.add(classId);
+              if(!existingResult.isHistorical||(existingResult.verificationStatus==='VERIFIED'&&!sameExistingResult))derivedRankClasses.add(classId);
             } else {
               throw new BadRequestException(
                 `Строка ${row.rowNumber}: результат уже существует. Выберите «Оставить существующий» или «Заменить».`,
@@ -7070,6 +7094,7 @@ export class ImportsService {
             });
 
             resultId = result.id;
+            if(!historicalResults){derivedRecordClasses.add(classId);derivedRankClasses.add(classId);}
 
             if (historicalResults) {
               const existingInspection = await tx.inspection.findUnique({
@@ -7124,6 +7149,17 @@ export class ImportsService {
 
             resultId,
           });
+        }
+
+        // A live import/verified replacement cannot commit stale derived
+        // state. Pending historical inserts preserve the supplied protocol and
+        // are recalculated only after verification, as before.
+        if(derivedRecordClasses.size){
+          const records=new RecordsService(this.prisma),ranking=new ResultsRankingService(this.prisma);
+          for(const classId of [...derivedRecordClasses].sort())
+            await records.recalculateCurrentRecordForClass(tx,'RU',classId);
+          for(const classId of [...derivedRankClasses].sort())
+            await ranking.recalculateInTransaction(tx,importJob.stageId,classId);
         }
 
         if (historicalResults && committedRows.some((row) => row.type === 'RESULT')) {
@@ -7190,7 +7226,7 @@ export class ImportsService {
       await this.prisma.importRow.findMany(
         {
           where: {
-            importJobId,
+            importJobId,importJob:{stage:russianStageWhere()},
 
             status:
               'COMMITTED',

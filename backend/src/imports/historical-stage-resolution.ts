@@ -1,3 +1,5 @@
+import {RecordsService} from '../records/records.service';
+import {russianSeasonWhere,russianStageWhere} from '../common/sporting-scope';
 import { Prisma } from '../generated/prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { ArchiveStage } from './global-historical-plan';
@@ -105,10 +107,11 @@ async function reconcileDuplicate(
   const duplicate = imported[0].candidate,
     original = originals[0].candidate;
   const from = await tx.stage.findUniqueOrThrow({
-    where: { id: duplicate.id },
+    where: { id: duplicate.id,AND:[russianStageWhere()] },
   });
-  const to = await tx.stage.findUniqueOrThrow({ where: { id: original.id } });
+  const to = await tx.stage.findUniqueOrThrow({ where: { id: original.id,AND:[russianStageWhere()] } });
   if (
+    from.seasonId!==to.seasonId||
     from.registrationOpen ||
     to.registrationOpen ||
     from.isDeleted ||
@@ -207,6 +210,16 @@ async function reconcileDuplicate(
     )
   )
     return fail();
+  const scopedRecords=await tx.record.findMany({where:{stageId:from.id},select:{id:true}});
+  const recordService=new RecordsService(tx as unknown as PrismaService);
+  const movedResultIds=results.map(row=>row.id),movedRecordIds=scopedRecords.map(row=>row.id);
+  let classIds:string[];
+  try{
+    classIds=await recordService.assertRussianDestructivePlan(tx,movedResultIds,movedRecordIds);
+    for(const classId of classIds)await recordService.lockRecordPair(tx,'RU',classId);
+    const checked=await recordService.assertRussianDestructivePlan(tx,movedResultIds,movedRecordIds);
+    if(JSON.stringify(checked)!==JSON.stringify(classIds))return fail();
+  }catch{return fail()}
   for (const cls of classes)
     await tx.stageClass.upsert({
       where: { stageId_classId: { stageId: to.id, classId: cls.classId } },
@@ -262,8 +275,10 @@ export async function resolveHistoricalStage(
   return prisma.$transaction(
     async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('USD_IMPORT_IDENTITIES'))`;
+      if(!await tx.season.findUnique({where:{id:seasonId,AND:[russianSeasonWhere()]},select:{id:true}}))
+        throw new Error('Исторический импорт доступен только для российской серии');
       const candidates = await tx.stage.findMany({
-        where: { seasonId },
+        where: { seasonId,...russianStageWhere() },
         orderBy: { stageNumber: 'asc' },
       });
       const matches = matchingArchiveStages(source, candidates);

@@ -114,7 +114,7 @@ describe('season analytics never rewrite historic affiliations',()=>{
    where:{
     registrationId:{in:['archive','conflict','wrong-stage','missing']},
     type:'RESULT',status:'COMMITTED',
-    importJob:{status:'COMMITTED',metadata:{path:['historicalResults'],equals:true}},
+    importJob:{stage:{season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}},status:'COMMITTED',metadata:{path:['historicalResults'],equals:true}},
    },
   }));
   expect(data.registrations).toMatchObject({total:7,withTeam:2,withoutTeam:1,unknownTeam:4,fromArchive:1});

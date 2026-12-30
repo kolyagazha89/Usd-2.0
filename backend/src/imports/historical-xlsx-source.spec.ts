@@ -61,7 +61,7 @@ describe('supplied historical XLSX source', () => {
   });
   it('keeps every archive job results-only, including the sheet with no Results', async () => {
     const db: any = {
-      season: { findUnique: jest.fn(async () => ({ id: 'season' })) },
+      season: { findUnique: jest.fn(async () => ({ id: 'season',seriesCode:null })) },
       stage: {
         findUnique: jest.fn(async ({ where }: any) => ({
           id: 'stage-' + where.seasonId_stageNumber.stageNumber,

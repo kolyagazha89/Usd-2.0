@@ -1,3 +1,4 @@
+import { russianStageWhere } from '../common/sporting-scope';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { Prisma } from '../generated/prisma/client';
@@ -53,7 +54,7 @@ export class BassRaceTextImportService {
     }
 
     const stage = await tx.stage.findUnique({
-      where: { id: stageId },
+      where: { id: stageId,AND:[russianStageWhere()] },
       select: { id: true, seasonId: true, status: true, isDeleted: true },
     });
     if (!stage || stage.isDeleted) throw new NotFoundException('Этап не найден');
