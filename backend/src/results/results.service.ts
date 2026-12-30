@@ -904,14 +904,14 @@ export class ResultsService {
       recordsReady = true;
     } catch {
       postProcessingWarnings.push(
-        'Результат сохранён, но не удалось автоматически пересчитать рекорд класса. Проверьте рекорды в админке.',
+        'Результат сохранён. Пересчёт рекорда класса за всё время не подтверждён: сообщите администратору и проверьте рекорды.',
       );
     }
     try {
       await this.rankingService.recalculateByStageClass(stageId, classId);
     } catch {
       postProcessingWarnings.push(
-        'Результат сохранён, но не удалось автоматически пересчитать места в классе. Проверьте результаты этапа.',
+        'Результат сохранён. Пересчёт мест этого класса на этапе не подтверждён: сообщите администратору и проверьте протокол.',
       );
     }
     if (recordsReady && typeof this.emailNotifications?.recordSet === 'function') {
