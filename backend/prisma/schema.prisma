@@ -817,7 +817,7 @@ model SeasonEligibleCountry {
 model Season {
   id                String             @id @default(uuid())
   name              String
-  year              Int                @unique
+  year              Int
   description       String?
   status            SeasonStatus       @default(DRAFT)
   isActive          Boolean            @default(true)
