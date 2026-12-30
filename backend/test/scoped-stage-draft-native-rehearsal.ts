@@ -8,6 +8,7 @@ import {Client} from 'pg';
 import {PrismaService} from '../src/prisma/prisma.service';
 import {createScopedSeasonDraft} from '../src/competition-contexts/scoped-season-draft';
 import {createScopedStageDraft} from '../src/competition-contexts/scoped-stage-draft';
+import {listScopedStages} from '../src/competition-contexts/scoped-stage-catalog-read';
 import {listScopedSeasons} from '../src/competition-contexts/scoped-season-catalog-read';
 import {resolveStageSchedule} from '../src/stages/stage-schedule';
 const url=new URL(process.env.DATABASE_URL??'');
@@ -52,6 +53,27 @@ async function main(){
  const kzRows=await listScopedSeasons(db,actor,{seriesCode:'KZ',page:1});const byRows=await listScopedSeasons(db,actor,{seriesCode:'USD_BY',page:1});const intRows=await listScopedSeasons(db,actor,{seriesCode:'INT',page:1});
  assert.deepEqual(kzRows.items.map(x=>[x.id,x.seriesCode,x.stageCount]),[[body.seasonId,'KZ',2]]);assert.deepEqual(byRows.items.map(x=>[x.id,x.seriesCode,x.stageCount]),[[bySeason.id,'USD_BY',0]]);assert.deepEqual(intRows.items.map(x=>[x.id,x.seriesCode,x.stageCount]),[[int.id,'INT',0]]);
  console.log('PASS actual read-only per-series season catalog, same-year scopes separate, deleted stage excluded');
+ await db.stage.create({data:{id:'synthetic-int-host-stage',seasonId:int.id,stageNumber:8,name:'Synthetic international hosted KZ',city:'Алматы',date:new Date('2196-02-29T12:00:00Z'),hostCountryCode:'KZ',eventTimeZone:'Asia/Almaty',startsAt:null,status:'DRAFT',registrationOpen:false}});
+ // Store and independently read an exact timestamptz using raw SQL, so a
+ // write/read pair with offset-losing PrismaPg cannot hide a shifted instant.
+ await raw.query(`UPDATE "Stage" SET "startsAt"='2196-02-29T05:00:00Z'::timestamptz WHERE id='synthetic-int-host-stage'`);
+ assert.equal((await raw.query(`SELECT to_char("startsAt" AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS instant FROM "Stage" WHERE id='synthetic-int-host-stage'`)).rows[0].instant,'2196-02-29T05:00:00.000Z');
+ await db.stageMetadata.create({data:{stageId:'synthetic-int-host-stage',kind:'FINAL'}});
+ const kzStages=await listScopedStages(db,actor,{seriesCode:'KZ',seasonId:body.seasonId,page:1});
+ const intStages=await listScopedStages(db,actor,{seriesCode:'INT',seasonId:int.id,page:1});
+ assert.deepEqual(kzStages.items.map(row=>[row.stageNumber,row.seriesCode,row.hostCountryCode,row.schedule.status]),[[8,'KZ','KZ','UNAVAILABLE'],[9,'KZ','KZ','UNAVAILABLE']]);
+ assert.deepEqual(intStages.items.map(row=>[row.stageNumber,row.seriesCode,row.hostCountryCode,row.kind,row.isActiveFinal,row.schedule.status]),[[8,'INT','KZ','FINAL',false,'ZONED']]);
+ assert.deepEqual(intStages.items[0].schedule,{status:'ZONED',calendarDate:'2196-02-29',timeZone:'Asia/Almaty',localTime:'10:00',startsAt:'2196-02-29T05:00:00.000Z'});
+ await assert.rejects(listScopedStages(db,actor,{seriesCode:'KZ',seasonId:int.id,page:1}),e=>(e as any).status===404);
+ assert.equal((await listScopedStages(db,actor,{seriesCode:'USD_BY',seasonId:bySeason.id,page:1})).pagination.total,0);
+ await db.seasonActiveFinal.create({data:{seasonId:int.id,stageId:'synthetic-int-host-stage'}});
+ await assert.rejects(listScopedStages(db,actor,{seriesCode:'INT',seasonId:int.id,page:1}),e=>(e as any).status===409);
+ await db.stage.update({where:{id:'synthetic-int-host-stage'},data:{status:'PUBLISHED'}});
+ assert.equal((await listScopedStages(db,actor,{seriesCode:'INT',seasonId:int.id,page:1})).items[0].isActiveFinal,true);
+ await db.seasonActiveFinal.delete({where:{seasonId:int.id}});
+
+ console.log('PASS exact stage catalog same stage number and host country across national/INT series; tombstone excluded; exact cross-series ID rejected');
+
  await assert.rejects(createScopedStageDraft(db,actor,{...body,name:'Changed request'}),code('SCOPED_STAGE_DRAFT_OPERATION_CONFLICT'));
  await assert.rejects(createScopedStageDraft(db,actor,{...body,operationId:randomUUID()}),code('SCOPED_STAGE_DRAFT_DUPLICATE'));
  await assert.rejects(createScopedStageDraft(db,actor,{...body,seasonId:bySeason.id,expectedSeriesCode:'USD_BY',hostCountryCode:'BY'}),code('SCOPED_STAGE_DRAFT_OPERATION_CONFLICT'));
@@ -59,7 +81,7 @@ async function main(){
  await assert.rejects(createScopedStageDraft(db,actor,body),code('SCOPED_STAGE_DRAFT_REPLAY_STALE'));
  const wrapped={$transaction:(work:any,settings:any)=>db.$transaction(async tx=>work(new Proxy(tx as any,{get(target,key){if(key==='auditLog')return {findUnique:(args:unknown)=>(tx.auditLog.findUnique as any)(args),create:()=>Promise.reject(Error('synthetic audit failure'))};return Reflect.get(target,key,target)}})),settings)};
  await assert.rejects(createScopedStageDraft(wrapped as any,actor,{...body,operationId:randomUUID(),name:'Audit rollback'}),/synthetic audit failure/);assert.equal(await db.stage.count({where:{name:'Audit rollback'}}),0);
- await db.user.update({where:{id:actor.sub},data:{isActive:false}});await assert.rejects(listScopedSeasons(db,actor,{seriesCode:'KZ',page:1}),e=>(e as any).status===403);await assert.rejects(createScopedStageDraft(db,actor,{...body,operationId:randomUUID(),name:'Stale actor'}),e=>(e as any).status===403);assert.equal(await db.auditLog.count({where:{action:'SCOPED_STAGE_DRAFT_CREATED'}}),2);
+ await db.user.update({where:{id:actor.sub},data:{isActive:false}});await assert.rejects(listScopedSeasons(db,actor,{seriesCode:'KZ',page:1}),e=>(e as any).status===403);await assert.rejects(listScopedStages(db,actor,{seriesCode:'KZ',seasonId:body.seasonId,page:1}),e=>(e as any).status===403);await assert.rejects(createScopedStageDraft(db,actor,{...body,operationId:randomUUID(),name:'Stale actor'}),e=>(e as any).status===403);assert.equal(await db.auditLog.count({where:{action:'SCOPED_STAGE_DRAFT_CREATED'}}),2);
  console.log('PASS conflicting operation payload/cross-season duplicate/stale replay refused, atomic audit rollback, fresh actor denied');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{await Promise.all([db.$disconnect(),raw.end()])});

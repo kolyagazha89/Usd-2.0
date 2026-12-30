@@ -1,3 +1,5 @@
+import {preflightInternationalHost} from './international-host-preflight';
+import {listScopedStages} from './scoped-stage-catalog-read';
 import {createScopedStageDraft} from './scoped-stage-draft';
 import {preflightSeasonYear} from './season-year-preflight';
 import {listScopedSeasons} from './scoped-season-catalog-read';
@@ -70,6 +72,14 @@ async function hasStageHostHistory(tx:Prisma.TransactionClient,stageId:string){
 @Injectable()
 export class CompetitionContextsService {
   constructor(private readonly prisma: PrismaService) {}
+
+  scopedStageCatalog(actor:AdminActor,body:unknown){
+    return listScopedStages(this.prisma,actor,body);
+  }
+
+  internationalHostPreflight(actor:AdminActor,body:unknown){
+   return preflightInternationalHost(this.prisma,actor,body);
+  }
 
   scopedSeasonCatalog(actor:AdminActor,body:unknown){
     return listScopedSeasons(this.prisma,actor,body);

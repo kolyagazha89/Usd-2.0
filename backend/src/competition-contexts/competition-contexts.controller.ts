@@ -42,6 +42,23 @@ export class CompetitionContextsController {
 
   @Roles('ADMIN')
   @Header('Cache-Control', 'no-store')
+  @Get('admin/stages/catalog')
+  scopedStageCatalog(@Req() req:AuthenticatedRequest,@Query() query:Record<string,unknown>){
+   if(Object.keys(query).length!==3||!Object.hasOwn(query,'seriesCode')||!Object.hasOwn(query,'seasonId')||!Object.hasOwn(query,'page')||typeof query.seriesCode!=='string'||typeof query.seasonId!=='string'||typeof query.page!=='string'||!/^(?:[1-9]\d{0,4}|100000)$/.test(query.page))throw new BadRequestException('Укажите точную серию, ID сезона и страницу');
+   return this.contexts.scopedStageCatalog(req.user,{seriesCode:query.seriesCode,seasonId:query.seasonId,page:Number(query.page)});
+  }
+
+  @Roles('ADMIN')
+  @Header('Cache-Control', 'no-store')
+  @Get('admin/seasons/:seasonId/international-host-preflight')
+  internationalHostPreflight(@Req() req:AuthenticatedRequest,@Param('seasonId') seasonId:string,@Query() query:Record<string,unknown>){
+   const keys=['seriesCode','year','hostCountryCode','stageKind'];
+   if(Object.keys(query).length!==keys.length||keys.some(key=>!Object.hasOwn(query,key)||typeof query[key]!=='string')||!/^\d{4}$/.test(query.year as string))throw new BadRequestException('Укажите точный международный сезон, год, страну проведения и тип этапа');
+   return this.contexts.internationalHostPreflight(req.user,{seasonId,seriesCode:query.seriesCode,year:Number(query.year),hostCountryCode:query.hostCountryCode,stageKind:query.stageKind});
+  }
+
+  @Roles('ADMIN')
+  @Header('Cache-Control', 'no-store')
   @Get('admin/seasons/preflight')
   seasonYearPreflight(@Req() req:AuthenticatedRequest,@Query() query:Record<string,unknown>){
    if(Object.keys(query).length!==2||!Object.hasOwn(query,'seriesCode')||!Object.hasOwn(query,'year')||typeof query.seriesCode!=='string'||typeof query.year!=='string'||!/^\d{4}$/.test(query.year))throw new BadRequestException('Укажите точный код спортивной серии и год');

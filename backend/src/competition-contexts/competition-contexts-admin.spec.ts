@@ -22,6 +22,7 @@ function setup() {
     $queryRaw:mock([{id:admin.sub}]),$executeRaw:mock(0),
     user:{findUnique:mock({id:admin.sub,role:'ADMIN',sportAuthorityMode:'LEGACY_RU',isActive:true,emailVerifiedAt:new Date()})},
     season:{count:mock(0),findMany:mock([]),findFirst:mock(null),create:mock(null)},
+    stage:{count:mock(0),findMany:mock([]),create:mock(null)},
     country:{create:mock(country),findUnique:mock(row),findMany:mock([row]),updateMany:mock({count:1})},
     competitionSeries:{create:mock(series),findUnique:mock({...series,country:{code:'BY',isEnabled:false}}),findMany:mock([{code:'INT',name:'International',isEnabled:false}]),updateMany:mock({count:1})},
     auditLog:{create:mock({id:'audit'})},
@@ -176,6 +177,16 @@ describe('admin country draft HTTP route and exact guard boundary with an isolat
   expect(response.body).toMatchObject({capability:'READ_ONLY_SEASON_CATALOG',readOnly:true,items:[{id:'synthetic-by',seriesCode:'USD_BY',stageCount:2}],pagination:{page:1,total:1}});
   expect(tx.season.findMany.mock.calls.at(-1)?.[0].where).toEqual({seriesCode:'USD_BY'});expect(tx.season.create).not.toHaveBeenCalled();expect(tx.auditLog.create).not.toHaveBeenCalled();
   tx.user.findUnique.mockResolvedValueOnce({...verified,isActive:false});await http.get(base+'?seriesCode=USD_BY&page=1').set('Authorization',token).expect(403);
+ });
+ it('scoped stage catalog HTTP rejects query aliases and checks exact season identity before any stages',async()=>{
+  const http=request(app.getHttpServer()),base='/competition-contexts/admin/stages/catalog';transaction.mockClear();tx.stage.create.mockClear();tx.auditLog.create.mockClear();
+  const query='?seriesCode=USD_BY&seasonId=synthetic-by&page=1';await http.get(base+query).expect(401);
+  for(const q of ['', '?seriesCode=USD_BY&page=1',query+'&scope=RU',query+'&page=2',query.replace('page=1','page=01'),query.replace('synthetic-by','..%2Fwrong'),query.replace('seasonId=','seasonId[]=')])await http.get(base+q).set('Authorization',token).expect(400);
+  expect(transaction).not.toHaveBeenCalled();await http.get(base+query).set('Authorization',token).expect(404);expect(tx.stage.count).not.toHaveBeenCalled();
+  tx.season.findFirst.mockResolvedValueOnce({id:'synthetic-by',name:'Synthetic BY',year:2027,seriesCode:'USD_BY',status:'DRAFT',isActive:false});
+  const response=await http.get(base+query).set('Authorization',token).expect('Cache-Control','no-store').expect(200);expect(response.body).toMatchObject({capability:'READ_ONLY_STAGE_CATALOG',readOnly:true,season:{id:'synthetic-by',seriesCode:'USD_BY'},items:[],pagination:{total:0}});
+  expect(tx.stage.create).not.toHaveBeenCalled();expect(tx.auditLog.create).not.toHaveBeenCalled();
+  tx.user.findUnique.mockResolvedValueOnce({...verified,isActive:false});await http.get(base+query).set('Authorization',token).expect(403);
  });
  it('read-only season preflight: exact query, fresh actor, no-store, no create permission or writes',async()=>{
   const http=request(app.getHttpServer()),base='/competition-contexts/admin/seasons/preflight';

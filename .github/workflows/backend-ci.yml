@@ -406,6 +406,17 @@ jobs:
           createdb -T usd_market_template usd_scoped_stage_draft_test
           trap 'dropdb --if-exists --force usd_scoped_stage_draft_test' EXIT
           node --import ./node_modules/tsx/dist/loader.mjs test/scoped-stage-draft-native-rehearsal.ts
+      - name: Verify international host preflight and final-slot reconciliation on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_int_host_preflight_test
+          USD_INT_HOST_NATIVE_TEST: '1'
+          CHECKPOINT_DISABLE: '1'
+          TSX_DISABLE_CACHE: '1'
+        run: |
+          set -eu
+          createdb -T usd_market_template usd_int_host_preflight_test
+          trap 'dropdb --if-exists --force usd_int_host_preflight_test' EXIT
+          node --import ./node_modules/tsx/dist/loader.mjs test/international-host-preflight-native-rehearsal.ts
       - name: Build the exact real Nest routes for authenticated HTTP fixtures
         run: npx --no-install nest build
       - name: Exercise isolated commercial stores on the exact production database major

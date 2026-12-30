@@ -235,6 +235,14 @@ jobs:
         run: |
           USD_BROWSER_ENGINE=chromium node scripts/country-tariff-admin-browser-qa.mjs
           USD_BROWSER_ENGINE=webkit node scripts/country-tariff-admin-browser-qa.mjs
+      - name: Verify scoped stage catalog and international host/final preflight on both engines
+        if: matrix.suite == 'visuals'
+        env:
+          USD_QA_WIDTHS: '375,390,430,768,1024,1440,1920'
+          USD_QA_OUT: candidate-browser-qa/scoped-stage-catalog
+        run: |
+          USD_BROWSER_ENGINE=chromium node scripts/scoped-stage-catalog-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/scoped-stage-catalog-browser-qa.mjs
       - name: Verify onsite quote and separate inspection payment confirmation on both engines
         if: matrix.suite == 'visuals'
         env:
