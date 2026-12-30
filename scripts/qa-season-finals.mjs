@@ -134,13 +134,26 @@ try{
   if(screenshots)await page.screenshot({path:screenshots+'/'+width+'-types.png'});
   const next=page.getByRole('button',{name:'Продолжить',exact:true});
   const name=page.getByRole('textbox',{name:'Название этапа',exact:true});
+  const assertRequiredFocus=async()=>{
+   await page.getByRole('alert').getByText('Заполните обязательное поле: Название этапа').waitFor();
+   assert.ok(await name.evaluate(el=>document.activeElement===el),'first required field receives keyboard focus');
+   const fieldBounds=await name.boundingBox();
+   assert.ok(fieldBounds.y>=0&&fieldBounds.y+fieldBounds.height<=height,'focused field remains in the viewport');
+   assert.ok(await name.evaluate(el=>{const box=el.getBoundingClientRect();return document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)===el}),'focused field is not covered');
+  };
   await next.focus();
   await page.keyboard.press('Enter');
-  await page.getByRole('alert').getByText('Заполните обязательное поле: Название этапа').waitFor();
-  assert.ok(await name.evaluate(el=>document.activeElement===el),'first required field receives keyboard focus');
-  const fieldBounds=await name.boundingBox();
-  assert.ok(fieldBounds.y>=0&&fieldBounds.y+fieldBounds.height<=height,'focused field remains in the viewport');
-  assert.ok(await name.evaluate(el=>{const box=el.getBoundingClientRect();return document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)===el}),'focused field is not covered');
+  await assertRequiredFocus();
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  await assertRequiredFocus();
+  if(screenshots)await page.screenshot({path:screenshots+'/'+width+'-required-field.png'});
+  // Submitting the same empty field again, now by pointer, must reveal it again.
+  await next.click();await assertRequiredFocus();
+  assert.equal(writes.length,0,'invalid required field cannot write');
+  if(process.env.USD_STAGE_FOCUS_ONLY==='1'){
+   console.log(`Verified required stage field remains visible and focused at ${width}px`);
+   await context.close();continue;
+  }
   await name.fill('Новый учебный этап');
   await page.getByLabel('Дата проведения',{exact:true}).fill('2025-11-15');
   await page.getByLabel('Время начала (МСК)',{exact:true}).fill('12:45');

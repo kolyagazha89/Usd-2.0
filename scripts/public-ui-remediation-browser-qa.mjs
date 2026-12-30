@@ -1021,6 +1021,77 @@ try {
   await page.getByRole('heading',{name:'История конфигураций'}).scrollIntoViewIfNeeded();
   await page.screenshot({path:process.env.USD_HERO_QA_SCREENSHOTS+'/'+engine+'-garage-history.png'});
  }
+ // Verify the identity failure and recovery in real browsers against the built
+ // candidate. The same mounted USD ID must revoke its old identity on focus.
+ // Keep this separate from production and all other fixture traffic.
+ if(server){
+  const token='a'.repeat(48),path='/usd-id/'+token;
+  for(const name of (engine==='chromium'?['chromium','webkit']:[engine])){
+   const identityBrowser=name===engine?browser:await play[name].launch();
+   try{
+    for(const mobile of [true,false]){
+     const widths=mobile?[390]:[375,430,768,1024,1440,1920];
+     let responseStatus=503;
+     const identityContext=await identityBrowser.newContext({
+      viewport:{width:widths[0],height:844},serviceWorkers:'block',reducedMotion:'reduce',
+      ...(mobile&&screenshots?{recordVideo:{dir:screenshots,size:{width:390,height:844}}}:{}),
+     });
+     const identityPage=await identityContext.newPage();
+     const video=identityPage.video();
+     try{
+      await identityContext.route('**/*',async route=>{
+       const req=route.request(),url=new URL(req.url());
+       const api=url.hostname==='api.usd-russia.ru'||url.pathname.startsWith('/api/');
+       if(!api)return url.origin===new URL(base).origin?route.continue():route.abort();
+       const headers={'access-control-allow-origin':new URL(base).origin,'access-control-allow-credentials':'true'};
+       if(req.method()==='OPTIONS')return route.fulfill({status:204,headers:{...headers,'access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':req.headers()['access-control-request-headers']??'content-type,authorization'}});
+       const p=url.pathname.replace(/^\/api\//,'/');
+       if(p==='/auth/refresh')return route.fulfill({status:401,headers,json:{}});
+       if(req.method()!=='GET')return route.abort();
+       if(p==='/participants/usd-id/'+token){
+        return route.fulfill({status:responseStatus,headers,json:responseStatus===200?{id:'identity-fixture',firstName:'Тестовый',lastName:'Участник',city:'Тестовый город'}:{message:'Synthetic identity status'}});
+       }
+       return route.fulfill({headers,json:p.startsWith('/site-settings/public')?{settings:{}}:[]});
+      });
+      await identityPage.goto(base+path,{waitUntil:'domcontentloaded'});
+      const panel=identityPage.locator('.usd-id-public-landing');
+      const retry=panel.getByRole('button',{name:'Повторить загрузку'});
+      const identity=panel.getByRole('heading',{name:'Тестовый Участник'});
+      const missing=panel.getByText('Публичный профиль недоступен. Участник мог скрыть его или перевыпустить USD ID.');
+      await retry.waitFor();
+      const dismiss=identityPage.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await dismiss.isVisible())await dismiss.click();
+      const capture=async(state)=>{
+       for(const width of widths){
+        await identityPage.setViewportSize({width,height:844});
+        assert.ok(await identityPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'USD ID overflow '+name+' '+width);
+        if(screenshots)await identityPage.screenshot({path:screenshots+'/'+name+'-usd-id-'+width+'-'+state+'.png'});
+       }
+       if(mobile&&screenshots)await identityPage.waitForTimeout(500); // leave each verified state readable in the actual recording
+      };
+      assert.equal(await missing.count(),0,'503 is not a hidden identity');
+      await capture('retry');
+      responseStatus=200;
+      await retry.click();await identity.waitFor();
+      await capture('ready');
+      responseStatus=404;
+      await identityPage.evaluate(()=>window.dispatchEvent(new Event('focus')));
+      await missing.waitFor();assert.equal(await identity.count(),0,'revoked identity must disappear on focus');
+      assert.equal(await retry.count(),0,'404 is not a transient failure');
+      await capture('hidden');
+      responseStatus=200;
+      await identityPage.evaluate(()=>{const event=new Event('pageshow');Object.defineProperty(event,'persisted',{value:true});window.dispatchEvent(event);});
+      await identity.waitFor();
+      if(mobile&&screenshots)await identityPage.waitForTimeout(500);
+      console.log('USD_ID_PUBLIC_BROWSER_PASS '+name+' '+widths.join(','));
+     }finally{
+      await identityContext.close();
+      if(video&&screenshots){await video.saveAs(screenshots+'/'+name+'-usd-id-recovery.webm');await video.delete();}
+     }
+    }
+   }finally{if(identityBrowser!==browser)await identityBrowser.close();}
+  }
+ }
  if(server)await verifyHomeLiveAuthority(browser,base);
  assert.deepEqual(errors,[]);
  console.log(engine+': delayed settings, LIVE stale/retry/offline recovery, menu, stage ordering, document retry and keyboard scrolling, consent links, filters, pagination, Hall of Fame and Passport.');

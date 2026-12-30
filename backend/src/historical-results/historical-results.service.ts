@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
+import { publishSportLinks } from '../participants/public-sport-links';
 import {Prisma} from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RecordsService } from '../records/records.service';
@@ -186,7 +187,10 @@ export class HistoricalResultsService {
         { place: 'asc' },
         { createdAt: 'asc' },
       ],
-    }).then((results) => results.map((result) => this.sanitizePublicResult(result)));
+    }).then(async (results) => {
+      await publishSportLinks(this.prisma, results.map(result => result.registration));
+      return results.map(result => this.sanitizePublicResult(result));
+    });
   }
 
   async findPublicOne(id: string) {
@@ -206,6 +210,7 @@ export class HistoricalResultsService {
       throw new NotFoundException('Исторический результат не найден');
     }
 
+    await publishSportLinks(this.prisma, [result.registration]);
     return this.sanitizePublicResult(result);
   }
 

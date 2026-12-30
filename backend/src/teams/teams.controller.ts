@@ -80,6 +80,7 @@ export class TeamsController {
     return this.service.publicStandings({ stageId, seasonId, direction });
   }
   @Public()
+  @Header('Cache-Control', 'no-store')
   @Get('public/:teamId/achievements')
   publicStageAchievements(@Param('teamId') teamId: string) {
     return this.service.publicStageAchievements(teamId);

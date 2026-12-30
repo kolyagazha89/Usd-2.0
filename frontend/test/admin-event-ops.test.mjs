@@ -107,9 +107,11 @@ test('the registration desk enters the correct live stage and never offers walk-
   readFile(new URL('../src/admin/InspectionsPage.tsx',import.meta.url),'utf8'),
   readFile(new URL('../src/admin/legacy-feature-styles.css',import.meta.url),'utf8'),
  ]);
- assert.match(registration,/createDisabled=\{!selectedStage\|\|pastStage\|\|loading\}/);
+ assert.match(registration,/createDisabled=\{!ready\|\|!selectedStage\|\|pastStage\}/,'walk-in requires an authoritative registration snapshot and a live selected stage');
+ assert.match(registration,/const ready=stageKnown&&snapshot\?\.stageId===stageId&&snapshot\.epoch===scope\.epoch&&!stagesLoading&&!stagesError&&!requestLoading/,'ready requires the current successfully loaded stage and snapshot');
  assert.match(registration,/go\(walkInRegistrationPath\(stageId\)\)/);
- assert.match(registration,/disabled=\{!stageId\|\|loading\}/);
+ assert.match(registration,/scanDisabled=\{!ready\}/,'scan requires the current authoritative stage');
+ assert.match(registration,/disabled=\{!ready\} onClick=\{\(\)=>go\("\/admin\/inspections\?stageId="\+encodeURIComponent\(stageId\)\)\}/,'inspection navigation requires authority for the selected stage');
  assert.match(inspection,/loadingStages\?<LoadingPage small\/>/,'initial stage must be validated before rendering gate form');
  assert.match(inspection,/!initialRegistrationId&&canOpenWalkInRegistration\(location\.search,readOnly\)/);
  assert.match(inspection,/registerOpen&&!readOnly/,'a crafted past-stage URL cannot mount the write form');

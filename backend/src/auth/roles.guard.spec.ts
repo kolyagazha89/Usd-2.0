@@ -295,6 +295,10 @@ describe('RolesGuard', () => {
   it.each([
     '/media/view/PARTICIPANT_PHOTO/person-1',
     '/media/view/CAR_PHOTO/car-1',
+    '/media/private-file/PARTICIPANT_PHOTO/person-1',
+    '/media/private-file/CAR_PHOTO/car-1',
+    '/MeDiA/PrIvAtE-FiLe/PARTICIPANT_PHOTO/person-1/',
+    '/MeDiA/PrIvAtE-FiLe/CAR_PHOTO/car-1/',
     '/media/private-file/SITE_ASSET/team-post-post-1',
     '/MeDiA/ViEw/PARTICIPANT_PHOTO/person-1/',
     '/MeDiA/ViEw/CAR_PHOTO/car-1/',
