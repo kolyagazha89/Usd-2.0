@@ -36,6 +36,9 @@ describe('RegistrationsService', () => {
   function baseTx(overrides: any = {}) {
     return {
       $executeRaw: jest.fn(),
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'locked-row' }]),
+      siteSettings: prisma.siteSettings,
+      user: prisma.user,
       stage: {
         findUnique: jest
           .fn()
@@ -159,6 +162,67 @@ describe('RegistrationsService', () => {
     privacyConsent: true, termsAccepted: true, protocolConsent: true,
   };
 
+  it('does not allocate numbers or create classes when protocol consent is revoked during the stage wait', async () => {
+    const current = await prisma.user.findUnique();
+    const tx = baseTx({
+      user: { findUnique: jest.fn().mockResolvedValue({
+        ...current, protocolConsentRevokedAt: new Date(),
+      }) },
+    });
+    setupTransaction(tx);
+    await expect(service.create(participantRequest, requestBody))
+      .rejects.toThrow('подтвердите публикацию ФИО');
+    expect(tx.registration.create).not.toHaveBeenCalled();
+    expect(tx.registrationNumber.createMany).not.toHaveBeenCalled();
+    expect(tx.registrationClass.createMany).not.toHaveBeenCalled();
+  });
+
+  it('does not use a previous account linkage after the profile was merged or unlinked', async () => {
+    const tx = baseTx({
+      $queryRaw: jest.fn().mockResolvedValueOnce([{ id: 'default' }]).mockResolvedValueOnce([]),
+    });
+    setupTransaction(tx);
+    await expect(service.create(participantRequest, requestBody))
+      .rejects.toThrow('Привязка профиля');
+    expect(tx.registration.create).not.toHaveBeenCalled();
+    expect(tx.registrationNumber.createMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects a rule revision published while a checked registration awaits its stage lock', async () => {
+    const current = await prisma.siteSettings.findUnique();
+    const tx = baseTx({
+      siteSettings: { findUnique: jest.fn().mockResolvedValue({
+        ...current, registration: { rulesDocument: { published: {
+          ...current.registration.rulesDocument.published, id: 'rules-v2',
+        } } },
+      }) },
+    });
+    setupTransaction(tx);
+    await expect(service.create(participantRequest, requestBody))
+      .rejects.toThrow('регламент изменились');
+    expect(tx.registration.create).not.toHaveBeenCalled();
+    expect(tx.registrationNumber.createMany).not.toHaveBeenCalled();
+  });
+
+  it('does not treat an on-site checkbox as consent to a replacement protocol document', async () => {
+    const current = await prisma.siteSettings.findUnique();
+    const tx = baseTx({
+      siteSettings: { findUnique: jest.fn().mockResolvedValue({
+        ...current, legal: { ...current.legal, documents: {
+          officialProtocolConsent: {
+            ...current.legal.documents.officialProtocolConsent,
+            targetId: 'legal-document-officialProtocolConsent-replacement',
+          },
+        } },
+      }) },
+    });
+    setupTransaction(tx);
+    await expect(service.create(staffRegistrationRequest, onSiteRegistrationBody))
+      .rejects.toThrow('регламент изменились');
+    expect(tx.registration.create).not.toHaveBeenCalled();
+    expect(tx.registrationNumber.createMany).not.toHaveBeenCalled();
+  });
+
   it('registers an entrant at the gate after online registration is closed and its deadline passed', async () => {
     const tx = onlineClosedStageTx();
     setupTransaction(tx);
@@ -167,6 +231,16 @@ describe('RegistrationsService', () => {
     expect(tx.registration.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ stageId: 'stage-1', source: 'ON_SITE', status: 'ACTIVE' }),
     }));
+  });
+
+  it('takes the CMS shared advisory lock before the stage allocation lock', async () => {
+    const tx = baseTx();
+    setupTransaction(tx);
+    await expect(service.create(participantRequest, requestBody)).resolves.toEqual({ id: 'registration-1' });
+    const [siteLock, stageLock] = tx.$executeRaw.mock.calls;
+    expect(siteLock[0].join('')).toContain("pg_advisory_xact_lock_shared(hashtext('usd-site-settings'))");
+    expect(stageLock[0].join('?')).toContain('pg_advisory_xact_lock(');
+    expect(stageLock[1]).toBe(requestBody.stageId);
   });
 
   it('keeps public pre-registration closed when a stage is closed', async () => {
