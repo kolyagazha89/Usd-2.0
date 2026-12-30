@@ -1,6 +1,8 @@
 import { russianSeasonWhere, russianStageWhere, russianRegistrationClassWhere, russianResultWhere } from '../common/sporting-scope';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import {Prisma} from '../generated/prisma/client';
+import {readRussianRecordIds} from '../common/sporting-projection-scope';
 import { compareSeasons, summarizeSeason } from './season-summary';
 import {measuredSeasonAthletes,readSeasonRetention,summarizeSeasonRetention} from './season-retention';
 import { appliedSeasonFilters, seasonReportFacets, scopeSeasonEntries, type SeasonFilters } from './season-report-filters';
@@ -8,7 +10,7 @@ import { appliedSeasonFilters, seasonReportFacets, scopeSeasonEntries, type Seas
 @Injectable()
 export class SeasonReportsService {
  constructor(private readonly prisma:PrismaService){}
- /** Four report reads plus one historical batch for both cohorts; no per-athlete queries. */
+ /** Four report reads, one record proof batch and one historical batch for both cohorts; no per-athlete queries. */
  async getReport(seasonId:string,comparisonSeasonId?:string,stageFilter?:unknown,filters:SeasonFilters={}){
   const validId=(value:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
   if(!validId(seasonId)||(comparisonSeasonId!==undefined&&(!validId(comparisonSeasonId)||comparisonSeasonId===seasonId))){
@@ -40,10 +42,13 @@ export class SeasonReportsService {
      }},
     },
    }),
-   this.prisma.record.findMany({
-    where:{seasonId:{in:ids},AND:[{OR:[{seriesCode:'RU'},{seriesCode:null}]},{OR:[{resultId:null},{result:russianResultWhere()}]},{OR:[{stageId:null},{stage:russianStageWhere()}]}],...(selected.size?{stage:{isDeleted:false,...numberFilter}}:{})},
+   this.prisma.$transaction(async tx=>{
+    const proofIds=await readRussianRecordIds(tx,{reportSeasonIds:ids,stageNumbers});
+    return tx.record.findMany({
+    where:{id:{in:proofIds},seasonId:{in:ids},...(selected.size?{stage:{isDeleted:false,...numberFilter}}:{})},
     select:{id:true,seasonId:true,stageId:true,classId:true,resultId:true,class:{select:{direction:{select:{id:true,name:true}}}}},
-   }),
+    });
+   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead}),
   ]);
   if (ids.some(id => !seasons.some(season => season.id === id))) throw new NotFoundException('Сезон не найден');
   const currentStages=stages.filter(stage=>stage.seasonId===seasonId);

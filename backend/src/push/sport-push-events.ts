@@ -26,7 +26,7 @@ export async function sportPushEvents(db:PrismaService, now:Date,
       AND EXISTS(SELECT 1 FROM "PushSubscription" d WHERE d."userId"=u.id AND d.announcements)
     ), recent AS (
       SELECT p.id AS person,u.id AS "userId",g.id AS stage,g."seasonId",g.date,g."resultsPublishedAt",
-        ec."classId",e."rulesVersion",m.id,m.place,m.unit,m.value,m."isHistorical"
+        ec."classId",e."carId",e."rulesVersion",m.id,m.place,m.unit,m.value,m."isHistorical"
       FROM subscribed u JOIN "Participant" p ON p.id=u."participantId"
       JOIN "Registration" e ON e."participantId"=p.id
       JOIN "Stage" g ON g.id=e."stageId"
@@ -42,6 +42,8 @@ export async function sportPushEvents(db:PrismaService, now:Date,
           AND (r."seriesCode"='RU' OR r."seriesCode" IS NULL)
           AND (r."seasonId" IS NULL OR r."seasonId"=g."seasonId")
           AND (r."stageId" IS NULL OR r."stageId"=g.id)
+          AND (r."participantId" IS NULL OR r."participantId"=e."participantId")
+          AND (r."carId" IS NULL OR r."carId"=e."carId")
           AND r."isCurrent" AND r."createdAt" BETWEEN ${since} AND ${now}))
     ), events AS (
       SELECT 'sport:stage:'||stage||':'||"userId" AS "eventKey","userId",'sportResults' AS template
@@ -54,7 +56,9 @@ export async function sportPushEvents(db:PrismaService, now:Date,
       FROM recent c JOIN "Record" r ON r."resultId"=c.id AND r."classId"=c."classId"
       WHERE r."isCurrent" AND (r."seriesCode"='RU' OR r."seriesCode" IS NULL)
         AND (r."seasonId" IS NULL OR r."seasonId"=c."seasonId")
-        AND (r."stageId" IS NULL OR r."stageId"=c.stage) AND ${recordable} AND NOT c."isHistorical"
+        AND (r."stageId" IS NULL OR r."stageId"=c.stage)
+        AND (r."participantId" IS NULL OR r."participantId"=c.person)
+        AND (r."carId" IS NULL OR r."carId"=c."carId") AND ${recordable} AND NOT c."isHistorical"
       UNION
       SELECT 'sport:personal:'||c.id,c."userId",'sportPersonalBest'
       FROM recent c WHERE ${recordable} AND NOT c."isHistorical" AND c.value > (

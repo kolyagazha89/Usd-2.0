@@ -1,5 +1,5 @@
 import { russianSeasonWhere, russianStageWhere, russianRegistrationWhere, russianRegistrationClassWhere, russianResultWhere } from '../common/sporting-scope';
-import { russianRecordProjectionWhere } from '../common/sporting-projection-scope';
+import { countRussianRecords, readRussianRecordParticipantRows } from '../common/sporting-projection-scope';
 import { calendarNumbers, stageNumberSelect } from '../stages/stage-calendar-number';
 import { stageKindOf } from '../stages/stage-final-state';
 import {canUseCurrentStageTeams,summarizeStageTeams} from './stage-team-participation';
@@ -474,12 +474,7 @@ export class StatisticsService {
         this.loadResults({
           registration: { participantId },
         }),
-        this.prisma.record.count({
-          where: {
-            participantId,
-            isCurrent: true, ...russianRecordProjectionWhere(),
-          },
-        }),
+        countRussianRecords(this.prisma,{participantId,current:true}),
       ]);
 
     const keys = await this.getDisqualificationKeys([
@@ -599,15 +594,7 @@ export class StatisticsService {
             participantId: { in: ids },
           },
         }),
-        this.prisma.record.findMany({
-          where: {
-            participantId: { in: ids },
-            isCurrent: true, ...russianRecordProjectionWhere(),
-          },
-          select: {
-            participantId: true,
-          },
-        }),
+        readRussianRecordParticipantRows(this.prisma,ids),
       ]);
 
     const keys = await this.getDisqualificationKeys(ids);
@@ -1111,12 +1098,7 @@ export class StatisticsService {
       }
     }
 
-    const currentRecords = await this.prisma.record.count({
-      where: {
-        carId,
-        isCurrent: true, ...russianRecordProjectionWhere(),
-      },
-    });
+    const currentRecords = await countRussianRecords(this.prisma,{carId,current:true});
 
     return {
       car,
@@ -1576,9 +1558,7 @@ export class StatisticsService {
       this.prisma.registration.count({
         where: { status: 'ACTIVE', ...russianRegistrationWhere() },
       }),
-      this.prisma.record.count({
-        where: { isCurrent: true, ...russianRecordProjectionWhere() },
-      }),
+      countRussianRecords(this.prisma,{current:true}),
       this.loadResults(),
     ]);
 

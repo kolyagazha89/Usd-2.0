@@ -97,6 +97,7 @@ try{
  // Uncommitted stage closure is invisible to preview, but payment admission
  // must wait for that exact row, then observe the committed new status.
  const writer=new Client({connectionString:uri.href});await writer.connect();const preRacePost=post;
+ const writerPid=(await writer.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
  let raced;
  try{
   await writer.query('BEGIN');await writer.query(`UPDATE "Stage" SET status='COMPLETED' WHERE id='qa-stage'`);
@@ -104,7 +105,7 @@ try{
   raced=http.post(eventBase).set('x-fixture-user','buyer').send({version:1,requestKey:randomUUID()}).then(r=>r.status);
   const deadline=Date.now()+3500;let waiting=false;
   do{
-   const r=await sql.query(`SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%FOR SHARE OF s,w%') AS yes`);
+   const r=await sql.query(`SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND $1::int=ANY(pg_blocking_pids(pid)) AND query LIKE '%FOR SHARE OF g,w%') AS yes`,[writerPid]);
    waiting=r.rows[0].yes;if(!waiting)await new Promise(r=>setTimeout(r,10));
   }while(!waiting&&Date.now()<deadline);
   assert.equal(waiting,true,'attempt waits for the concurrent stage decision');

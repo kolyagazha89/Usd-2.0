@@ -13,6 +13,8 @@ describe('participant history excludes archived imported vehicles without losing
    }])},
    record:{findMany:jest.fn<any>().mockResolvedValue([{id:'record-2019',value:165.2,isCurrent:true}])},
   };
+  const proof=jest.fn<any>().mockResolvedValue([{id:'record-2019'}]);
+  prisma.$transaction=jest.fn<any>().mockImplementation(async fn=>fn({...prisma,$queryRaw:proof}));
   const service=new HistoryService(prisma);
   const history=await service.getParticipantHistory('person','ADMIN');
   expect(prisma.participant.findUnique).toHaveBeenCalledWith(expect.objectContaining({
@@ -25,6 +27,9 @@ describe('participant history excludes archived imported vehicles without losing
   });
   expect(history.registrations[0].results).toEqual([{id:'result-2019',value:165.2,place:1}]);
   expect(history.records[0].id).toBe('record-2019');
+  expect(prisma.record.findMany.mock.calls[0][0].where).toEqual({participantId:'person',id:{in:['record-2019']}});
+  expect(proof.mock.calls[0][0].sql).toContain('rn."registrationId"=reg.id');
+  expect(prisma.$transaction.mock.calls[0][1]).toEqual({isolationLevel:'RepeatableRead'});
  });
  it('distinguishes entry-day placeholders from real partial equipment and preserves later evidence and results', async () => {
   const later = { versionId:'documented', version:2, configurationName:'Городская' };
@@ -37,6 +42,7 @@ describe('participant history excludes archived imported vehicles without losing
   const prisma:any={participant:{findUnique:jest.fn<any>().mockResolvedValue({cars:[]})},
    registration:{findMany:jest.fn<any>().mockResolvedValue([{...common,configurationSnapshot:snapshot},real])},
    record:{findMany:jest.fn<any>().mockResolvedValue([])}};
+  prisma.$transaction=jest.fn<any>().mockImplementation(async fn=>fn({...prisma,$queryRaw:async()=>[]}));
   const history=await new HistoryService(prisma).getParticipantHistory('person','ADMIN');
   expect(history.registrations[0]).toMatchObject({configurationVersionId:null,results:common.results});
   expect(history.registrations[0].configurationSnapshot).toEqual({configurationPending:true,entryEquipmentNotProvided:true,postStageCompletion:later});

@@ -40,6 +40,7 @@ describe('SeasonReportsService comparison safety',()=>{
     registration('r3','old-stage','p2'),registration('r4','old-stage','p3'),
   ]);
   db.record.findMany.mockResolvedValue([]);
+  db.$transaction=jest.fn<any>().mockImplementation(async fn=>fn({...db,$queryRaw:async()=>[]}));
   const data:any=await new SeasonReportsService(db).getReport(ID,old);
   expect(data.report.totals).toMatchObject({registered:1,registrations:2,stages:1});
   expect(data.comparison.baseline.totals).toMatchObject({registered:2,registrations:2,stages:1});
@@ -56,7 +57,7 @@ describe('SeasonReportsService selected stages',()=>{
  const stage=(seasonId:string,id:string,stageNumber:number)=>({id,seasonId,stageNumber,name:id,status:'COMPLETED',date:new Date('2026-05-01')});
  function fixture(){
   const stages=[stage(ID,'included',1),stage(ID,'excluded',2),stage(old,'baseline-one',1)];
-  return {
+  const db={
    $queryRaw:jest.fn<any>().mockResolvedValue([{year:2026,priorStageCount:0,priorStagesWithResults:0,returningAthletes:0},{year:2025,priorStageCount:0,priorStagesWithResults:0,returningAthletes:0}]),
    season:{findMany:jest.fn<any>().mockResolvedValue([{id:ID,year:2026},{id:old,year:2025}])},
    stage:{findMany:jest.fn<any>().mockResolvedValue(stages)},
@@ -67,7 +68,12 @@ describe('SeasonReportsService selected stages',()=>{
    record:{findMany:jest.fn<any>().mockResolvedValue([...stages.map(s=>({
     id:'record-'+s.id,seasonId:s.seasonId,stageId:s.id,class:{direction:{name:'SPL'}},
    })),{id:'unattributed',stageId:null,seasonId:ID,class:{direction:{name:'SPL'}}}])},
+   $transaction:jest.fn<any>(),
   };
+  db.$transaction.mockImplementation(async fn=>fn({...db,$queryRaw:jest.fn<any>().mockResolvedValue([
+   ...stages.map(s=>({id:'record-'+s.id})),{id:'unattributed'},
+  ])}));
+  return db;
  }
  it('uses the same stage selection for totals, tables, geography and the comparison',async()=>{
   const db=fixture();
@@ -78,6 +84,8 @@ describe('SeasonReportsService selected stages',()=>{
   expect(data.report.participation.cities).toEqual([{name:'included',participants:1}]);
   expect(data.comparison?.baseline.stages.map(s=>s.id)).toEqual(['baseline-one']);
   expect(db.record.findMany).toHaveBeenCalledTimes(1);
+  expect(db.$transaction.mock.calls[0][1]).toEqual({isolationLevel:'RepeatableRead'});
+  expect(db.record.findMany.mock.calls[0][0].where.id.in).toContain('record-included');
  });
  it('queries one history batch for the selected stages and uses unrestricted earlier results',async()=>{
   const db=fixture();

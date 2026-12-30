@@ -71,12 +71,12 @@ describe('sanctions authority and concurrency',()=>{
   expect(db.user.findUnique).not.toHaveBeenCalled();expect(db.disqualification.findUnique).not.toHaveBeenCalled();
   expect(tx.auditLog.create).toHaveBeenCalledTimes(1);expect(recalc.recalculateForDisqualification).toHaveBeenCalledTimes(1);
  });
- it('keeps sanction kind distinct from a query-only RU activation assertion',()=>{
+ it('keeps sanction kind distinct from a query-only RU activation assertion',async()=>{
   const service:any={findAll:jest.fn<any>().mockResolvedValue([]),create:jest.fn<any>()};const controller=new DisqualificationsController(service);
   expect(()=>controller.findAll(undefined,'FORMAT',undefined,undefined,undefined,undefined,{sportSeries:'KZ'})).toThrow();
   expect(()=>controller.findAll(undefined,'STAGE',undefined,undefined,undefined,undefined,{'sportSeries[]':'RU'})).toThrow();
   expect(()=>controller.create({user:{sub:'admin'}} as any,{scope:'FORMAT'} as any,{sportSeries:'INT'})).toThrow();
-  controller.findAll(undefined,'FORMAT',undefined,undefined,undefined,undefined,{sportSeries:'RU'});
+  await controller.findAll(undefined,'FORMAT',undefined,undefined,undefined,undefined,{sportSeries:'RU'});
   expect(service.findAll).toHaveBeenCalledWith(expect.objectContaining({scope:'FORMAT'}));
   expect(service.create).not.toHaveBeenCalled();
  });

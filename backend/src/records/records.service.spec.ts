@@ -340,7 +340,7 @@ describe('RecordsService', () => {
     prisma.record.findMany.mockResolvedValue([{
       id:'record',value:155,seriesCode:null,resultId:'result',classId:'spl',seasonId:'season',stageId:'stage',
       stage:{id:'stage',seasonId:'season'},class:{id:'spl',name:'SPL'},
-      result:{id:'result',registrationId:'reg',registrationClass:{classId:'spl',registrationId:'reg'},
+      result:{id:'result',registrationId:'reg',registrationClassId:'rc',registrationClass:{id:'rc',classId:'spl',registrationId:'reg',number:{id:'number',registrationId:'reg',stageId:'stage'}},
         registration:{id:'reg',stage:{id:'stage',seasonId:'season',season:{id:'season',seriesCode:null}},
           car:{brand:'Secret',model:'Retired',photoUrl:'/secret',isPublic:true,isActive:false}}}
     }]);

@@ -6,6 +6,7 @@ import {SeasonClassificationsService} from '../src/sport-achievements/season-cla
 import {StatisticsService} from '../src/statistics/statistics.service';
 import {SeasonReportsService} from '../src/statistics/season-reports.service';
 import {HistoryService} from '../src/history/history.service';
+import {RecordsService} from '../src/records/records.service';
 import {readSeasonRetention} from '../src/statistics/season-retention';
 
 jest.setTimeout(30000);
@@ -132,4 +133,51 @@ suite('sport projection isolation with actual PostgreSQL 18',()=>{
   expect(JSON.stringify(history)).not.toContain('projection-stage-1');
   expect(JSON.stringify(history)).toContain('projection-stage-2');
  });
+ it('proves record source identity before counts, history, reports and admin projections',async()=>{
+  const stats=new StatisticsService(db),reports=new SeasonReportsService(db),history=new HistoryService(db),records=new RecordsService(db),awards=new SportAchievementsService(db);
+  const local='projection-record-2',legacy='projection-record-3';
+  const base={seriesCode:'RU',stageId:stages[2],seasonId:seasons[2],classId,participantId:marker,carId:scores[2],isCurrent:true};
+  const detachedIds=['projection-record-detached-stage','projection-record-detached-season','projection-record-detached-conflict','projection-record-detached-foreign','projection-record-detached-unknown'];
+  try{
+   for(let i=0;i<4;i++)await db.record.update({where:{id:`projection-record-${i}`},data:{isCurrent:true,participantId:marker,carId:scores[i]}});
+   expect((await stats.getOverview()).stats.currentRecords).toBe(2);
+   expect((await stats.getParticipant(marker)).stats.records).toBe(2);
+   expect((await stats.getParticipants({page:1,limit:10})).items[0].stats.records).toBe(2);
+   expect((await stats.getCar(scores[2])).stats.records).toBe(1);
+   expect((await history.getParticipantHistory(marker,'ADMIN')).records.map(row=>row.id).sort()).toEqual([local,legacy]);
+   expect((await reports.getReport(seasons[2])).report.totals.records).toBe(1);
+   expect((await records.findCurrentAdmin()).map(row=>row.id).sort()).toEqual([local,legacy]);
+   for(const patch of [{stageId:stages[3]},{stageId:stages[0]},{seasonId:seasons[3]},{seasonId:seasons[0]},{participantId:'wrong-owner'},{carId:scores[3]},{seriesCode:'KZ'}]){
+    await db.record.update({where:{id:local},data:patch});
+    expect((await stats.getOverview()).stats.currentRecords).toBe(1);
+    expect((await records.findCurrentAdmin()).map(row=>row.id)).toEqual([legacy]);
+    expect((await awards.list({year:'2096'})).data.map(row=>row.sourceId)).not.toContain(local);
+    expect((await history.getParticipantHistory(marker,'ADMIN')).records.map(row=>row.id)).toEqual([legacy]);
+    expect((await reports.getReport(seasons[2])).report.totals.records).toBe(0);
+    await db.record.update({where:{id:local},data:base});
+   }
+   await db.registrationClass.update({where:{id:scores[2]},data:{numberId:scores[3]}});
+   try{
+    expect((await stats.getOverview()).stats.currentRecords).toBe(1);
+    expect((await records.findCurrentAdmin()).map(row=>row.id)).toEqual([legacy]);
+    expect((await reports.getReport(seasons[2])).report.totals.records).toBe(0);
+   }finally{await db.registrationClass.update({where:{id:scores[2]},data:{numberId:scores[2]}});}
+   const common={classId,participantId:marker,carId:scores[2],value:155,unit:'DB' as const,achievedAt:date,isCurrent:true,seriesCode:null};
+   await db.record.createMany({data:[
+    {...common,id:detachedIds[0],stageId:stages[2],seasonId:seasons[2]},
+    {...common,id:detachedIds[1],stageId:null,seasonId:seasons[2]},
+    {...common,id:detachedIds[2],stageId:stages[2],seasonId:seasons[3]},
+    {...common,id:detachedIds[3],stageId:null,seasonId:seasons[0]},
+    {...common,id:detachedIds[4],stageId:null,seasonId:null},
+   ]});
+   expect((await stats.getOverview()).stats.currentRecords).toBe(3);
+   expect((await history.getParticipantHistory(marker,'ADMIN')).records.map(row=>row.id).sort()).toEqual([local,legacy,detachedIds[0]].sort());
+   expect((await reports.getReport(seasons[2])).report.totals.records).toBe(3);
+   expect((await reports.getReport(seasons[2],undefined,'1')).report.totals.records).toBe(2);
+  }finally{
+   await db.record.deleteMany({where:{id:{in:detachedIds}}});
+   for(let i=0;i<4;i++)await db.record.update({where:{id:`projection-record-${i}`},data:{isCurrent:false,participantId:null,carId:null,stageId:stages[i],seasonId:seasons[i],seriesCode:series[i]}});
+  }
+ });
+
 });

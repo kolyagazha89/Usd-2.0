@@ -6,7 +6,7 @@ const fixture=(id:string,series:string|null=null,seasonSeries:string|null=null)=
  const season={id:'season-'+id,seriesCode:seasonSeries};
  const stage={id:'stage-'+id,seasonId:season.id,season};
  const registration={id:'reg-'+id,stage,car:{isPublic:true,isActive:true}};
- const result={id:'result-'+id,registrationId:registration.id,registration,registrationClass:{id:'rc-'+id,registrationId:registration.id,classId:'shared'}};
+ const result={id:'result-'+id,registrationId:registration.id,registrationClassId:'rc-'+id,registration,registrationClass:{id:'rc-'+id,registrationId:registration.id,classId:'shared',number:{id:'number-'+id,registrationId:registration.id,stageId:stage.id}}};
  return {id,resultId:result.id,seriesCode:series,classId:'shared',seasonId:season.id,stageId:stage.id,stage,result,class:{id:'shared',name:'SPL',direction:{name:'SPL'}}};
 };
 function setup(rows:any[]){
@@ -48,7 +48,7 @@ it('season reader verifies actual source season and rejects explicit disabled sc
 });
 
 it('a public protocol cannot embed a foreign or contradictory record',()=>{
- const source={id:'result',registrationId:'reg',registration:{id:'reg',stage:{id:'stage',seasonId:'season',season:{id:'season',seriesCode:null}}},registrationClass:{registrationId:'reg',class:{id:'shared'}},records:[
+ const source={id:'result',registrationId:'reg',registrationClassId:'rc',registration:{id:'reg',stage:{id:'stage',seasonId:'season',season:{id:'season',seriesCode:null}}},registrationClass:{id:'rc',registrationId:'reg',number:{id:'number',registrationId:'reg',stageId:'stage'},class:{id:'shared'}},records:[
   {resultId:'result',seriesCode:null,stageId:'stage',seasonId:'season',classId:'shared'},
   {resultId:'result',seriesCode:'KZ',stageId:'stage',seasonId:'season',classId:'shared'},
   {resultId:'result',seriesCode:'RU',stageId:'different',seasonId:'season',classId:'shared'},

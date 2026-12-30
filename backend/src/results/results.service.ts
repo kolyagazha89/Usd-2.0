@@ -14,7 +14,7 @@ import { requireRussianSportScope, russianSeasonWhere, russianStageWhere, russia
 import { PrismaService } from '../prisma/prisma.service';
 import { redactArchivedResult } from '../participants/car-visibility';
 import { recordWriterSeriesOfResult } from '../records/record-writer-scope';
-import { filterEmbeddedRussianRecords } from '../records/record-series-provenance';
+import { filterEmbeddedRussianRecords, withRussianEmbeddedRecords } from '../records/record-series-provenance';
 import { RecordsService } from '../records/records.service';
 import { ResultsRankingService } from './results-ranking.service';
 import {readSignedVenueDisqualifications, readSignedVenueBanSnapshot} from '../stages/venue-disqualification-snapshot';
@@ -482,7 +482,7 @@ export class ResultsService {
       throw new NotFoundException('Результат не найден');
     }
 
-    return redactArchivedResult(result);
+    return redactArchivedResult(withRussianEmbeddedRecords(result));
   }
 
   async findByRegistration(registrationId: string, scope?: unknown) {
@@ -658,7 +658,7 @@ export class ResultsService {
         { place: 'asc' },
         { createdAt: 'asc' },
       ],
-    }).then(results => results.map(redactArchivedResult));
+    }).then(results => results.map(result=>redactArchivedResult(withRussianEmbeddedRecords(result))));
   }
 
   async create(

@@ -74,6 +74,11 @@ suite('sport push isolation with native PostgreSQL 18',()=>{
   expect(events.every(e=>e.userId===actor)).toBe(true);
   // Revalidation uses the same canonical source SQL. A stale record reference
   // must not be sent even though its event key already exists in the queue.
+  for(const field of [{participantId:'wrong-owner'},{carId:'wrong-car'}]){
+   await db.record.update({where:{id:p+'-valid-record'},data:field});
+   expect(await sportPushEvents(db,now,{queuedKeys:[`sport:record:${resultIds[3]}`]})).toEqual([]);
+   await db.record.update({where:{id:p+'-valid-record'},data:{participantId:null,carId:null}});
+  }
   await db.record.update({where:{id:p+'-valid-record'},data:{stageId:stageIds[1]}});
   expect(await sportPushEvents(db,now,{queuedKeys:[`sport:record:${resultIds[3]}`]})).toEqual([]);
  });

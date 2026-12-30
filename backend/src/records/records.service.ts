@@ -1,10 +1,11 @@
 import { requireRussianSportScope, russianResultWhere } from '../common/sporting-scope';
 import { recordWriterSeriesOfResult, recordWriterSeriesOfSeason, requireRecordWriterSeries } from './record-writer-scope';
-import { isProvenRussianRecord, russianPublicRecordWhere } from './record-series-provenance';
+import { isProvenRussianRecord, isRussianAdminRecord, russianAdminRecordWhere, russianPublicRecordWhere } from './record-series-provenance';
 import { publishSportLinks } from '../participants/public-sport-links';
 import { isRecordClassExcluded, recordClassVisibility } from './record-publication';
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -28,7 +29,8 @@ export class RecordsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /** Keep official records visible while redacting private participant and car details. */
-  private sanitizePublicRecord<T extends { result?: { registration?: { car?: any; participant?: any } | null } | null }>(record: T): T {
+  private sanitizePublicRecord<T extends { result?: { registration?: { car?: any; participant?: any } | null;registrationClass?:any } | null }>(record: T): T {
+    record=this.stripNumberProof(record);
     const car = record.result?.registration?.car;
     const participant = record.result?.registration?.participant;
     const hideCar = Boolean(car && (car.isPublic === false || car.isActive === false || participant?.isPublic === false));
@@ -56,6 +58,13 @@ export class RecordsService {
         },
       },
     } as T;
+  }
+
+  private stripNumberProof<T extends {result?:{registrationClass?:any}|null}>(record:T):T {
+    const entry=record.result?.registrationClass;
+    if(!entry||!('number' in entry))return record;
+    const {number:_,...original}=entry;
+    return {...record,result:{...record.result,registrationClass:original}} as T;
   }
 
   private async filterPublicRecordVisibility<T extends { class?: any; result?: any }>(records: T[]): Promise<T[]> {
@@ -118,6 +127,7 @@ export class RecordsService {
         },
         registrationClass: {
           include: {
+            number:{select:{id:true,registrationId:true,stageId:true}},
             class: {
               include: {
                 direction: true,
@@ -166,6 +176,7 @@ export class RecordsService {
         },
         registrationClass: {
           include: {
+            number:{select:{id:true,registrationId:true,stageId:true}},
             class: {
               include: {
                 direction: true,
@@ -372,8 +383,8 @@ export class RecordsService {
     await tx.result.update({where:{id:winner.id},data:{isBest:true}});
     const data={...this.canonicalRecordData(scope,classId,winner),
       ...(manualWinner?{isManualOverride:true,notes:manual.notes}:{isManualOverride:false,notes:winner.notes})};
-    if(existing)return [await tx.record.update({where:{id:existing.id},data,include:this.publicInclude})];
-    return [await tx.record.create({data:{...data,resultId:winner.id},include:this.publicInclude})];
+    if(existing)return [this.stripNumberProof(await tx.record.update({where:{id:existing.id},data,include:this.publicInclude}))];
+    return [this.stripNumberProof(await tx.record.create({data:{...data,resultId:winner.id},include:this.publicInclude}))];
   }
 
   async findManualCandidates(classId: string, scope?:unknown) {
@@ -462,7 +473,7 @@ export class RecordsService {
       await tx.result.update({where:{id:result.id},data:{isBest:true}});
       await tx.auditLog.create({data:{userId:request.user.sub,action:'RECORD_MANUALLY_ASSIGNED',entity:'Record',entityId:saved.id,ipAddress:request.ip,
         metadata:{seriesCode:'RU',classId:record.classId,resultId:result.id,stageId:result.registration.stageId,participantId:result.registration.participantId,value:result.value.toString()}}});
-      return saved;
+      return this.stripNumberProof(saved);
     },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
   }
 
@@ -564,19 +575,22 @@ export class RecordsService {
     return this.sanitizePublicRecord(visible);
   }
 
-  async findCurrentAdmin() {
+  async findCurrentAdmin(scope?:unknown) {
+    requireRussianSportScope(scope);
     return this.prisma.record.findMany({
-      where: { isCurrent: true },
+      where: { isCurrent: true,...russianAdminRecordWhere() },
       include: this.adminInclude,
       orderBy: [
         { class: { direction: { sortOrder: 'asc' } } },
         { class: { sortOrder: 'asc' } },
       ],
-    });
+    }).then(rows=>rows.filter(isRussianAdminRecord).map(row=>this.stripNumberProof(row)));
   }
 
-  async findAllAdmin() {
+  async findAllAdmin(scope?:unknown) {
+    requireRussianSportScope(scope);
     return this.prisma.record.findMany({
+      where:russianAdminRecordWhere(),
       include: this.adminInclude,
       orderBy: [
         { class: { direction: { sortOrder: 'asc' } } },
@@ -584,7 +598,19 @@ export class RecordsService {
         { achievedAt: 'desc' },
         { createdAt: 'desc' },
       ],
-    });
+    }).then(rows=>rows.filter(isRussianAdminRecord).map(row=>this.stripNumberProof(row)));
+  }
+
+  // Explicit read-only permanent ADMIN forensic route. No assignment or deletion;
+  // preserve unknown provenance and other series for central reconciliation.
+  async findForensicAdmin(request:AuthenticatedRequest) {
+    if(request.user.role!=='ADMIN'||process.env.USD_VENUE_LAN_MODE==='true')throw new ForbiddenException('Только центральный администратор');
+    return this.prisma.$transaction(async tx=>{
+      const actor=await tx.user.findUnique({where:{id:request.user.sub},select:{role:true,sportAuthorityMode:true,isActive:true,emailVerifiedAt:true}});
+      if(actor?.role!=='ADMIN'||actor.sportAuthorityMode!=='LEGACY_RU'||!actor.isActive||!actor.emailVerifiedAt)
+        throw new ForbiddenException('Только центральный администратор');
+      return tx.record.findMany({include:this.writerRecordInclude,orderBy:[{achievedAt:'desc'},{id:'asc'}]});
+    },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
   }
 
   private async recalculateForResult(resultId:string) {

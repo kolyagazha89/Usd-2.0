@@ -57,5 +57,10 @@ describe('sport push scope',()=>{
   expect(sql.match(/s\."seriesCode" = 'RU' OR s\."seriesCode" IS NULL/g)).toHaveLength(3);
   expect(sql).toContain('r."seasonId" IS NULL OR r."seasonId"=c."seasonId"');
   expect(sql).toContain('r."stageId" IS NULL OR r."stageId"=c.stage');
+  expect(sql).toContain('r."participantId" IS NULL OR r."participantId"=e."participantId"');
+  expect(sql).toContain('r."carId" IS NULL OR r."carId"=e."carId"');
+  expect(sql).toContain('r."participantId" IS NULL OR r."participantId"=c.person');
+  expect(sql).toContain('r."carId" IS NULL OR r."carId"=c."carId"');
+
  });
 });

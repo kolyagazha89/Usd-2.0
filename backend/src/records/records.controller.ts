@@ -39,15 +39,24 @@ export class RecordsController {
   }
 
   @Roles('ADMIN')
+  @Header('Cache-Control','no-store')
   @Get('admin/current')
-  findCurrentAdmin() {
-    return this.recordsService.findCurrentAdmin();
+  findCurrentAdmin(@Query() query:Record<string,unknown>={}) {
+    return this.recordsService.findCurrentAdmin(sportScopeFromQuery(query));
   }
 
   @Roles('ADMIN')
+  @Header('Cache-Control','no-store')
   @Get('admin/history')
-  findAllAdmin() {
-    return this.recordsService.findAllAdmin();
+  findAllAdmin(@Query() query:Record<string,unknown>={}) {
+    return this.recordsService.findAllAdmin(sportScopeFromQuery(query));
+  }
+
+  @Roles('ADMIN')
+  @Header('Cache-Control','no-store')
+  @Get('admin/forensic')
+  findForensicAdmin(@Req() req:AuthenticatedRequest) {
+    return this.recordsService.findForensicAdmin(req);
   }
 
   @Roles('ADMIN')

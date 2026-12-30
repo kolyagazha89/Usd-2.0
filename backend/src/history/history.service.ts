@@ -1,5 +1,6 @@
 import { russianRegistrationWhere, russianRegistrationClassWhere, russianResultWhere } from '../common/sporting-scope';
-import { russianRecordProjectionWhere } from '../common/sporting-projection-scope';
+import { readRussianRecordIds } from '../common/sporting-projection-scope';
+import {Prisma} from '../generated/prisma/client';
 import {
   Injectable,
   NotFoundException,
@@ -177,8 +178,10 @@ export class HistoryService {
       orderBy: { registeredAt: 'desc' },
     });
 
-    const records = await this.prisma.record.findMany({
-      where: { participantId, ...russianRecordProjectionWhere() },
+    const records = await this.prisma.$transaction(async tx=>{
+      const ids=await readRussianRecordIds(tx,{participantId});
+      return tx.record.findMany({
+      where: { participantId,id:{in:ids} },
       select: {
         id: true,
         value: true,
@@ -228,7 +231,8 @@ export class HistoryService {
         { achievedAt: 'desc' },
         { value: 'desc' },
       ],
-    });
+      });
+    },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
 
     const currentRecords = records.filter(
       (record) => record.isCurrent,

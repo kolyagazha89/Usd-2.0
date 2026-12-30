@@ -11,6 +11,7 @@ import {Prisma} from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RecordsService } from '../records/records.service';
 import { redactArchivedResult } from '../participants/car-visibility';
+import { withRussianEmbeddedRecords } from '../records/record-series-provenance';
 import { ResultsRankingService } from '../results/results-ranking.service';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import type {
@@ -250,7 +251,7 @@ export class HistoricalResultsService {
     });
 
     if (!result) throw new NotFoundException('Исторический результат не найден');
-    return redactArchivedResult(result);
+    return redactArchivedResult(withRussianEmbeddedRecords(result));
   }
 
   private async getOrCreateCar(tx: any, data: CreateHistoricalResultDto) {

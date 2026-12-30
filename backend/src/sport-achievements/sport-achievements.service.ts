@@ -279,7 +279,7 @@ export class SportAchievementsService {
     return Prisma.sql`
       WITH eligible AS (
         SELECT m.id, m.place, m.value::text, m.unit::text, m."isHistorical" AS historical,
-          g.id AS "stageId", g."seasonId", g.date, s.year AS season, p.id AS "participantId", c.id AS "classId",
+          g.id AS "stageId", g."seasonId", g.date, s.year AS season, p.id AS "participantId", c.id AS "classId", e."carId" AS "sourceCarId",
           jsonb_build_object('id',p.id,'firstName',p."firstName",'lastName',p."lastName") AS participant,
           jsonb_build_object('id',g.id,'name',g.name) AS stage,
           jsonb_build_object('id',c.id,'name',c.name,'directionId',d.id,'direction',d.name) AS class ${historyFields}
@@ -318,7 +318,9 @@ export class SportAchievementsService {
         JOIN eligible m ON m.id = r."resultId" AND m."classId" = r."classId"
         WHERE (r."seriesCode" = 'RU' OR r."seriesCode" IS NULL)
           AND (r."seasonId" IS NULL OR r."seasonId" = m."seasonId")
-          AND (r."stageId" IS NULL OR r."stageId" = m."stageId") ${recordFilter}` : Prisma.empty}
+          AND (r."stageId" IS NULL OR r."stageId" = m."stageId")
+          AND (r."participantId" IS NULL OR r."participantId"=m."participantId")
+          AND (r."carId" IS NULL OR r."carId"=m."sourceCarId") ${recordFilter}` : Prisma.empty}
       )
     `;
   }
