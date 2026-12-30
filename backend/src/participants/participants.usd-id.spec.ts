@@ -6,6 +6,7 @@ import { InspectionsService } from '../inspections/inspections.service';
 describe('permanent USD ID security and stage resolution', () => {
  const prisma: any = {
   user: { findUnique: jest.fn() },
+  stage:{findUnique:jest.fn().mockResolvedValue({id:'stage-1'})},
   participant: { findUnique: jest.fn(), findUniqueOrThrow: jest.fn(), updateMany: jest.fn(), update: jest.fn() },
   auditLog: { create: jest.fn() },
   siteSettings: { findUnique: jest.fn() },
@@ -77,7 +78,7 @@ describe('permanent USD ID security and stage resolution', () => {
   expect(query.select).not.toHaveProperty('phone');
   expect(query.select).not.toHaveProperty('user');
   expect(query.select).not.toHaveProperty('birthDate');
-  expect(query.select.registrations.where).toEqual({ status: 'ACTIVE', stage: { isDeleted: false }, stageId: 'stage-1' });
+  expect(query.select.registrations.where).toEqual({ status: 'ACTIVE', stage: { isDeleted: false }, stageId: 'stage-1',AND:[{stage:{season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}}}] });
  });
 
  it('resolves archived permanent QR to the canonical participant and their stage registrations',async()=>{
@@ -86,7 +87,7 @@ describe('permanent USD ID security and stage resolution', () => {
    .mockResolvedValueOnce({id:'canonical',mergeAsSource:null,registrations:[{id:'existing-reg'}]});
   const found=await new InspectionsService(prisma).resolveUsdId('a'.repeat(48),'stage-1');
   expect(found.id).toBe('canonical');
-  expect(found.registrations).toEqual([{id:'existing-reg'}]);
+  expect(found.registrations).toEqual([{id:'existing-reg',stageInspection:null}]);
   expect(found).not.toHaveProperty('mergeAsSource');
   expect(prisma.participant.findUnique.mock.calls[1][0].where).toEqual({id:'canonical'});
  });

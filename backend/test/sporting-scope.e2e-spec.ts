@@ -6,6 +6,10 @@ import { Test } from '@nestjs/testing';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import request from 'supertest';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { RegistrationsController } from '../src/registrations/registrations.controller';
+import { RegistrationsService } from '../src/registrations/registrations.service';
+import { InspectionsController } from '../src/inspections/inspections.controller';
+import { InspectionsService } from '../src/inspections/inspections.service';
 import { AuditService } from '../src/common/audit/audit.service';
 import { ClassesController } from '../src/classes/classes.controller';
 import { ClassesService } from '../src/classes/classes.service';
@@ -67,9 +71,9 @@ suite('sport scope isolation using real PostgreSQL 18 and HTTP query parsing',()
   // Even erroneous future DB flags must not activate this phase.
   await db.competitionSeries.updateMany({where:{code:{in:['KZ','INT']}},data:{isEnabled:true}});
   const fixture=await Test.createTestingModule({
-   controllers:[SeasonsController,StagesController,ClassesController,ResultsController,RecordsController],
+   controllers:[SeasonsController,StagesController,ClassesController,ResultsController,RecordsController,RegistrationsController,InspectionsController],
    providers:[
-    SeasonsService,StagesService,ClassesService,ResultsService,RecordsService,{provide:PrismaService,useValue:db},{provide:AuditService,useValue:audit},
+    SeasonsService,StagesService,ClassesService,ResultsService,RecordsService,RegistrationsService,InspectionsService,{provide:PrismaService,useValue:db},{provide:AuditService,useValue:audit},
     ...[VenueStageService,VenueAutoSyncService,VenueReturnReviewService,VenueCertificateService, ResultsRankingService, ResultDeletionService, BassRaceTextImportService].map(provide=>({provide,useValue:{}})),
    ],
   }).compile();
@@ -124,6 +128,45 @@ suite('sport scope isolation using real PostgreSQL 18 and HTTP query parsing',()
    expect(second.body.data).toHaveLength(2);expect(second.body.nextCursor).toBeNull();
    expect(new Set([...first.body.data,...second.body.data].map((s:any)=>s.id)).size).toBe(14);
   } finally {await db.stage.deleteMany({where:{seasonId:ids[1],id:{startsWith:'scope-page-'}}});}
+ });
+ it('registration, inspection and scanner HTTP routes cannot access another sporting series',async()=>{
+  const server=app.getHttpServer();
+  const token='b'.repeat(48);
+  await db.participant.update({where:{id:sportRows[2]},data:{usdIdToken:token}});
+  const inspectionIds=sportRows.map(id=>'inspection-'+id);
+  await db.inspection.createMany({data:sportRows.map((id,i)=>({id:inspectionIds[i],registrationId:id,status:'PASSED'}))});
+  try{
+   const regs=await request(server).get('/registrations').expect(200);
+   expect(regs.body.map((row:any)=>row.id).sort()).toEqual(sportRows.slice(0,2).sort());
+   for(const i of [0,1]){
+    await request(server).get('/registrations/'+sportRows[i]).expect(200);
+    await request(server).get('/inspections/'+inspectionIds[i]).expect(200);
+    await request(server).get('/inspections/registration/'+sportRows[i]).expect(200);
+   }
+   for(const i of [2,3]){
+    const before=await db.inspection.findUnique({where:{id:inspectionIds[i]}});
+    const regBefore=await db.registration.findUnique({where:{id:sportRows[i]}});
+    await request(server).get('/registrations/'+sportRows[i]).expect(404);
+    await request(server).delete('/registrations/'+sportRows[i]).expect(404);
+    await request(server).get('/inspections/'+inspectionIds[i]).expect(404);
+    await request(server).get('/inspections/registration/'+sportRows[i]).expect(404);
+    await request(server).patch('/inspections/'+inspectionIds[i]).send({status:'FAILED',notes:'synthetic'}).expect(404);
+    await request(server).delete('/inspections/'+inspectionIds[i]).expect(404);
+    await request(server).post('/inspections/stage/'+stageIds[i]+'/pass-pending').expect(404);
+    await request(server).get('/inspections/usd-id/'+token+'?stageId='+stageIds[i]).expect(404);
+    expect(await db.inspection.findUnique({where:{id:inspectionIds[i]}})).toEqual(before);
+    expect(await db.registration.findUnique({where:{id:sportRows[i]}})).toEqual(regBefore);
+   }
+   await request(server).get('/registrations?scope=KZ').expect(404);
+   await request(server).get('/inspections/'+inspectionIds[0]+'?scope=INT').expect(404);
+   await request(server).get('/inspections/'+inspectionIds[0]+'?scope=RU&scope=RU').expect(400);
+   await request(server).patch('/inspections/'+inspectionIds[0]+'?scope=RU').send({scope:'RU',notes:'synthetic'}).expect(400);
+   const scanned=await request(server).get('/inspections/usd-id/'+token).expect(200);
+   expect(scanned.body.registrations).toEqual([]);
+  }finally{
+   await db.inspection.deleteMany({where:{id:{in:inspectionIds}}});
+   await db.participant.update({where:{id:sportRows[2]},data:{usdIdToken:null}});
+  }
  });
  it('rejects repeated, aliased, malformed and disabled explicit scopes before data access',async()=>{
   for(const q of ['scope=KZ','scope=INT']){

@@ -15,7 +15,7 @@ describe('registration cancellation concurrency', () => {
       registration: {
         findUnique: jest.fn().mockResolvedValue({ ...registration, ...current }),
         aggregate: jest.fn().mockResolvedValue({ _min: { participantNumber: 0 } }),
-        update: jest.fn().mockResolvedValue({ ...registration, status: 'CANCELLED' }),
+        update: jest.fn().mockResolvedValue({ ...registration, status: 'CANCELLED',classes:[],numbers:[],results:[] }),
       },
       registrationClass: { deleteMany: jest.fn() },
       registrationNumber: { deleteMany: jest.fn() },
