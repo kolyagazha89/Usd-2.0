@@ -184,11 +184,23 @@ test('central proposal review has an independent normal and gated browser matrix
 
 
 test('measurement and national intake candidate gates stay independent and default off',()=>{
- const job=workflow.split('  candidate-regional-intake-measurement:')[1]?.split('  candidate-market-commercial:')[0];assert.ok(job);
+ const job=workflow.split('  candidate-regional-intake-measurement:')[1]?.split('  candidate-central-measurement-review:')[0];assert.ok(job);
  assert.match(job,/engine: \[chromium, webkit\]/);assert.match(job,/mode: \[normal, gated\]/);assert.match(job,/USD_QA_WIDTHS: '375,390,430,768,1024,1440,1920'/);
  assert.match(job,/env -u VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE[^\n]+-u VITE_USD_REGIONAL_JUDGE_MEASUREMENT_RELEASE -u VITE_USD_NATIONAL_INTAKE_PREVIEW/);
  assert.match(job,/VITE_USD_REGIONAL_JUDGE_MEASUREMENT_RELEASE: private-pending-measurement-v1/);assert.match(job,/VITE_USD_NATIONAL_INTAKE_PREVIEW: national-intake-readiness-v1/);
  assert.match(job,/node scripts\/public-entry-budget\.mjs/);
  for(const script of ['regional-judge-measurement-authority-browser-qa','regional-judge-measurement-recipient-browser-qa','national-intake-readiness-browser-qa'])assert.ok(job.includes('run: node scripts/'+script+'.mjs'),script);
+ assert.doesNotMatch(job,/continue-on-error|self-hosted|api\.usd-russia\.ru/);assert.match(job,/if: always\(\)/);
+});
+
+
+test('central measurement review remains independent of capture and intake gates',()=>{
+ const job=workflow.split('  candidate-central-measurement-review:')[1]?.split('  candidate-market-commercial:')[0];assert.ok(job);
+ assert.match(job,/engine: \[chromium, webkit\]/);assert.match(job,/mode: \[normal, gated\]/);assert.match(job,/USD_QA_WIDTHS: '375,390,430,768,1024,1440,1920'/);
+ assert.match(job,/if: matrix.mode == 'normal'[\s\S]+-u VITE_USD_NATIONAL_MEASUREMENT_REVIEW_RELEASE/);
+ assert.match(job,/VITE_USD_NATIONAL_MEASUREMENT_REVIEW_RELEASE: private-measurement-review-read-v1/);
+ assert.doesNotMatch(job,/VITE_USD_REGIONAL_JUDGE_MEASUREMENT_RELEASE:|VITE_USD_NATIONAL_INTAKE_PREVIEW:|VITE_USD_REGIONAL_STAFF_ACTIVE_READ_RELEASE:/);
+ assert.match(job,/node scripts\/public-entry-budget\.mjs/);
+ assert.match(job,/USD_QA_NATIONAL_MEASUREMENT_REVIEW_UI:[^\n]+\n\s+USD_QA_OUT: candidate-measurement-review\n\s+run: node scripts\/central-measurement-review-browser-qa\.mjs/);
  assert.doesNotMatch(job,/continue-on-error|self-hosted|api\.usd-russia\.ru/);assert.match(job,/if: always\(\)/);
 });

@@ -10,6 +10,9 @@ import {AdminNavigationContext,AdminReturnLink} from './AdminEntityLink';
 import AdminInboxPage from './AdminInbox';
 import NotificationsPage from './NotificationsPage';
 import {lazy,Suspense,useMemo,useRef} from 'react';
+import {measurementReviewUiAllowed} from '../central-measurement-review/review-gate';
+import {route as measurementReviewRoute} from '../central-measurement-review/review-model';
+const MeasurementReviewPage=lazy(()=>import('../central-measurement-review/MeasurementReviewPage'));
 import {intakeUiAllowed} from '../national-intake/intake-gate';
 import {route as intakeRoute} from '../national-intake/intake-model';
 const NationalIntakePage=lazy(()=>import('../national-intake/NationalIntakePage'));
@@ -78,6 +81,7 @@ function AdminRouteContent({path,go,user,PageFrame,ErrorPanel,LoadingPage,Empty,
   if(adminRouteMatches(path,'/admin/cars/edit')){const carId=(()=>{try{return new URLSearchParams(path.split('?')[1]??'').get('carId')??''}catch{return''}})();if(!carId)return <PageFrame title="Редактировать автомобиль" subtitle="Карточка автомобиля участника"><ErrorPanel message="Не указан идентификатор автомобиля"/></PageFrame>;return <CarEditorPage path={path} user={user} carId={carId} go={go} PageFrame={PageFrame} LoadingPage={LoadingPage} ErrorPanel={ErrorPanel} isValidPlate={isValidPlate} clean={clean}/>;}
   if(adminRouteMatches(path,'/admin/cars/configurations')){const carId=(()=>{try{return new URLSearchParams(path.split('?')[1]??'').get('carId')??''}catch{return''}})();return <ConfigurationsPage carId={carId} go={go} admin canEdit={user.role==='ADMIN'} LoadingPage={LoadingPage} displayCarName={displayCarName}/>;}
   if(adminRouteMatches(path,'/admin/cars'))return <CarsPage user={user} go={go} path={path} PageFrame={PageFrame} Empty={Empty} LoadingPage={LoadingPage} EntityDetailModal={EntityDetailModal} displayCarName={displayCarName}/>;
+  if(path===measurementReviewRoute)return measurementReviewUiAllowed(user,(window as Window&{__USD_VENUE_MODE__?:unknown}).__USD_VENUE_MODE__===true)?<Suspense fallback={<LoadingPage/>}><MeasurementReviewPage key={user.id} PageFrame={PageFrame}/></Suspense>:<PageFrame title="Черновые замеры"><p role="alert">Раздел недоступен.</p></PageFrame>;
   if(path===intakeRoute)return intakeUiAllowed(user,(window as Window&{__USD_VENUE_MODE__?:unknown}).__USD_VENUE_MODE__===true)?<Suspense fallback={<LoadingPage/>}><NationalIntakePage key={user.id} PageFrame={PageFrame}/></Suspense>:<PageFrame title="Проверка региональной регистрации"><p role="alert">Раздел недоступен.</p></PageFrame>;
   if(path===reviewRoute)return reviewUiAllowed(user,(window as Window&{__USD_VENUE_MODE__?:unknown}).__USD_VENUE_MODE__===true)?<Suspense fallback={<LoadingPage/>}><PartnerProposalReviewPage key={user.id} PageFrame={PageFrame}/></Suspense>:<PageFrame title="Предложения партнёров"><p role="alert">Раздел недоступен.</p></PageFrame>;
   if(adminRouteMatches(path,'/admin/country-tariffs'))return canEditCountryTariffs(user)?<CountryTariffAdminPage PageFrame={PageFrame}/>:<PageFrame title="Недостаточно прав" subtitle="Страны и тарифы доступны только глобальному администратору"><p role="alert">Доступ запрещён.</p></PageFrame>;

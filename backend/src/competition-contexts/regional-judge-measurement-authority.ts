@@ -41,3 +41,8 @@ export function writeMeasurementAuthority(db:Db,req:RegionalCalendarCredential,u
  const saved=await head(tx,userId);if(!saved||saved.receiptDigest!==receiptDigest)throw measurementConflict();await tx.auditLog.create({data:{userId:c.user.sub,action:'REGIONAL_JUDGE_MEASUREMENT_AUTHORITY_CHANGED',entity:'User',entityId:userId,metadata:{operationId:saved.operationId,receiptDigest,kind:saved.kind,...measurementFlags}}});return project(saved,false);
  });}
 export async function requireMeasurementAuthority(tx:Tx,inspection:Awaited<ReturnType<typeof requireJudgeInspectionOperationAuthority>>){const revision=requireMeasurementRelease(),r=await head(tx,inspection.actorId),i=inspection.row;if(!r||r.kind!=='ACTIVE_MEASUREMENT_CAPTURE'||r.generation!==1||r.inspectionOperationId!==i.operationId||r.inspectionReceiptDigest!==i.receiptDigest||r.countryCode!==i.countryCode||r.seriesCode!==i.seriesCode||r.stageId!==i.stageId||r.draftRevision!==i.draftRevision||r.policyDigest!==measurementPolicyDigest(requireMeasurementPolicy(i.countryCode,i.seriesCode,i.policyDigest,revision)))throw denied();return r;}
+
+
+export type HistoricalMeasurementGrant=Row;
+export const validHistoricalMeasurementGrant=valid;
+export const historicalMeasurementGrantRequestDigest=(actorId:string,userId:string,input:Input)=>measurementHash(['usd-judge-measurement-grant-request',1,actorId,userId,input]);

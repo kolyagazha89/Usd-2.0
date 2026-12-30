@@ -77,3 +77,8 @@ export async function requireJudgeInspectionOperationAuthority(tx:Tx,req:Regiona
 
 /** Current sole 165 grant, for a different central capability's prerequisite. */
 export async function requireCurrentJudgeInspectionIdentityForAdmin(tx:Tx,userId:string){const current=await head(tx,userId),e=await eligible(tx,userId);if(!current||current.kind!=='ACTIVE_INSPECTION_CREATE'||current.generation!==1||!matchesInput(current,{calendarOperationId:e.calendarOperationId,calendarReceiptDigest:e.calendarReceiptDigest,draftRevision:e.draftRevision,policyDigest:e.policyDigest} as Input)||scopeTuple(current).some((v,i)=>v!==scopeTuple(e)[i]))throw judgeInspectionDenied();return {inspectionOperationId:current.operationId,inspectionReceiptDigest:current.receiptDigest,inspectionPolicyDigest:current.policyDigest,countryCode:current.countryCode,seriesCode:current.seriesCode,stageId:current.stageId,draftRevision:current.draftRevision};}
+
+
+export type HistoricalInspectionGrant=Row;
+export const validHistoricalInspectionGrant=validRow;
+export const historicalInspectionGrantRequestDigest=requestDigest;

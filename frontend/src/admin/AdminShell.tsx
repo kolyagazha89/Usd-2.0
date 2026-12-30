@@ -1,3 +1,5 @@
+import {measurementReviewUiAllowed} from '../central-measurement-review/review-gate';
+import {route as measurementReviewRoute} from '../central-measurement-review/review-model';
 import {intakeUiAllowed} from '../national-intake/intake-gate';
 import {route as intakeRoute} from '../national-intake/intake-model';
 import {reviewUiAllowed} from '../partner-proposal-review/review-gate';
@@ -35,6 +37,7 @@ const nav = [
  {workspace:'events',label:'Этапы',path:'/admin/stages',icon:Flag,roles:['ADMIN']},
  {workspace:'events',label:'Регистрации',path:'/admin/registrations',icon:ClipboardCheck,roles:['ADMIN']},
  {workspace:'events',label:'Инспекции',path:'/admin/inspections',icon:ShieldAlert,roles:['ADMIN']},
+ {workspace:'events',label:'Черновые замеры',path:measurementReviewRoute,icon:Gauge,roles:['ADMIN']},
  {workspace:'events',label:'Результаты',path:'/admin/results',icon:Trophy,roles:['ADMIN']},
  {workspace:'events',label:'Сезоны',path:'/admin/seasons',icon:CalendarDays,roles:['ADMIN']},
  {workspace:'events',label:'Проверка региональной регистрации',path:intakeRoute,icon:ClipboardCheck,roles:['ADMIN']},
@@ -267,6 +270,7 @@ export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageC
  const visibleNav=nav.filter(item=>{
   if(!venueAdminMenuAllowed(item.path,venueMode))return false;
   if(item.workspace==='knowledge'&&user.role!=='ADMIN')return false;
+  if(item.path===measurementReviewRoute&&!measurementReviewUiAllowed(user,venueMode))return false;
   if(item.path===intakeRoute&&!intakeUiAllowed(user,venueMode))return false;
   if(item.path===reviewRoute&&!reviewUiAllowed(user,venueMode))return false;
   if(item.path==='/admin/country-tariffs'&&!canEditCountryTariffs(user,venueMode))return false;

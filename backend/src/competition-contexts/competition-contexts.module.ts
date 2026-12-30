@@ -3,6 +3,7 @@ import { NationalIntakeReadinessController } from './national-intake-readiness.c
 import {PartnerEventDraftReviewController} from './partner-event-draft-review.controller';
 import {PartnerEventDraftController} from './partner-event-draft.controller';
 import { Module } from '@nestjs/common';
+import {NationalMeasurementReviewController} from './national-measurement-review.controller';
 import { CompetitionContextsController } from './competition-contexts.controller';
 import { CompetitionContextsService } from './competition-contexts.service';
 import { ScopedPublicReadPreviewController } from './scoped-public-read-preview.controller';
@@ -16,7 +17,7 @@ import { PublicRegionalPerformanceReadController } from './public-regional-perfo
 import { PublicCalendarV1Controller } from './public-calendar-v1.controller';
 
 @Module({
-  controllers: [RegionalJudgeMeasurementController, NationalIntakeReadinessController, PartnerEventDraftReviewController, PartnerEventDraftController, RegionalJudgeInspectionController, RegionalStaffActiveReadController, RegionalStaffActivationHoldController, CompetitionContextsController, ScopedPublicReadPreviewController, RegionalDraftReadinessController, ScopedStageDraftEditController, RegionalPublicPerformancePreviewController, PublicRegionalPerformanceReadController, PublicCalendarV1Controller],
+  controllers: [NationalMeasurementReviewController, RegionalJudgeMeasurementController, NationalIntakeReadinessController, PartnerEventDraftReviewController, PartnerEventDraftController, RegionalJudgeInspectionController, RegionalStaffActiveReadController, RegionalStaffActivationHoldController, CompetitionContextsController, ScopedPublicReadPreviewController, RegionalDraftReadinessController, ScopedStageDraftEditController, RegionalPublicPerformancePreviewController, PublicRegionalPerformanceReadController, PublicCalendarV1Controller],
   providers: [CompetitionContextsService],
 })
 export class CompetitionContextsModule {}

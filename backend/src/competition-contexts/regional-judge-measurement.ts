@@ -24,7 +24,7 @@ export async function writeMeasurementCandidate(db:Db,req:RegionalCalendarCreden
   const inspection=await lockRegionalMeasurementStage(tx,req,hint,input.operationId),grant=await requireMeasurementAuthority(tx,inspection);
   const target=await readLockedMeasurementTarget(tx,inspection,input.registrationId,input.registrationClassId);
   if(isBassRaceClass({name:target.className,code:target.classCode,direction:{name:target.directionName}}))throw measurementConflict();
-  const requestDigest=measurementHash(['usd-private-measurement-request',1,inspection.actorId,grant.receiptDigest,input]);
+  const requestDigest=privateMeasurementRequestDigest(inspection.actorId,grant.receiptDigest,input);
   const prior=await existing(tx,input.operationId,input.registrationClassId);
   if(prior){if(prior.operationId!==input.operationId||prior.actorId!==inspection.actorId||prior.requestDigest!==requestDigest||prior.authorityOperationId!==grant.operationId||prior.authorityReceiptDigest!==grant.receiptDigest||!matchingTarget(prior,target))throw measurementConflict();return project(prior,true);}
   const row:Omit<Row,'receiptDigest'>={...target,operationId:input.operationId,authorityOperationId:grant.operationId,authorityReceiptDigest:grant.receiptDigest,actorId:inspection.actorId,value:input.value,requestDigest,createdAtText:new Date().toISOString()};
@@ -65,3 +65,7 @@ export function readMeasurementOperationReceipt(db:Db,req:RegionalCalendarCreden
  if(!matchingTarget(r,target)||isBassRaceClass({name:target.className,code:target.classCode,direction:{name:target.directionName}}))throw measurementConflict();
  return {status:'COMMITTED' as const,operationId:raw,measurement:project(r,true),...measurementFlags};
  });}
+
+export const privateMeasurementReceiptDigest=receipt;
+export const privateMeasurementRequestDigest=(actorId:string,grantReceiptDigest:string,input:Input)=>measurementHash(['usd-private-measurement-request',1,actorId,grantReceiptDigest,input]);
+export type HistoricalMeasurementCandidate=Row;

@@ -195,3 +195,8 @@ export async function withPartnerProposalCentralRead<T>(db:Db,req:Credential,run
   if(admin.length!==1||admin[0].id!==c.user.sub)throw denied();await freshSession(tx,c);return run(tx);
  },{isolationLevel:'ReadCommitted',maxWait:3000,timeout:10000});
 }
+
+
+export type HistoricalCalendarGrant=Row;
+export const validHistoricalCalendarGrant=validRow;
+export const historicalCalendarGrantRequestDigest=requestDigest;

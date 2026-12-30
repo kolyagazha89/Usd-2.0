@@ -157,3 +157,8 @@ export async function currentPreparedRegionalStaffHold(tx:Tx,userId:string,requi
  if(requireOriginalTarget){await requireCurrentDraftAndScope(tx,userId,current);if(!sameObservation(current,await observeSessions(tx,userId)))throw stale();}
  return {operationId:current.operationId,receiptDigest:current.receiptDigest,role:current.role,countryCode:current.countryCode,seriesCode:current.seriesCode,stageId:current.stageId,draftRevision:current.draftRevision,policyDigest:current.policyDigest};
 }
+
+
+export type HistoricalActivationHold=Row;
+export const validHistoricalActivationHold=validRow;
+export const historicalActivationHoldRequestDigest=requestDigest;

@@ -329,6 +329,16 @@ jobs:
           createdb -T usd_market_template usd_regional_judge_measurement
           trap 'dropdb --if-exists usd_regional_judge_measurement' EXIT
           npm run test:e2e -- --runInBand --runTestsByPath test/regional-judge-measurement.e2e-spec.ts
+      - name: Verify central read-only private measurement evidence on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_national_measurement_review
+          USD_NATIONAL_MEASUREMENT_REVIEW_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_national_measurement_review
+          trap 'dropdb --if-exists usd_national_measurement_review' EXIT
+          # Actual UTC fixture writes; suite independently switches review tx from CET and checks physical UTC evidence.
+          psql -d postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE usd_national_measurement_review SET timezone TO 'UTC'"
+          env -u USD_NATIONAL_MEASUREMENT_REVIEW -u USD_NATIONAL_MEASUREMENT_REVIEW_RELEASE_SHA npm run test:e2e -- --runInBand --runTestsByPath test/national-measurement-review.e2e-spec.ts
       - name: Verify independent partner event draft capability on PostgreSQL 18
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_partner_event_draft

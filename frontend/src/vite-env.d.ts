@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
+  readonly VITE_USD_NATIONAL_MEASUREMENT_REVIEW_RELEASE?: string;
   readonly VITE_USD_NATIONAL_INTAKE_PREVIEW?: string;
   readonly VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE?: string;
   readonly VITE_API_URL?: string
