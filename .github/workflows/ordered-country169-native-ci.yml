@@ -1,0 +1,89 @@
+name: Ordered country 169 isolated native candidate
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/country-ordered-measurement-169-hold-20261231
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  ordered-country169-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      CI: 'true'
+      USD_ORDERED169_CI_ONLY: '1'
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_ordered169_ci_template
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: usd_ordered169_ci_template
+          TZ: UTC
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d usd_ordered169_ci_template"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - name: Install dependencies
+        run: bash ../scripts/ci-backend-install.sh
+      - name: Verify the exact source-only CI boundary and phase environment
+        run: node --test scripts/ci-ordered169-migrate.test.mjs
+      - name: Apply exact staged migration sequence in a disposable PostgreSQL 18 database
+        run: |
+          # Dedicated runner service only: explicit UTC, no global/prod configuration.
+          psql -v ON_ERROR_STOP=1 -d usd_ordered169_ci_template -c "ALTER DATABASE usd_ordered169_ci_template SET timezone='UTC'"
+          node scripts/ci-ordered169-migrate.mjs
+          # It must refuse a second invocation on the already populated template.
+          node --input-type=module -e 'import { run } from "./scripts/ci-ordered169-migrate.mjs"; import assert from "node:assert/strict"; await assert.rejects(run(), error => error.code === "ERR_ASSERTION" && error.message.startsWith("fresh empty test database required")); console.log("PASS populated test DB refused");' dummy
+      - name: Generate the exact candidate client
+        run: npx --no-install prisma generate --config prisma7.config.ts
+      - name: Verify postcontract same-year country graph and legacy writer refusal
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_ordered169_ci_scope
+          USD_ORDERED_169_NATIVE_TEST: '1'
+        run: |
+          createdb -T usd_ordered169_ci_template usd_ordered169_ci_scope
+          trap 'dropdb --if-exists usd_ordered169_ci_scope' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_ordered169_ci_scope -c "ALTER DATABASE usd_ordered169_ci_scope SET timezone='UTC'"
+          node --import tsx test/fixtures/ci-ordered169-scope.ts
+      - name: Verify private measurement authority and evidence on isolated 169 clone
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_regional_judge_measurement
+          USD_REGIONAL_JUDGE_MEASUREMENT_TEST: '1'
+        run: |
+          createdb -T usd_ordered169_ci_template usd_regional_judge_measurement
+          trap 'dropdb --if-exists usd_regional_judge_measurement' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_regional_judge_measurement -c "ALTER DATABASE usd_regional_judge_measurement SET timezone='UTC'"
+          npm run test:e2e -- --runInBand --runTestsByPath test/regional-judge-measurement.e2e-spec.ts
+      - name: Verify national registration readiness on isolated 169 clone
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_national_intake_preview
+          USD_NATIONAL_INTAKE_PREVIEW_TEST: '1'
+        run: |
+          createdb -T usd_ordered169_ci_template usd_national_intake_preview
+          trap 'dropdb --if-exists usd_national_intake_preview' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_national_intake_preview -c "ALTER DATABASE usd_national_intake_preview SET timezone='UTC'"
+          npm run test:e2e -- --runInBand --runTestsByPath test/national-intake-readiness.e2e-spec.ts

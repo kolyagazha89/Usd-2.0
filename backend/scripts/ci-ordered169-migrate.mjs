@@ -1,0 +1,81 @@
+// CI-only synthetic PostgreSQL 18 rehearsal. Never imported by production runtime.
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {createRequire} from 'node:module';
+
+const backend=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const dbName='usd_ordered169_ci_template';
+const retirement='20261231106000_season_year_key_retirement';
+const measurement='20261231107000_regional_judge_measurement_candidate';
+const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
+const pins={167:'da1fe347ae464e7c9f121a30d8be262a3d7d803d2376146fa9548c7921fa3347',168:'2b2f7e887f4c7095bd2595c8b8c240083e1467cc53f95ab60c0da6e82b7fe67c',169:'d060d200b0f38ca32d8f0e93862fa1f961ef0635c54a296c1202a58da7286e94'};
+const sqlPins={ [retirement]:'dea9d28cd84d897e9379e45e5ff04068f8c566fb6c347605da717395d53d0946',[measurement]:'2ecfec1f8a52b29d9fc55d6a3bff23f52ee14e3388fd71b0d23828b08b8a5805'};
+const companionPins={'prisma/schema.prisma':'639dbbb254e1c4588879f1d7cbb1aa281ca663aaafd46366c7aaf00df11af385','prisma7.config.ts':'0b1f514d44e776296ba4a1d1fdb02752656486ff335497652f40f49e66392f8f','prisma/migrations/migration_lock.toml':'99836963713b4f5b269ad49af0ed3d7b0b2e336115c2f92dc9ac683d139d0900'};
+
+export function validateCiUrl(raw,env=process.env){
+  assert.equal(env.CI,'true','CI only');assert.equal(env.GITHUB_ACTIONS,'true','Actions CI only');assert.equal(env.USD_ORDERED169_CI_ONLY,'1','explicit disposable opt-in required');
+  assert.ok(!env.USD_VENUE_LAN_MODE,'no venue/mixed runtime');
+  const u=new URL(raw);assert.equal(u.protocol,'postgresql:');assert.equal(u.hostname,'127.0.0.1');assert.ok(/^\d{1,5}$/.test(u.port)&&Number(u.port)>0&&Number(u.port)<=65535,'explicit port required');assert.equal(u.username,'postgres');assert.equal(u.pathname,'/'+dbName);assert.equal(u.search,'');assert.equal(u.hash,'');
+  for(const key of ['PGOPTIONS','PGSERVICE','PGSERVICEFILE','PGDATABASE','PGSSLMODE','PGTARGETSESSIONATTRS','PGREQUIRESSL','PGSSLROOTCERT','PGSSLCERT','PGSSLKEY'])assert.ok(!env[key],`unsafe inherited ${key}`);
+  return u;
+}
+function readRegular(p){const s=fs.lstatSync(p);assert.ok(s.isFile()&&!s.isSymbolicLink(),'exact regular file required');return fs.readFileSync(p);}
+export function readExactSource(root=backend){
+  const companions=Object.fromEntries(Object.entries(companionPins).map(([name,digest])=>{const bytes=readRegular(path.join(root,name));assert.equal(hash(bytes),digest,`companion changed: ${name}`);return [name,bytes];}));
+  const dir=path.join(root,'prisma/migrations');const entries=fs.readdirSync(dir,{withFileTypes:true});const dirs=entries.filter(e=>e.isDirectory()).map(e=>e.name).sort();assert.equal(entries.length,170);assert.equal(dirs.length,169);assert.equal(dirs[167],retirement);assert.equal(dirs[168],measurement);
+  const migrations=dirs.map(name=>{assert.match(name,/^\d{14}_[a-z0-9_]+$/i);const p=path.join(dir,name);assert.deepEqual(fs.readdirSync(p),['migration.sql']);const bytes=readRegular(path.join(p,'migration.sql'));const sha256=hash(bytes);if(sqlPins[name])assert.equal(sha256,sqlPins[name]);return {name,sha256,bytes};});
+  for(const n of [167,168,169])assert.equal(hash(JSON.stringify(migrations.slice(0,n).map(({name,sha256})=>({name,sha256})))),pins[n],`exact migration inventory ${n} changed`);
+  return {migrations,companions};
+}
+export function phaseEnvironment(url,n,env=process.env){
+  assert.ok([167,168,169].includes(n));const child=Object.fromEntries(Object.entries(env).filter(([k])=>!(/^PG/i.test(k)||/^DATABASE_URL$/i.test(k)||/^DIRECT_URL$/i.test(k))));
+  const scoped=new URL(url.toString());assert.equal(scoped.search,'');if(n===168){child.PGOPTIONS='-c statement_timeout=30000';scoped.search='?options=-c%20statement_timeout%3D30000';}
+  child.DATABASE_URL=scoped.toString();return child;
+}
+// The client target is always exact loopback. GitHub Actions maps its dedicated Docker service
+// to loopback; inside PostgreSQL the server socket may be on a private bridge address.
+export function validServiceSocket(address,port,url){
+  if(address==='127.0.0.1/32')return port===Number(url.port);
+  const bridge=/^172\.(1[6-9]|2[0-9]|3[01])\.(\d{1,3})\.(\d{1,3})\/32$/.exec(address??'');
+  return !!bridge&&Number(bridge[2])<=255&&Number(bridge[3])<=255&&String(url.port)==='5432'&&port===5432;
+}
+const safeDetails='SELECT current_database() db,current_user username,current_schema() schema,current_setting(\'server_version_num\')::int version,current_setting(\'TimeZone\') zone,current_setting(\'statement_timeout\') timeout,inet_server_addr()::text addr,inet_server_port() port';
+async function verifySession(c,url){const {rows:[s]}=await c.query(safeDetails);assert.equal(s.db,dbName);assert.equal(s.username,'postgres');assert.equal(s.schema,'public');assert.ok(s.version>=180000&&s.version<190000,'PG18 only');assert.equal(s.zone,'UTC');assert.equal(s.timeout,'0');assert.ok(validServiceSocket(s.addr,s.port,url),'unexpected dedicated service socket');const {rows:[a]}=await c.query('SELECT count(*)::int count FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid()');assert.equal(a.count,0,'exclusive disposable database required');}
+async function checkHistory(c,source,n,prior=[]){
+  const {rows}=await c.query('SELECT migration_name,checksum,finished_at IS NOT NULL finished,rolled_back_at IS NULL not_rolled_back,to_jsonb(m) row FROM public."_prisma_migrations" m ORDER BY migration_name');
+  assert.deepEqual(rows.map(({row,...x})=>x),source.migrations.slice(0,n).map(({name,sha256})=>({migration_name:name,checksum:sha256,finished:true,not_rolled_back:true})));
+  assert.deepEqual(rows.slice(0,prior.length),prior,'prior migration history changed');
+  const {rows:idx}=await c.query(`SELECT i.relname name,x.indisunique AS "unique",x.indisvalid valid,x.indisready ready,pg_get_indexdef(x.indexrelid) definition FROM pg_index x JOIN pg_class i ON i.oid=x.indexrelid WHERE x.indrelid='public."Season"'::regclass ORDER BY i.relname`);
+  assert.equal(idx.some(x=>x.name==='Season_year_key'),n===167);assert.ok(idx.some(x=>x.name==='Season_effectiveSeries_year_key'&&x.unique&&x.valid&&x.ready&&x.definition.endsWith(`(COALESCE("seriesCode", 'RU'::character varying), year)`)));
+  assert.equal((await c.query(`SELECT to_regclass('public."RegionalJudgeMeasurementCandidate"') IS NOT NULL present`)).rows[0].present,n===169);
+  console.log(`CI-only ${n} exact migration/checksum/index checkpoint: ${pins[n]}`);return rows;
+}
+export async function run(){
+  // Validate source and boundary before any database connection.
+  const url=validateCiUrl(process.env.DATABASE_URL);assert.equal(process.argv.length,2,'no CLI override accepted');const source=readExactSource();
+  const require=createRequire(import.meta.url);const {Client}=require('pg');const c=new Client({connectionString:url.toString()});
+  let staged;
+  try{
+    await c.connect();await verifySession(c,url);
+    // Refuse existing application data or an already attempted schema. This helper never resumes.
+    const {rows:[empty]}=await c.query(`SELECT count(*)::int count FROM pg_class t JOIN pg_namespace n ON n.oid=t.relnamespace WHERE n.nspname !~ '^pg_' AND n.nspname<>'information_schema' AND t.relkind IN ('r','p','v','m','S','f')`);assert.equal(empty.count,0,'fresh empty test database required');
+    const {rows:[lock]}=await c.query('SELECT pg_try_advisory_lock(193862,169) acquired');assert.equal(lock.acquired,true,'already running');
+    staged=fs.mkdtempSync(path.join(os.tmpdir(),'usd-ci-ordered169-'));fs.mkdirSync(path.join(staged,'prisma/migrations'),{recursive:true});fs.symlinkSync(path.join(backend,'node_modules'),path.join(staged,'node_modules'),'dir');
+    for(const [name,bytes] of Object.entries(source.companions))fs.writeFileSync(path.join(staged,name),bytes,{flag:'wx',mode:0o600});
+    let rows=[];
+    for(const n of [167,168,169]){
+      await verifySession(c,url);
+      for(const row of source.migrations.slice(rows.length,n)){const p=path.join(staged,'prisma/migrations',row.name);fs.mkdirSync(p);fs.writeFileSync(path.join(p,'migration.sql'),row.bytes,{flag:'wx',mode:0o600});}
+      // Only the single retirement migration gets a bounded startup timeout.
+      const result=spawnSync(process.execPath,[path.join(backend,'node_modules/prisma/build/index.js'),'migrate','deploy','--config',path.join(staged,'prisma7.config.ts')],{cwd:staged,env:phaseEnvironment(url,n),stdio:['ignore','inherit','inherit'],timeout:180000});
+      assert.equal(result.error,undefined,'migration process failed');assert.equal(result.status,0,`disposable migration phase ${n} failed`);await verifySession(c,url);rows=await checkHistory(c,source,n,rows);
+    }
+    console.log('PASS CI-only ordered 167→retirement168→measurement169; no release authorization');
+  }finally{if(staged)fs.rmSync(staged,{recursive:true,force:true});await c.end();}
+}
+if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.meta.url)run().catch(e=>{console.error('CI-only ordered169 rehearsal refused or failed:',e.code||e.message);process.exitCode=1;});
