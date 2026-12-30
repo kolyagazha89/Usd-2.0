@@ -123,4 +123,6 @@ body .usd-live .p-inner-page[data-studio-view="catalogue"]>.public-page-heading{
 
 @media(prefers-reduced-transparency:reduce){body .public-nav-scrim.grouped-public-scrim{background:#0d0c0f!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}}
 
-body .usd-live .p-public-header .grouped-public-nav .grouped-nav-panel .grouped-nav-admin{display:flex!important;justify-content:space-between;align-items:center;gap:8px;margin:15px 0 0!important;min-height:44px;padding:10px 12px!important;font-size:14px!important;font-weight:650;color:#fff!important;background:#222d3a!important;border:1px solid #42505d!important;border-radius:8px!important;text-decoration:none!important}
+body .usd-live .p-public-header .grouped-public-nav .grouped-nav-panel :is(.grouped-nav-admin,.grouped-nav-install){display:flex!important;justify-content:space-between;align-items:center;gap:8px;margin:15px 0 0!important;min-height:44px;padding:10px 12px!important;font-size:14px!important;font-weight:650;color:#fff!important;background:#222d3a!important;border:1px solid #42505d!important;border-radius:8px!important;text-decoration:none!important}
+
+body .usd-live .p-public-header .grouped-public-nav .grouped-nav-panel .grouped-nav-install{width:100%;margin:0 0 15px!important;text-align:left;cursor:pointer}

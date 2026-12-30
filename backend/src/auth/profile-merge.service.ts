@@ -1,3 +1,4 @@
+import {assertFreshFeeIdentityMergeAllowed,lockEntryFeeIdentityWrite,hasFeeIdentityHistory,FEE_IDENTITY_MERGE_MESSAGE} from '../entry-fees/entry-fee-identity-lock';
 import {
  BadRequestException, ConflictException, ForbiddenException,
  Injectable, NotFoundException,
@@ -51,6 +52,7 @@ export class ProfileMergeService {
   const conflicts=validateMergeCandidates(candidate(source),candidate(target));
   if([source,target].some(person=>person.user&&(!person.user.isActive||!person.user.emailVerifiedAt)))
    conflicts.push({code:'ACCOUNT_NOT_VERIFIED',description:'Один из связанных аккаунтов неактивен либо email не подтверждён.'});
+  if(await hasFeeIdentityHistory(this.prisma,{participantIds:ids}))conflicts.push({code:'FEE_IDENTITY_MERGE_PROTECTED',description:FEE_IDENTITY_MERGE_MESSAGE});
   if(aliases.length)conflicts.push({code:'MERGED_PROFILE',description:'Один из выбранных профилей уже участвует в объединении.'});
   return {state:'READ_ONLY' as const,canMergeNow:conflicts.length===0,conflicts};
  }
@@ -62,6 +64,7 @@ export class ProfileMergeService {
    throw new BadRequestException('Введите первые восемь символов ID переносимого профиля.');
 
   return this.prisma.$transaction(async tx=>{
+   await lockEntryFeeIdentityWrite(tx);
    // Same participant lock family and order as self-service/ADMIN linking.
    // Lock BOTH endpoints before checking aliases or any historical rows.
    for(const id of [sourceId,targetId].sort())
@@ -132,6 +135,7 @@ export class ProfileMergeService {
    if(blockers.length)
     throw new ConflictException({message:'Объединение заблокировано. Разберите конфликты и заново проверьте профили.',conflicts:blockers});
 
+   await assertFreshFeeIdentityMergeAllowed(this.prisma,tx,{participantIds:ids});
    const recovered={
     version:1,sourceId,targetId,sourceWasPublic:source.isPublic,
     targetOriginal:{

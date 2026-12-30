@@ -1,3 +1,4 @@
+import EntryFeeSummary from './EntryFeeSummary';
 import {useEffect,useId,useRef,useState} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
 import UsdIdCard from './UsdIdCard';
@@ -72,8 +73,8 @@ function RegistrationSuccess({registration,go,participantId,offlineRequested}:{
      <div><dt>Дата</dt><dd>{stage.date?new Date(stage.date).toLocaleDateString('ru-RU',{year:'numeric',month:'long',day:'numeric'}):'Уточняется'}</dd></div>
      <div><dt>Место</dt><dd>{[stage.city,stage.venue,stage.address].filter(Boolean).join(' · ')||'Уточняется'}</dd></div>
      <div><dt>Статус</dt><dd>{currentStatus}</dd></div>
-     <div><dt>Оплата</dt><dd>Нет подтверждённых данных об оплате. Уточните у организатора на площадке</dd></div>
     </dl>
+    <EntryFeeSummary fee={registration.entryFee}/>
     <h3>Стартовые номера и классы</h3>
     <div className="usd-pass-number-grid">{numbers.map(number=><section key={number} className="usd-pass-number">
      <strong>№ {String(number).padStart(3,'0')}</strong>

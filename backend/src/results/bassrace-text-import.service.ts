@@ -1,3 +1,4 @@
+import {assertFreshRawStageMutationAllowed,lockRawMutationStages} from '../entry-fees/entry-fee-mutation-guard';
 import { russianStageWhere } from '../common/sporting-scope';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
@@ -245,12 +246,14 @@ export class BassRaceTextImportService {
     return this.prisma.$transaction(async tx => {
       // Serializes concurrent imports of the same stage, then rechecks all registrations/results.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'bassrace-import:' + stageId}))`;
+      await lockRawMutationStages(tx,[stageId]);
       const preview = await this.snapshot(tx, stageId, text);
       if (preview.previewHash !== previewHash) {
         throw new ConflictException('Данные изменились после предварительной проверки. Проверьте протокол заново.');
       }
       if (!preview.canCommit) throw new ConflictException('Протокол содержит ошибки. Ничего не импортировано.');
 
+      if(preview.classUpdates.length)await assertFreshRawStageMutationAllowed(this.prisma,tx,stageId);
       // Apply the complete assignment before writing any result.
       for (const update of preview.classUpdates) {
         await tx.registrationClass.update({ where: { id: update.id }, data: update.data });

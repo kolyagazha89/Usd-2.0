@@ -235,6 +235,14 @@ jobs:
         run: |
           USD_BROWSER_ENGINE=chromium node scripts/country-tariff-admin-browser-qa.mjs
           USD_BROWSER_ENGINE=webkit node scripts/country-tariff-admin-browser-qa.mjs
+      - name: Verify onsite quote and separate inspection payment confirmation on both engines
+        if: matrix.suite == 'visuals'
+        env:
+          USD_QA_WIDTHS: '375,390,430,1440'
+          USD_QA_OUT: candidate-browser-qa/inspection-entry-fee
+        run: |
+          USD_BROWSER_ENGINE=chromium node scripts/inspection-entry-fee-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/inspection-entry-fee-browser-qa.mjs
       - name: Verify the stages editor, seasonal calendar and official finals
         if: matrix.suite == 'visuals'
         run: node scripts/qa-season-finals.mjs
@@ -254,6 +262,14 @@ jobs:
         run: |
           USD_BROWSER_ENGINE=chromium node scripts/season-title-identity-browser-qa.mjs
           USD_BROWSER_ENGINE=webkit node scripts/season-title-identity-browser-qa.mjs
+      - name: Verify exact participant fee quote, tariff changes and confirmation on both engines
+        if: matrix.suite == 'core-mobile'
+        env:
+          USD_QA_WIDTHS: '375,390,430,1440'
+          USD_QA_OUT: candidate-browser-qa/participant-entry-fee
+        run: |
+          USD_BROWSER_ENGINE=chromium node scripts/participant-entry-fee-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/participant-entry-fee-browser-qa.mjs
       - name: Verify mobile install suggestion, explicit prompt and private cooldown
         if: matrix.suite == 'core-mobile'
         env:

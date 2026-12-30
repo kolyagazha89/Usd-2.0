@@ -4,6 +4,7 @@ import {readFile,stat} from 'node:fs/promises';
 import {createHash,createPublicKey} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import pg from 'pg';
+import {assertTrustedVenueStage,withVenueStageSessionLock,assertVenueV1ReplayAllowed} from './venue-sync/venue-fee-stage-guard.mjs';
 import {openVenueReturn} from '../../deploy/venue-lan/venue-return-package.mjs';
 import {applyVenueReturnSnapshot} from '../../deploy/venue-lan/central-return-apply.mjs';
 
@@ -22,17 +23,22 @@ async function readPassphrase(){
  }
  return value.replace(/\r?\n$/,'');
 }
-export function postgresVenueAdapter(client){
+export function postgresVenueAdapter(client,expectedStageId){
+ assertTrustedVenueStage(expectedStageId);
  return {
   async transaction(callback,{readOnly=false}={}){
+   return withVenueStageSessionLock(client,expectedStageId,async()=>{
    await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
    try{
     await client.query("SET LOCAL statement_timeout = '25000ms'");
     const tx={
      async stage(id){
+      assertTrustedVenueStage(expectedStageId,id);
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[id]);
       const {rows}=await client.query(
-       'SELECT id,status,"isDeleted","resultsPublishedAt" FROM "Stage" WHERE id=$1 FOR UPDATE',[id]);
+       `SELECT st.id,st.status,st."isDeleted",st."resultsPublishedAt" FROM "Stage" st JOIN "Season" s ON s.id=st."seasonId"
+        WHERE st.id=$1 AND (s."seriesCode" IS NULL OR s."seriesCode"='RU') FOR UPDATE OF st`,[id]);
+      if(rows[0])await assertVenueV1ReplayAllowed(client,id);
       return rows[0]??null;
      },
      async result(id,classId){
@@ -92,6 +98,7 @@ export function postgresVenueAdapter(client){
     try{await client.query('ROLLBACK')}catch{}
     throw e;
    }
+   });
   },
  };
 }
@@ -126,7 +133,7 @@ export async function runCentralApply({files,environment=process.env,stdin=readP
   const identity=await client.query('SELECT current_database() AS dbname');
   if(/^usd_venue(?:_|$)/.test(identity.rows[0]?.dbname??''))
    throw Error('CENTRAL APPLY не может работать с отдельной БД площадки');
-  const report=await applyVenueReturnSnapshot(snapshot,postgresVenueAdapter(client),{
+  const report=await applyVenueReturnSnapshot(snapshot,postgresVenueAdapter(client,stageId),{
    apply,stageId,baselineSha256,operator:environment.VENUE_RETURN_OPERATOR??'',
   });
   if(apply&&report.counts.APPLIED+report.counts.ALREADY_APPLIED>0){
@@ -150,7 +157,8 @@ export async function runCentralApply({files,environment=process.env,stdin=readP
  }finally{await client.end()}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- runCentralApply({files:process.argv.slice(2)}).catch(()=>{
+ runCentralApply({files:process.argv.slice(2)}).catch(error=>{
+  if(error?.code==='VENUE_V1_FEE_STAGE')console.error('USD CENTRAL APPLY REFUSED: financial history exists; keep the signed package for ADMIN reconciliation.');
   console.error('USD CENTRAL APPLY REFUSED: сохраните локальную БД и подписанный пакет.');
   process.exitCode=1;
  });

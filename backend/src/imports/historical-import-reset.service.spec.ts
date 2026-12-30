@@ -56,7 +56,8 @@ function fixture(shared = false) {
     auditLog: {
       create: jest.fn(async () => ({ id: 'audit-1' })),
     },
-    $queryRaw: jest.fn(async () => []),
+    $queryRaw: jest.fn(async () => []),$executeRaw:jest.fn(async()=>0),
+    entryFeeParticipationCycle:{findFirst:jest.fn(async()=>null)},
   };
   client.$transaction = jest.fn(async (callback: (tx: any) => Promise<unknown>) => callback(client));
   return {
@@ -110,6 +111,13 @@ describe('HistoricalImportResetService', () => {
     expect(client.$transaction).not.toHaveBeenCalled();
   });
 
+  it('refuses reset for fee-backed stage even with test flag and confirmation',async()=>{
+    process.env.ALLOW_HISTORICAL_IMPORT_RESET='true';
+    const {service,client}=fixture();
+    client.entryFeeParticipationCycle.findFirst.mockResolvedValue({id:'protected-cycle'});
+    await expect(service.execute('RESET_HISTORICAL_IMPORT_TEST_DATA')).rejects.toMatchObject({response:{code:'FEE_STAGE_MUTATION_PROTECTED'}});
+    expect(client.registration.deleteMany).not.toHaveBeenCalled();expect(client.importJob.deleteMany).not.toHaveBeenCalled();
+  });
   it('deletes scoped data transactionally and keeps the stage itself', async () => {
     process.env.ALLOW_HISTORICAL_IMPORT_RESET = 'true';
     const { service, client } = fixture();

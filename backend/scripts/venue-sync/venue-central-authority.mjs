@@ -3,8 +3,8 @@ import {postgresFullVenueAdapter} from './venue-full-adapter.mjs';
 // HTTP-only boundary: the CLI/manual import has a different ADMIN authority.
 // Validate after the shared stage lock and again before commit. The row lock
 // serializes revocation/change with this transaction; every retry revalidates.
-export function postgresAuthorizedVenueAdapter(client,grant){
- const base=postgresFullVenueAdapter(client);
+export function postgresAuthorizedVenueAdapter(client,grant,identityMode='shared'){
+ const base=postgresFullVenueAdapter(client,grant.stageId,process.env,identityMode);
  const denied=()=>Object.assign(Error('Venue return authorization changed'),{code:'RETURN_AUTHORIZATION_EXPIRED'});
  const verify=async(stageId)=>{
   if(stageId!==grant.stageId)throw denied();

@@ -15,6 +15,7 @@ function setup(){
   findUnique:jest.fn<any>(async({where})=>where.AND?null:{id:'foreign-class',isActive:true,class:{isActive:true,direction:{isActive:true}}}),
   create:jest.fn(),update:jest.fn(),updateMany:jest.fn(),
  },class:{findUnique:jest.fn(),findMany:jest.fn()},registrationClass:{count:jest.fn()}};
+ classes.$executeRaw=jest.fn();classes.$transaction=jest.fn(async(fn:any)=>fn(classes));
  const results:any={stage:{findUnique:stageGet,findFirst:stageGet,count:jest.fn<any>(async()=>0)},season:{
   findMany:jest.fn<any>(async({where})=>where.OR?[{id:'ru',year:2026}]:[{id:'foreign',year:2027},{id:'ru',year:2026}]),
  },result:{findMany:jest.fn<any>(async()=>[]),findUnique:jest.fn<any>(async({where})=>where.AND?null:{id:'foreign'}),findFirst:jest.fn<any>(async({where})=>where.registration?.stage?.season?null:{id:'foreign',registration:{stage:{id:'foreign'}}})},

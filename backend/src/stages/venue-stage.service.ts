@@ -1,4 +1,5 @@
 import {russianStageWhere} from '../common/sporting-scope';
+import {assertVenueV1ExportAllowed} from '../entry-fees/venue-fee-readiness';
 import {withUtcVenueGrant} from './venue-grant-time';
 import { ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
@@ -46,6 +47,7 @@ export class VenueStageService {
    throw new NotFoundException('Этап не найден');
   const signingKey=process.env.VENUE_STAGE_SIGNING_KEY_B64;
   if(!signingKey)throw new ServiceUnavailableException('Подпись пакетов площадки пока не настроена');
+  await assertVenueV1ExportAllowed(this.prisma,id);
   const generatedAt=new Date();
   const data=await this.prisma.stage.findFirst({
    where:{id,...russianStageWhere(),isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},
@@ -266,6 +268,15 @@ export class VenueStageService {
   // Export audit stores only metadata and digest, not the participant roster.
   // Export only after the audit transaction succeeds.
   await withUtcVenueGrant(this.prisma,async tx=>{
+   // Fee acceptance holds this same stage advisory + row lock. Recheck after
+   // expensive roster/signature preparation: neither a new immutable cycle nor
+   // an unavailable stage may race a newly issued v1 authorization.
+   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
+   const [locked]=await tx.$queryRaw<{id:string}[]>`SELECT st.id FROM "Stage" st JOIN "Season" s ON s.id=st."seasonId"
+     WHERE st.id=${id} AND (s."seriesCode" IS NULL OR s."seriesCode"='RU') AND NOT st."isDeleted"
+       AND st.status IN ('PUBLISHED','COMPLETED') FOR UPDATE OF st`;
+   if(locked?.id!==id)throw new NotFoundException('Этап не найден или недоступен для офлайн-экспорта');
+   await assertVenueV1ExportAllowed(tx,id);
    await tx.venueSyncAuthorization.create({data:{
     stageId:id,baselineSha256:signed.integrity.sha256,
     tokenHash:createHash('sha256').update(syncToken).digest('hex'),expiresAt:syncExpires,createdAt:generatedAt,

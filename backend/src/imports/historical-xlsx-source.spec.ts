@@ -63,6 +63,7 @@ describe('supplied historical XLSX source', () => {
     const db: any = {
       season: { findMany:jest.fn(async()=>[{id:'season',seriesCode:null}]) },
       $executeRaw:jest.fn(async()=>0),
+      entryFeeParticipationCycle:{findFirst:jest.fn(async()=>null)},
       stage: {
         findUnique: jest.fn(async ({ where }: any) => ({
           id: 'stage-' + where.seasonId_stageNumber.stageNumber,

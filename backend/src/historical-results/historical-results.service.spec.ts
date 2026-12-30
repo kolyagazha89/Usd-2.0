@@ -68,6 +68,29 @@ describe('HistoricalResultsService', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it.each([true,false])('historical result on fee-backed stage requires exact existing class/number (%s)',async exact=>{
+    const tx:any={
+      $executeRaw:jest.fn(),$queryRaw:jest.fn(async()=>[{id:'registration-class'}]),
+      stage:{findUnique:jest.fn(async()=>({id:'stage',status:'COMPLETED',date:new Date('2026-01-01'),isDeleted:false}))},
+      participant:{findUnique:jest.fn(async()=>({id:'p'}))},
+      class:{findUnique:jest.fn(async()=>({id:'class',name:'SPL',unit:'DB',isActive:true}))},
+      stageClass:{findUnique:jest.fn(async()=>({id:'sc',isActive:true}))},
+      entryFeeParticipationCycle:{findFirst:jest.fn(async()=>({id:'existing-cycle'}))},
+      car:{findUnique:jest.fn(async()=>({id:'car',participantId:'p'})),create:jest.fn()},
+      registration:{findUnique:jest.fn(async()=>({id:'r',participantId:'p',participantNumber:10,status:'ACTIVE'})),create:jest.fn()},
+      registrationNumber:{findUnique:jest.fn(async()=>({id:'number',registrationId:'r'})),create:jest.fn()},
+      registrationClass:{findUnique:jest.fn(async()=>exact?{id:'registration-class',numberId:'number'}:null),upsert:jest.fn()},
+      result:{findUnique:jest.fn(async()=>null),create:jest.fn(async()=>({id:'result'}))},
+      auditLog:{create:jest.fn()},
+    };
+    prisma.$transaction.mockImplementation(async(fn:any)=>fn(tx));
+    const service=new HistoricalResultsService(prisma,records,ranking);
+    const attempt=service.create({stageId:'stage',participantId:'p',carId:'car',participantNumber:10,classId:'class',value:150} as any,admin1);
+    if(exact)await expect(attempt).resolves.toEqual({id:'result'});
+    else await expect(attempt).rejects.toMatchObject({response:{code:'FEE_STAGE_MUTATION_PROTECTED'}});
+    expect(tx.registration.create).not.toHaveBeenCalled();expect(tx.registrationNumber.create).not.toHaveBeenCalled();expect(tx.registrationClass.upsert).not.toHaveBeenCalled();
+    expect(tx.result.create).toHaveBeenCalledTimes(exact?1:0);
+  });
   it('allows the same ADMIN to verify a pending historical result', async () => {
     const verified = {
       id: 'result-1',

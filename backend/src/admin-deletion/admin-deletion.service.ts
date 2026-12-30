@@ -1,3 +1,4 @@
+import {assertFreshRawStageMutationAllowed,lockRawMutationStages} from '../entry-fees/entry-fee-mutation-guard';
 import {russianStageWhere} from '../common/sporting-scope';
 import {lockSiteSettings} from '../site-settings/catalog-concurrency';
 import {
@@ -542,6 +543,9 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
               'Связанные данные изменились. Заново откройте подтверждение удаления',
             );
           await this.assertFreshCommercialHistory(kind,id);
+          const stageIds=[...new Set([...plan.registrations.map(row=>row.stageId),...(plan.stage?[plan.stage.id]:[])])].sort();
+          await lockRawMutationStages(tx,stageIds);
+          for(const stageId of stageIds)await assertFreshRawStageMutationAllowed(this.prisma,tx,stageId);
           const registrationIds = ids(plan.registrations),
             carIds = ids(plan.cars),
             resultIds = ids(plan.results);

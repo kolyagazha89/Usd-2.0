@@ -15,6 +15,7 @@ describe('read-only merge readiness is a safe, PII-free hint, never an approval'
    participantLegacyEmail:{findMany:jest.fn(async()=>[])},
    profileLinkRequest:{findMany:jest.fn(async()=>[])},
    participantMergeRedirect:{findMany:jest.fn(async()=>[]),create:jest.fn()},
+   entryFeeParticipationCycle:{findFirst:jest.fn(async()=>null)},
    auditLog:{create:jest.fn()},$transaction:jest.fn(),
   };return db;
  };
@@ -24,6 +25,12 @@ describe('read-only merge readiness is a safe, PII-free hint, never an approval'
   expect(db.participant.update).not.toHaveBeenCalled();
   expect(db.participantMergeRedirect.create).not.toHaveBeenCalled();
   expect(db.$transaction).not.toHaveBeenCalled();
+ });
+ it('blocks existing participation fee history for either owner without exposing ledger details',async()=>{
+  const db=makeDb();db.entryFeeParticipationCycle.findFirst.mockResolvedValue({id:'sensitive-cycle-id'});
+  const result=await new ProfileMergeService(db).readiness(a,b);
+  expect(result.canMergeNow).toBe(false);expect(result.conflicts.map((x:{code:string})=>x.code)).toContain('FEE_IDENTITY_MERGE_PROTECTED');
+  expect(JSON.stringify(result)).not.toContain('sensitive-cycle-id');
  });
  it('returns a conflict instead of calling the merge when a claim is pending',async()=>{
   const db=makeDb();

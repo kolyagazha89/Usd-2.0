@@ -20,8 +20,10 @@ export function readSportingCapability(value:unknown):SportingCapability|null{
 function pathParts(path:string){if(!path.startsWith('/')||path.startsWith('//')||path.includes('\\'))return null;try{const u=new URL(path,'https://scope.invalid');return u.origin==='https://scope.invalid'?u:null}catch{return null}}
 export function isSportingRoute(path:string){const u=pathParts(path);if(!u)return false;const p=u.pathname.replace(/\/$/,'')||'/';return p==='/'||p==='/stages'||/^\/stages\/[^/]+$/.test(p)||['/results','/records','/hall-of-fame'].includes(p)}
 export type SportingSelection={code:SportingScope;state:'legacy'|'ready'}|{code:null;state:'unsupported'|'invalid'};
+const malformedScopeKey=(params:URLSearchParams)=>Array.from(params.keys()).some(key=>key!=='scope'&&/^scope(?:$|\[|\.)/i.test(key));
 export function readSportingSelection(path:string,capability:SportingCapability|null):SportingSelection{
- const values=pathParts(path)?.searchParams.getAll('scope')??[];
+ const url=pathParts(path);if(!url||malformedScopeKey(url.searchParams))return {code:null,state:'invalid'};
+ const values=url.searchParams.getAll('scope');
  if(values.length===0)return {code:'RU',state:capability?'ready':'legacy'};
  if(values.length!==1||!isSportingScope(values[0]))return {code:null,state:'invalid'};
  const code=values[0];if(!capability)return code==='RU'?{code,state:'legacy'}:{code:null,state:'unsupported'};
@@ -37,4 +39,4 @@ export function sportingSelectionForRoute(path:string,capability:SportingCapabil
 /** Switching branch clears all dependent selection, tab, cursor, season and stage IDs. */
 export function sportScopeSwitchPath(path:string,scope:SportingScope){const p=pathParts(path)?.pathname.replace(/\/$/,'');const root=p&&['/results','/records','/hall-of-fame','/stages'].includes(p)?p:p==='/'||p===''?'/':'/stages';return `${root}?scope=${scope}`}
 /** Only scoped sport links receive scope, with an explicit destination scope taking precedence. */
-export function scopedSportHref(path:string,scope:SportingScope,capability:SportingCapability|null){const u=pathParts(path);if(!u||!capability||!isSportingRoute(path)||u.searchParams.has('scope')||!capability.scopes.some(s=>s.code===scope))return path;u.searchParams.set('scope',scope);return u.pathname+u.search+u.hash}
+export function scopedSportHref(path:string,scope:SportingScope,capability:SportingCapability|null){const u=pathParts(path);if(!u||!capability||!isSportingRoute(path)||malformedScopeKey(u.searchParams)||u.searchParams.has('scope')||!capability.scopes.some(s=>s.code===scope))return path;u.searchParams.set('scope',scope);return u.pathname+u.search+u.hash}

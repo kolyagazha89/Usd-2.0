@@ -307,6 +307,55 @@ jobs:
           node scripts/qa-entry-fee-operation-db.mjs
           npm run test:e2e -- --runInBand --runTestsByPath test/entry-fee-admin.e2e-spec.ts
           dropdb usd_country_scope_test
+      - name: Verify immutable participation cycles, assessment and money receipts on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_ENTRY_FEE_DB_ENGINE: pg
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          node scripts/qa-entry-fee-lifecycle-db.mjs
+          dropdb usd_country_scope_test
+      - name: Verify registration fee quote, frozen assessment and reuse on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          npm run test:e2e -- --runInBand --runTestsByPath test/entry-fee-registration.e2e-spec.ts
+          dropdb usd_country_scope_test
+      - name: Verify receipt concurrency and audit rollback in a dedicated PostgreSQL 18 fixture
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_entry_fee_receipt_test
+          USD_ENTRY_FEE_RECEIPT_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_entry_fee_receipt_test
+          trap 'dropdb --if-exists usd_entry_fee_receipt_test' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/entry-fee-receipt.e2e-spec.ts
+      - name: Verify stage catalog and admission advisory mutexes on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          npm run test:e2e -- --runInBand --runTestsByPath test/catalog-admission-lock.e2e-spec.ts
+          dropdb usd_country_scope_test
+      - name: Verify fee admission identity and merge exclusion on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          npm run test:e2e -- --runInBand --runTestsByPath test/entry-fee-identity-lock.e2e-spec.ts
+          dropdb usd_country_scope_test
+      - name: Verify offline v1 fee and identity reconciliation guard
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_venue_fee_guard_test
+          USD_VENUE_FEE_GUARD_TEST: '1'
+        run: |
+          node --test scripts/venue-sync/venue-fee-stage-guard.test.mjs
+          createdb -T usd_market_template usd_venue_fee_guard_test
+          trap 'dropdb --if-exists usd_venue_fee_guard_test' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/venue-fee-readiness.e2e-spec.ts
       - name: Build the exact real Nest routes for authenticated HTTP fixtures
         run: npx --no-install nest build
       - name: Exercise isolated commercial stores on the exact production database major

@@ -1,5 +1,5 @@
 import { RegistrationCountry } from '../../generated/prisma/enums';
-import { Allow, ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEnum, IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { Allow, ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEnum, IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength, Matches, ValidateIf } from 'class-validator';
 
 export class CreateRegistrationDto {
   @Allow()
@@ -50,9 +50,33 @@ export class CreateRegistrationDto {
   @IsBoolean()
   protocolConsent?: boolean;
 
+  @ValidateIf((_obj,value)=>value!==undefined)
+  @IsString()
+  @Matches(/^[a-f0-9]{64}$/)
+  @MaxLength(64)
+  feeQuoteDigest?: string;
+
   @IsOptional()
   @IsIn(['PRE_REGISTRATION', 'ON_SITE', 'IMPORT'])
   source?: 'PRE_REGISTRATION' | 'ON_SITE' | 'IMPORT';
+}
+
+/** Only a fee estimate. No client amount, currency, policy or source accepted. */
+export class RegistrationFeeQuoteDto {
+  @Allow()
+  scope?:unknown;
+  @IsUUID()
+  stageId!:string;
+  @IsUUID()
+  carId!:string;
+  @IsOptional()
+  @IsUUID()
+  participantId?:string;
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @IsUUID('4',{each:true})
+  classIds!:string[];
 }
 
 /** Read-only availability scoped to an existing stage visit. */

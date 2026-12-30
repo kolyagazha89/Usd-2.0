@@ -18,7 +18,7 @@ test('registration search and configuration errors are local to the action',asyn
   await build({stdin:{contents:"export {InspectionRegistrationModal,InspectionDetailPage} from './InspectionsPage';export {ConfigurationEditor} from './ConfigurationsPage';export {ResultEditor} from './ResultsPage'",resolveDir:path.join(base,'../src/admin'),loader:'tsx'},bundle:true,platform:'node',format:'esm',jsx:'automatic',outfile,packages:'external',loader:{'.css':'empty'},plugins:[{name:'test-boundaries',setup(b){
    b.onLoad({filter:/InspectionsPage\.tsx$/},async args=>({loader:'tsx',contents:await readFile(args.path,'utf8')+'\nexport {InspectionRegistrationModal,InspectionDetailPage};'}));
    b.onLoad({filter:/ResultsPage\.tsx$/},async args=>({loader:'tsx',contents:await readFile(args.path,'utf8')+'\nexport {ResultEditor};'}));
-   b.onLoad({filter:/[\\/]api\.ts$/},()=>({loader:'ts',contents:'export const readVenueSportsPass=async()=>{throw new Error("unexpected offline scanner in form test")};export const apiGet=(url)=>globalThis.__formGet(url);export const apiPost=async(url,data)=>{if(globalThis.__formPost)return globalThis.__formPost(url,data);throw Object.assign(new Error("Сервер отклонил запись"),{status:400})};export const apiPostOnce=async()=>{throw new Error("unexpected commercial custody write in registration test")};export const apiPut=apiPost;export const apiPatch=apiPost;export const listData=v=>Array.isArray(v)?v:[];export const getSiteSettings=()=>apiGet("/site-settings/public");export const getPublicSiteSettings=()=>apiGet("/site-settings/public");'}));
+   b.onLoad({filter:/[\\/]api\.ts$/},()=>({loader:'ts',contents:'export const readVenueSportsPass=async()=>{throw new Error("unexpected offline scanner in form test")};export const apiGet=(url)=>url==="/entry-fees/inspection/access"?Promise.resolve({enabled:false}):globalThis.__formGet(url);export const apiPost=async(url,data)=>{if(url==="/registrations/on-site/fee-quote")return {status:"DISABLED"};if(globalThis.__formPost)return globalThis.__formPost(url,data);throw Object.assign(new Error("Сервер отклонил запись"),{status:400})};export const apiPostOnce=async()=>{throw new Error("unexpected commercial custody write in registration test")};export const apiPut=apiPost;export const apiPatch=apiPost;export const listData=v=>Array.isArray(v)?v:[];export const getSiteSettings=()=>apiGet("/site-settings/public");export const getPublicSiteSettings=()=>apiGet("/site-settings/public");'}));
    b.onLoad({filter:/use-vehicle-directory\.ts$/},()=>({loader:'ts',contents:'export const useVehicleDirectory=()=>({makes:["Lada"],modelsFor:()=>["Vesta"],loaded:true,error:""});'}));
   }}]});
   const React=await import('react'),{act}=React,{createRoot}=await import('react-dom/client');
@@ -29,6 +29,7 @@ test('registration search and configuration errors are local to the action',asyn
   const input=async(el,value)=>{assert.ok(el);await act(async()=>{Object.getOwnPropertyDescriptor(el.tagName==='SELECT'?window.HTMLSelectElement.prototype:window.HTMLInputElement.prototype,'value').set.call(el,value);el.dispatchEvent(new window.Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}))})};
   const mount=async component=>{root=createRoot(document.getElementById('root'));await act(async()=>root.render(component))};
   const unmount=async()=>act(async()=>root.unmount());
+  const awaitFeeQuote=async()=>act(async()=>{await new Promise(resolve=>setTimeout(resolve,240))});
   const Select=({value,options,onChange,ariaLabel})=>React.createElement('select',{'aria-label':ariaLabel,value,onChange:e=>onChange(e.target.value)},React.createElement('option',{value:''},'Выберите'),...options.map(o=>React.createElement('option',{key:o.id,value:o.id},o.label)));
   const walkIn=()=>React.createElement(InspectionRegistrationModal,{stageId:'stage',actorId:'admin',onClose(){},onSaved:async()=>{},SearchableSelect:Select,displayCarName:()=>'',LoadingPage:()=>null,enumLabel:String});
   await t.test('empty and cleared search hide all participants',async()=>{
@@ -158,7 +159,7 @@ test('registration search and configuration errors are local to the action',asyn
     const carSelect=[...document.querySelectorAll('select')].find(el=>el.parentElement.textContent==='АвтомобильВыберитеLada · Vesta');
     assert.ok(carSelect);await input(carSelect,'car');
     await click(button('Продолжить'));await click(document.querySelector('#walk-in-classes input'));
-    assert.equal(button('Зарегистрировать и к инспекции').disabled,false);
+    await awaitFeeQuote();assert.equal(button('Зарегистрировать и к инспекции').disabled,false);
     await click(button('Зарегистрировать и к инспекции'));
     assert.match(document.querySelector('.form-wizard-actions [role="alert"]')?.textContent??'',/Сервер отклонил запись/);
     assert.equal(document.querySelectorAll('[role="alert"]').length,1,'no stale error at another action');
@@ -193,12 +194,12 @@ test('registration search and configuration errors are local to the action',asyn
     await click(chosen('SPL Street'));await click(chosen('BFSPL Gate'));
     assert.equal(button('Зарегистрировать и к инспекции').disabled,true);
     await click(defer());
-    assert.equal(button('Зарегистрировать и к инспекции').disabled,false);
+    await awaitFeeQuote();assert.equal(button('Зарегистрировать и к инспекции').disabled,false);
     await click(button('Изменить конфигурацию'));await input(config,'version-2');
     await click(button('Продолжить'));
     assert.equal(defer().checked,false,'changing the version clears the old acknowledgment');
     assert.equal(button('Зарегистрировать и к инспекции').disabled,true);
-    await click(defer());await click(button('Зарегистрировать и к инспекции'));
+    await click(defer());await awaitFeeQuote();await click(button('Зарегистрировать и к инспекции'));
     assert.equal(attempt.configurationVersionId,'version-2');
     assert.deepEqual([...attempt.classIds].sort(),['front','sub']);
     assert.deepEqual(attempt.deferredEquipmentClassIds,['front']);

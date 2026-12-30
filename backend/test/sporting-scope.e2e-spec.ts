@@ -345,7 +345,7 @@ suite('sport scope isolation using real PostgreSQL 18 and HTTP query parsing',()
   let venue:Promise<unknown>|undefined;
   try{
    await locked;
-   venue=postgresFullVenueAdapter(client).transaction(async(tx:any)=>{
+   venue=postgresFullVenueAdapter(client,stageIds[1]).transaction(async(tx:any)=>{
     expect((await tx.stage(stageIds[1]))?.id).toBe(stageIds[1]);
    },{readOnly:true});
    let waiting=false;

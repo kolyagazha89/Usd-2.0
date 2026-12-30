@@ -23,6 +23,13 @@ import {readSignedVenueDisqualifications} from '../stages/venue-disqualification
 import { redactArchivedRegistration } from '../participants/car-visibility';
 import { MAX_REGISTRATION_CLASS_IDS,planRegistrationClassNumbers } from './registration-class-numbering';
 import type { AvailableOnSiteCarsDto, CreateOnSiteProfileDto, CreateOnSiteCarDto } from './dto/create-registration.dto';
+import { lockEntryFeeIdentityRead } from '../entry-fees/entry-fee-identity-lock';
+import { lockCatalogAdmission } from '../classes/catalog-admission-lock';
+import { entryFeeCentralReady } from '../entry-fees/entry-fee-readiness';
+import { assertFreshRegistrationFeeActor, closeRegistrationFee, currentRegistrationFeeQuote, feeConflict, feeCycleSummarySelect, freezeRegistrationFee,
+  lockFeeStageContext, nextFeeCycleNumber, registrationFeeSummary, readFeeCycleSummaryRows, serializeFeeQuote, validFeeQuoteDigest,
+  type RegistrationFeeQuoteResponse } from './entry-fee-registration';
+
 
 
 type RegistrationSource =
@@ -31,6 +38,12 @@ type RegistrationSource =
   | 'IMPORT';
 
 type RegistrationStatus = 'ACTIVE' | 'CANCELLED';
+type RegistrationBody={
+ stageId:string;scope?:unknown;participantId?:string;carId:string;classIds:string[];
+ configurationVersionId?:string;deferredEquipmentClassIds?:string[];source?:RegistrationSource;
+ rulesAccepted?:boolean;privacyConsent?:boolean;termsAccepted?:boolean;protocolConsent?:boolean;feeQuoteDigest?:unknown;
+};
+
 
 @Injectable()
 export class RegistrationsService {
@@ -86,17 +99,26 @@ export class RegistrationsService {
     numbers:{stageId:string;registrationId:string}[];
     results:{registrationId:string;registrationClassId:string}[];
     stageInspection?:{stageId:string;participantId:string}|null;
-  }>(row:T):T {
+    carId?:string;status?:string;
+    entryFeeParticipationCycles?: unknown;
+  }>(row:T) {
     const classes=row.classes.filter(item=>item.number?.registrationId===row.id && item.number.stageId===row.stageId);
     const classIds=new Set(classes.map(item=>item.id));
     const numbers=row.numbers.filter(item=>item.registrationId===row.id && item.stageId===row.stageId);
     const results=row.results.filter(item=>item.registrationId===row.id && classIds.has(item.registrationClassId));
     const stageInspection=row.stageInspection && (row.stageInspection.stageId!==row.stageId || row.stageInspection.participantId!==row.participantId)
       ? null:row.stageInspection;
-    return redactArchivedRegistration({...row,classes,numbers,results,stageInspection} as T);
+    const {entryFeeParticipationCycles:rawFeeCycles,...ordinary}=row;
+    const feeCycles=readFeeCycleSummaryRows(rawFeeCycles);
+    const projected=redactArchivedRegistration({...ordinary,classes,numbers,results,stageInspection} as Omit<T,'entryFeeParticipationCycles'>);
+    // Disabled ordinary responses and signed LAN v1 keep their prior shape.
+    // Previously accrued financial evidence remains visible centrally even if
+    // the readiness switch is later turned off.
+    return process.env.USD_VENUE_LAN_MODE!=='true'&&(entryFeeCentralReady()||feeCycles?.length)
+      ?{...projected,entryFee:registrationFeeSummary(feeCycles,row)}:projected;
   }
 
-  private readonly registrationInclude = {
+  private get registrationInclude(){return {
     stage: {
       include: {
         season: true,
@@ -150,7 +172,10 @@ export class RegistrationsService {
     inspection: true,
     stageInspection: true,
     results: {where:russianResultWhere()},
-  };
+    entryFeeParticipationCycles:process.env.USD_VENUE_LAN_MODE==='true'?false:{
+      orderBy:{cycleNumber:'desc' as const},take:1,select:feeCycleSummarySelect,
+    },
+  } satisfies Prisma.RegistrationInclude}
 
 
   private isBassRaceClass(className: string, directionName = ''): boolean {
@@ -663,23 +688,20 @@ export class RegistrationsService {
   // СОЗДАНИЕ РЕГИСТРАЦИИ
   // ==========================================
 
-  async create(
-    request: AuthenticatedRequest,
-    body: {
-      stageId: string;
-      scope?:unknown;
-      participantId?: string;
-      carId: string;
-      classIds: string[];
-      configurationVersionId?: string;
-      deferredEquipmentClassIds?: string[];
-      source?: RegistrationSource;
-      rulesAccepted?: boolean;
-      privacyConsent?: boolean;
-      termsAccepted?: boolean;
-      protocolConsent?: boolean;
-    },
-  ) {
+  async create(request:AuthenticatedRequest,body:RegistrationBody){
+    const result=await this.registerOrQuote(request,body,false);
+    if(result.kind!=='REGISTRATION')throw new Error('Registration result missing');
+    return this.projectRegistration(result.registration);
+  }
+  async quoteFee(request:AuthenticatedRequest,body:Pick<RegistrationBody,'stageId'|'scope'|'participantId'|'carId'|'classIds'|'source'>):Promise<RegistrationFeeQuoteResponse>{
+    requireRussianSportScope(undefined,body.scope);
+    if(!entryFeeCentralReady())return {status:'DISABLED'};
+    if(body.source==='IMPORT')throw new ForbiddenException('Для архивного импорта стоимость не начисляется');
+    const result=await this.registerOrQuote(request,body,true);
+    if(result.kind!=='QUOTE')throw new Error('Registration quote missing');
+    return {status:'QUOTED',quote:serializeFeeQuote(result.quote)};
+  }
+  private async registerOrQuote(request:AuthenticatedRequest,body:RegistrationBody,quoteOnly:boolean){
     requireRussianSportScope(undefined,body.scope);
     await this.assertActiveVenue(this.prisma,body.stageId);
     const {
@@ -689,6 +711,11 @@ export class RegistrationsService {
       configurationVersionId,
     } = body;
     const source = body.source ?? 'PRE_REGISTRATION';
+    const priced=source!=='IMPORT'&&entryFeeCentralReady();
+    if(body.feeQuoteDigest!==undefined&&!validFeeQuoteDigest(body.feeQuoteDigest))throw new BadRequestException('Некорректное подтверждение стоимости участия');
+    if(!quoteOnly&&body.feeQuoteDigest!==undefined&&!priced)feeConflict('FEE_QUOTE_CHANGED');
+    if(!quoteOnly&&priced&&!body.feeQuoteDigest)feeConflict('FEE_QUOTE_REQUIRED','Подтвердите текущую стоимость участия.');
+    if(quoteOnly&&!priced)feeConflict('FEE_TARIFF_UNAVAILABLE');
     let consentLegalVersion: string | null = null;
     let consentProtocolVersion: string | null = null;
     let registrationPrivacyConsentAt: Date | null = null;
@@ -703,7 +730,7 @@ export class RegistrationsService {
         ? request.user.participantId
         : body.participantId;
 
-    if ((request.user.role === 'PARTICIPANT' && !request.user.customRoleId) && body.rulesAccepted !== true) {
+    if (!quoteOnly && (request.user.role === 'PARTICIPANT' && !request.user.customRoleId) && body.rulesAccepted !== true) {
       throw new BadRequestException('Подтвердите ознакомление с общим регламентом соревнований');
     }
 
@@ -723,13 +750,13 @@ export class RegistrationsService {
       throw new BadRequestException('Можно отметить только выбранные классы, без повторов');
     }
 
-    if (!configurationVersionId && source !== 'ON_SITE') {
+    if (!quoteOnly && !configurationVersionId && source !== 'ON_SITE') {
       throw new BadRequestException(
         'Для регистрации необходимо выбрать версию конфигурации автомобиля',
       );
     }
 
-    if (source !== 'IMPORT') {
+    if (!quoteOnly && source !== 'IMPORT') {
       const legalRow = await this.prisma.siteSettings.findUnique({
         where: { id: 'default' },
         select: { legal: true, contacts: true, footer: true, registration: true },
@@ -795,7 +822,7 @@ export class RegistrationsService {
     // A participant must be blocked before opening a transaction if the shared
     // organizer regulation is not published. This applies to the single general
     // regulation for the competition, not a separate document per stage.
-    if ((request.user.role === 'PARTICIPANT' && !request.user.customRoleId) && source !== 'IMPORT' && !publishedRulesReady) {
+    if (!quoteOnly && (request.user.role === 'PARTICIPANT' && !request.user.customRoleId) && source !== 'IMPORT' && !publishedRulesReady) {
       throw new BadRequestException('Регистрация недоступна: организатор должен опубликовать действующий общий регламент соревнований в разделе «Документы»');
     }
 
@@ -876,9 +903,14 @@ export class RegistrationsService {
     // Public online registration windows do not apply to on-site intake. Only
     // trusted gate staff may use ON_SITE, and rights are enforced before writes.
     if (source === 'ON_SITE') await this.requireGateCreationAccess(request);
+    if(priced&&source==='PRE_REGISTRATION'&&request.user.role==='ADMIN'&&request.user.participantId!==participantId)
+      throw new ForbiddenException('Стоимость предрегистрации подтверждает участник; для регистрации другого спортсмена используйте запись на месте');
+    if(priced&&source==='PRE_REGISTRATION'&&request.user.customRoleId&&request.user.participantId!==participantId)
+      throw new ForbiddenException('Стоимость предрегистрации подтверждает участник');
 
-    const registration = await this.prisma.$transaction(
+    const result = await this.prisma.$transaction(
       async (tx) => {
+        if(entryFeeCentralReady())await lockEntryFeeIdentityRead(tx);
         // Блокируем выдачу номеров для конкретного этапа.
         //
         // Это защищает от ситуации, когда два
@@ -890,7 +922,10 @@ export class RegistrationsService {
           )
         `;
 
+        if(entryFeeCentralReady())await lockCatalogAdmission(tx);
         await this.assertActiveVenue(tx,stageId);
+        const feeContext=priced?await lockFeeStageContext(tx,stageId):null;
+        if(priced)await assertFreshRegistrationFeeActor(tx,request.user,participantId,source);
         // 1. Проверяем этап.
         const stage =
           await tx.stage.findUnique({
@@ -1152,11 +1187,42 @@ export class RegistrationsService {
         // на одном этапе.
         const existing = await tx.registration.findUnique({
           where: { stageId_carId: { stageId, carId }, AND:[this.registrationScope()] },
-          include:{numbers:{include:{classes:{select:{registrationId:true}}}},classes:{include:{number:true,results:{select:{registrationId:true}}}},results:{select:{id:true}}},
+          include:{numbers:{include:{classes:{select:{registrationId:true}}}},classes:{include:{number:true,results:{select:{registrationId:true}}}},results:{select:{id:true}},
+            ...(process.env.USD_VENUE_LAN_MODE==='true'?{}:{entryFeeParticipationCycles:{select:feeCycleSummarySelect}})},
         });
 
         if (existing?.status === 'ACTIVE') {
           throw new ConflictException('Этот автомобиль уже зарегистрирован на этапе');
+        }
+
+        // Old registration IDs may be reused, but financial cycle history must
+        // never be reused or silently bypassed when the readiness switch is off.
+        let cycleNumber=1;
+        if(existing){
+          const history=existing.entryFeeParticipationCycles;
+          if(history?.length&&!priced)feeConflict('FEE_PREVIOUS_CYCLE_UNRESOLVED');
+          if(priced){
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${existing.id}))`;
+            await tx.$queryRaw`SELECT id FROM "Registration" WHERE id=${existing.id} FOR UPDATE`;
+            // Fresh history after the registration lock, not the preflight row.
+            const current=await tx.entryFeeParticipationCycle.findMany({where:{registrationId:existing.id},select:feeCycleSummarySelect});
+            cycleNumber=nextFeeCycleNumber(current,{registrationId:existing.id,stageId,carId});
+          }
+        }
+        let feeQuote=null;
+        if(feeContext){
+          feeQuote=await currentRegistrationFeeQuote(tx,feeContext,carId,classIds,stageClasses.map(row=>row.classId));
+          if(!quoteOnly&&body.feeQuoteDigest!==feeQuote.digest)feeConflict('FEE_QUOTE_CHANGED');
+        }
+        if(quoteOnly){
+          // This is a read-only estimate; no configuration draft, number or
+          // registration write and no legal acceptance or equipment is inferred.
+          const inspection=await tx.participantStageInspection.findUnique({
+            where:{participantId_stageId:{participantId,stageId},AND:[{stage:russianStageWhere()}]},select:{status:true},
+          });
+          if(inspection?.status==='FAILED')throw new ConflictException('Участник не допущен к этапу по результатам общей инспекции');
+          if(!feeQuote)feeConflict('FEE_TARIFF_UNAVAILABLE');
+          return {kind:'QUOTE' as const,quote:feeQuote};
         }
 
         // On-site intake is allowed without an equipment list. Persist an
@@ -1362,15 +1428,21 @@ export class RegistrationsService {
           })),
         });
 
-        return tx.registration.findUniqueOrThrow({
+        if(feeQuote){
+          if(source==='IMPORT')feeConflict('FEE_TARIFF_UNAVAILABLE');
+          await freezeRegistrationFee(tx,registration.id,cycleNumber,source,request.user.sub,feeQuote);
+        }
+        const saved=await tx.registration.findUniqueOrThrow({
           where: { id: registration.id, AND:[this.registrationScope()] },
           include: this.registrationInclude,
         });
+        return {kind:'REGISTRATION' as const,registration:saved};
       },
+      {isolationLevel:'ReadCommitted'},
     );
     // Success is shown in the participant account after the saved response.
     // Do not send a duplicate registration-confirmation email.
-    return this.projectRegistration(registration);
+    return result;
   }
   // ==========================================
   // ОТМЕНА
@@ -1393,6 +1465,7 @@ export class RegistrationsService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      if(entryFeeCentralReady())await lockEntryFeeIdentityRead(tx);
       // Stage allocation takes the stage lock first. Result entry and pending
       // configuration confirmation take the registration lock. Hold both before
       // checking mutable state or deleting classes (which cascade to results).
@@ -1408,6 +1481,7 @@ export class RegistrationsService {
         include: {
           results: { select: { id: true } },
           stage: { select: { id: true, status: true } },
+          ...(process.env.USD_VENUE_LAN_MODE==='true'?{}:{entryFeeParticipationCycles:{select:feeCycleSummarySelect}}),
         },
       });
       if (!registration) throw new NotFoundException('Регистрация не найдена');
@@ -1429,6 +1503,13 @@ export class RegistrationsService {
         );
       }
 
+      if(registration.entryFeeParticipationCycles?.length){
+        // No financial refund or collection here. Only close current cycle
+        // atomically; ledger history remains available for separately authorized correction/refund.
+        await tx.$queryRaw`SELECT id FROM "Registration" WHERE id=${id} FOR UPDATE`;
+        const history=await tx.entryFeeParticipationCycle.findMany({where:{registrationId:id},select:feeCycleSummarySelect});
+        await closeRegistrationFee(tx,id,history,request.user.sub);
+      }
       // Keep the cancelled registration and audit log, but release every
       // sticker number so another active registration can use it.
       await tx.registrationClass.deleteMany({ where: { registrationId: id } });

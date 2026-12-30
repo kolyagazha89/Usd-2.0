@@ -1,3 +1,4 @@
+import {lockCatalogMutation,lockStageCatalogMutation} from './catalog-admission-lock';
 import {requiredEquipmentZone} from '../registrations/equipment-admission';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { requireRussianSportScope, russianStageWhere } from '../common/sporting-scope';
@@ -49,16 +50,20 @@ export class ClassesService {
   }
 
   async createDirection(dto: CreateDirectionDto, request: AuthenticatedRequest) {
-    const name = dto.name.trim();
-    if (!name) throw new BadRequestException('Название направления обязательно');
+    const {direction}=await this.prisma.$transaction(async tx=>{
+      await lockCatalogMutation(tx);
+      const name = dto.name.trim();
+      if (!name) throw new BadRequestException('Название направления обязательно');
 
-    const existing = await this.prisma.direction.findFirst({ where: { name } });
-    if (existing) throw new BadRequestException(`Направление "${name}" уже существует`);
+      const existing = await tx.direction.findFirst({ where: { name } });
+      if (existing) throw new BadRequestException(`Направление "${name}" уже существует`);
 
-    const direction = await this.prisma.direction.create({
-      data: { name, sortOrder: dto.sortOrder ?? 0 },
-    });
+      const direction = await tx.direction.create({
+        data: { name, sortOrder: dto.sortOrder ?? 0 },
+      });
 
+      return {direction};
+    },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
     await this.audit.log({
       userId: request.user.sub,
       action: 'DIRECTION_CREATED',
@@ -72,33 +77,37 @@ export class ClassesService {
   }
 
   async updateDirection(id: string, dto: UpdateDirectionDto, request: AuthenticatedRequest) {
-    const direction = await this.prisma.direction.findUnique({ where: { id } });
-    if (!direction) throw new NotFoundException('Направление не найдено');
+    const {direction,updated}=await this.prisma.$transaction(async tx=>{
+      await lockCatalogMutation(tx);
+      const direction = await tx.direction.findUnique({ where: { id } });
+      if (!direction) throw new NotFoundException('Направление не найдено');
 
-    if (dto.name !== undefined) {
-      const name = dto.name.trim();
-      if (!name) throw new BadRequestException('Название направления не может быть пустым');
-      const existing = await this.prisma.direction.findFirst({ where: { name, NOT: { id } } });
-      if (existing) throw new BadRequestException(`Направление "${name}" уже существует`);
-    }
-
-    if (dto.isActive === false) {
-      const activeClasses = await this.prisma.class.count({ where: { directionId: id, isActive: true } });
-      if (activeClasses > 0) {
-        throw new BadRequestException('Сначала отключите активные классы направления');
+      if (dto.name !== undefined) {
+        const name = dto.name.trim();
+        if (!name) throw new BadRequestException('Название направления не может быть пустым');
+        const existing = await tx.direction.findFirst({ where: { name, NOT: { id } } });
+        if (existing) throw new BadRequestException(`Направление "${name}" уже существует`);
       }
-    }
 
-    const updated = await this.prisma.direction.update({
-      where: { id },
-      data: {
-        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
-        ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
-        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
-      },
-      include: { classes: { orderBy: { sortOrder: 'asc' } } },
-    });
+      if (dto.isActive === false) {
+        const activeClasses = await tx.class.count({ where: { directionId: id, isActive: true } });
+        if (activeClasses > 0) {
+          throw new BadRequestException('Сначала отключите активные классы направления');
+        }
+      }
 
+      const updated = await tx.direction.update({
+        where: { id },
+        data: {
+          ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+          ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
+          ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+        },
+        include: { classes: { orderBy: { sortOrder: 'asc' } } },
+      });
+
+      return {direction,updated};
+    },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
     await this.audit.log({
       userId: request.user.sub,
       action: 'DIRECTION_UPDATED',
@@ -143,29 +152,33 @@ export class ClassesService {
   }
 
   async createClass(dto: CreateClassDto, request: AuthenticatedRequest) {
-    const code = dto.code.trim();
-    const name = dto.name.trim();
-    if (!code) throw new BadRequestException('Код класса обязателен');
-    if (!name) throw new BadRequestException('Название класса обязательно');
+    const {item}=await this.prisma.$transaction(async tx=>{
+      await lockCatalogMutation(tx);
+      const code = dto.code.trim();
+      const name = dto.name.trim();
+      if (!code) throw new BadRequestException('Код класса обязателен');
+      if (!name) throw new BadRequestException('Название класса обязательно');
 
-    const direction = await this.prisma.direction.findUnique({ where: { id: dto.directionId } });
-    if (!direction) throw new NotFoundException('Направление не найдено');
-    if (!direction.isActive) throw new BadRequestException('Нельзя создать класс в отключённом направлении');
+      const direction = await tx.direction.findUnique({ where: { id: dto.directionId } });
+      if (!direction) throw new NotFoundException('Направление не найдено');
+      if (!direction.isActive) throw new BadRequestException('Нельзя создать класс в отключённом направлении');
 
-    const existingCode = await this.prisma.class.findUnique({ where: { code } });
-    if (existingCode) throw new BadRequestException(`Класс с кодом "${code}" уже существует`);
+      const existingCode = await tx.class.findUnique({ where: { code } });
+      if (existingCode) throw new BadRequestException(`Класс с кодом "${code}" уже существует`);
 
-    const item = await this.prisma.class.create({
-      data: {
-        directionId: dto.directionId,
-        code,
-        name,
-        unit: dto.unit ?? 'DB',
-        sortOrder: dto.sortOrder ?? 0,
-      },
-      include: { direction: true },
-    });
+      const item = await tx.class.create({
+        data: {
+          directionId: dto.directionId,
+          code,
+          name,
+          unit: dto.unit ?? 'DB',
+          sortOrder: dto.sortOrder ?? 0,
+        },
+        include: { direction: true },
+      });
 
+      return {item};
+    },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
     await this.audit.log({
       userId: request.user.sub,
       action: 'CLASS_CREATED',
@@ -179,59 +192,63 @@ export class ClassesService {
   }
 
   async updateClass(id: string, dto: UpdateClassDto, request: AuthenticatedRequest) {
-    const item = await this.prisma.class.findUnique({ where: { id } });
-    if (!item) throw new NotFoundException('Класс не найден');
+    const {item,updated}=await this.prisma.$transaction(async tx=>{
+      await lockCatalogMutation(tx);
+      const item = await tx.class.findUnique({ where: { id } });
+      if (!item) throw new NotFoundException('Класс не найден');
 
-    if ((dto.directionId !== undefined && dto.directionId !== item.directionId) ||
-        (dto.unit !== undefined && dto.unit !== item.unit)) {
-      const [registrationCount, resultCount, recordCount] = await Promise.all([
-        this.prisma.registrationClass.count({ where: { classId: id } }),
-        this.prisma.result.count({ where: { registrationClass: { classId: id } } }),
-        this.prisma.record.count({ where: { classId: id } }),
-      ]);
-      if (registrationCount > 0 || resultCount > 0 || recordCount > 0) {
-        throw new BadRequestException('Нельзя менять направление или единицу измерения класса после появления исторических данных');
+      if ((dto.directionId !== undefined && dto.directionId !== item.directionId) ||
+          (dto.unit !== undefined && dto.unit !== item.unit)) {
+        const [registrationCount, resultCount, recordCount] = await Promise.all([
+          tx.registrationClass.count({ where: { classId: id } }),
+          tx.result.count({ where: { registrationClass: { classId: id } } }),
+          tx.record.count({ where: { classId: id } }),
+        ]);
+        if (registrationCount > 0 || resultCount > 0 || recordCount > 0) {
+          throw new BadRequestException('Нельзя менять направление или единицу измерения класса после появления исторических данных');
+        }
       }
-    }
 
-    if (dto.directionId !== undefined) {
-      const direction = await this.prisma.direction.findUnique({ where: { id: dto.directionId } });
-      if (!direction) throw new NotFoundException('Направление не найдено');
-      if (!direction.isActive && dto.isActive !== false) {
-        throw new BadRequestException('Нельзя включить класс в отключённом направлении');
+      if (dto.directionId !== undefined) {
+        const direction = await tx.direction.findUnique({ where: { id: dto.directionId } });
+        if (!direction) throw new NotFoundException('Направление не найдено');
+        if (!direction.isActive && dto.isActive !== false) {
+          throw new BadRequestException('Нельзя включить класс в отключённом направлении');
+        }
       }
-    }
 
-    if (dto.code !== undefined) {
-      const code = dto.code.trim();
-      if (!code) throw new BadRequestException('Код класса не может быть пустым');
-      const existing = await this.prisma.class.findUnique({ where: { code } });
-      if (existing && existing.id !== id) throw new BadRequestException(`Класс с кодом "${code}" уже существует`);
-    }
+      if (dto.code !== undefined) {
+        const code = dto.code.trim();
+        if (!code) throw new BadRequestException('Код класса не может быть пустым');
+        const existing = await tx.class.findUnique({ where: { code } });
+        if (existing && existing.id !== id) throw new BadRequestException(`Класс с кодом "${code}" уже существует`);
+      }
 
-    if (dto.name !== undefined && !dto.name.trim()) {
-      throw new BadRequestException('Название класса не может быть пустым');
-    }
+      if (dto.name !== undefined && !dto.name.trim()) {
+        throw new BadRequestException('Название класса не может быть пустым');
+      }
 
-    if (dto.isActive === true) {
-      const directionId = dto.directionId ?? item.directionId;
-      const direction = await this.prisma.direction.findUnique({ where: { id: directionId } });
-      if (!direction?.isActive) throw new BadRequestException('Нельзя включить класс в отключённом направлении');
-    }
+      if (dto.isActive === true) {
+        const directionId = dto.directionId ?? item.directionId;
+        const direction = await tx.direction.findUnique({ where: { id: directionId } });
+        if (!direction?.isActive) throw new BadRequestException('Нельзя включить класс в отключённом направлении');
+      }
 
-    const updated = await this.prisma.class.update({
-      where: { id },
-      data: {
-        ...(dto.directionId !== undefined ? { directionId: dto.directionId } : {}),
-        ...(dto.code !== undefined ? { code: dto.code.trim() } : {}),
-        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
-        ...(dto.unit !== undefined ? { unit: dto.unit } : {}),
-        ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
-        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
-      },
-      include: { direction: true },
-    });
+      const updated = await tx.class.update({
+        where: { id },
+        data: {
+          ...(dto.directionId !== undefined ? { directionId: dto.directionId } : {}),
+          ...(dto.code !== undefined ? { code: dto.code.trim() } : {}),
+          ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+          ...(dto.unit !== undefined ? { unit: dto.unit } : {}),
+          ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
+          ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+        },
+        include: { direction: true },
+      });
 
+      return {item,updated};
+    },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
     await this.audit.log({
       userId: request.user.sub,
       action: 'CLASS_UPDATED',
@@ -273,8 +290,8 @@ export class ClassesService {
     return rows.map(row=>({...row, registrationEquipmentZone:requiredEquipmentZone(row.class)}));
   }
 
-  private async getStageClass(stageId: string, classId: string) {
-    return this.prisma.stageClass.findUnique({
+  private async getStageClass(tx:Prisma.TransactionClient,stageId: string, classId: string) {
+    return tx.stageClass.findUnique({
       where: { stageId_classId: { stageId, classId }, AND:[{stage:{isDeleted:false,...russianStageWhere()}}] },
       include: { class: { include: { direction: true } }, stage: true },
     });
@@ -282,88 +299,59 @@ export class ClassesService {
 
   async addClassToStage(stageId: string, dto: AddStageClassDto, request: AuthenticatedRequest, scope?: unknown) {
     requireRussianSportScope(scope,dto.scope);
-    const stage = await this.prisma.stage.findFirst({ where: { id: stageId, isDeleted: false, ...russianStageWhere() } });
-    if (!stage) throw new NotFoundException('Этап не найден');
-
-    const item = await this.prisma.class.findUnique({
-      where: { id: dto.classId },
-      include: { direction: true },
-    });
-    if (!item || !item.isActive || !item.direction.isActive) {
-      throw new NotFoundException('Активный класс не найден');
-    }
-
-    const existing = await this.prisma.stageClass.findUnique({
-      where: { stageId_classId: { stageId, classId: dto.classId }, AND:[{stage:russianStageWhere()}] },
-    });
-    if (existing) {
-      if (existing.isActive) throw new BadRequestException('Этот класс уже добавлен на этап');
-      const restored = await this.prisma.stageClass.update({
-        where: { id: existing.id, AND:[{stage:russianStageWhere()}] },
-        data: { isActive: true },
-        include: { class: { include: { direction: true } } },
-      });
-      await this.audit.log({
-        userId: request.user.sub,
-        action: 'STAGE_CLASS_RESTORED',
-        entity: 'StageClass',
-        entityId: restored.id,
-        ipAddress: request.ip,
-        metadata: { stageId, classId: dto.classId },
-      });
-      return restored;
-    }
-
-    const created = await this.prisma.stageClass.create({
-      data: { stageId, classId: dto.classId },
-      include: { class: { include: { direction: true } } },
-    });
-
-    await this.audit.log({
-      userId: request.user.sub,
-      action: 'STAGE_CLASS_CREATED',
-      entity: 'StageClass',
-      entityId: created.id,
-      ipAddress: request.ip,
-      metadata: { stageId, classId: dto.classId },
-    });
-
-    return created;
+    const {row,restored}=await this.prisma.$transaction(async tx=>{
+      await lockStageCatalogMutation(tx,stageId);
+      const stage=await tx.stage.findFirst({where:{id:stageId,isDeleted:false,...russianStageWhere()}});
+      if(!stage)throw new NotFoundException('Этап не найден');
+      const item=await tx.class.findUnique({where:{id:dto.classId},include:{direction:true}});
+      if(!item||!item.isActive||!item.direction.isActive)throw new NotFoundException('Активный класс не найден');
+      const existing=await tx.stageClass.findUnique({where:{stageId_classId:{stageId,classId:dto.classId},AND:[{stage:russianStageWhere()}]}});
+      if(existing?.isActive)throw new BadRequestException('Этот класс уже добавлен на этап');
+      if(existing)return {row:await tx.stageClass.update({where:{id:existing.id,AND:[{stage:russianStageWhere()}]},data:{isActive:true},include:{class:{include:{direction:true}}}}),restored:true};
+      return {row:await tx.stageClass.create({data:{stageId,classId:dto.classId},include:{class:{include:{direction:true}}}}),restored:false};
+    },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
+    await this.audit.log({userId:request.user.sub,action:restored?'STAGE_CLASS_RESTORED':'STAGE_CLASS_CREATED',entity:'StageClass',entityId:row.id,ipAddress:request.ip,metadata:{stageId,classId:dto.classId}});
+    return row;
   }
 
   async updateStageClass(stageId: string, classId: string, dto: UpdateStageClassDto, request: AuthenticatedRequest, scope?: unknown) {
     requireRussianSportScope(scope,dto.scope);
-    const existing = await this.getStageClass(stageId, classId);
-    if (!existing) throw new NotFoundException('Класс не привязан к этапу');
+    const {existing,updated}=await this.prisma.$transaction(async tx=>{
+      await lockStageCatalogMutation(tx,stageId);
+      const existing = await this.getStageClass(tx,stageId, classId);
+      if (!existing) throw new NotFoundException('Класс не привязан к этапу');
 
-    if (dto.isActive === true && (!existing.class.isActive || !existing.class.direction.isActive)) {
-      throw new BadRequestException('Нельзя включить StageClass для отключённого класса или направления');
-    }
-
-    if (dto.participantLimit !== undefined && dto.participantLimit !== null) {
-      const currentCount = await this.prisma.registrationClass.count({
-        where: {
-          classId,
-          registration: { stageId, status: 'ACTIVE', stage:russianStageWhere() },
-        },
-      });
-      if (dto.participantLimit < currentCount) {
-        throw new BadRequestException(`Лимит не может быть меньше текущего количества регистраций: ${currentCount}`);
+      if (dto.isActive === true && (!existing.class.isActive || !existing.class.direction.isActive)) {
+        throw new BadRequestException('Нельзя включить StageClass для отключённого класса или направления');
       }
-    }
 
-    const updated = await this.prisma.stageClass.update({
-      where: { id: existing.id, AND:[{stage:russianStageWhere()}] },
-      data: {
-        ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
-        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
-        ...(dto.participantLimit !== undefined ? { participantLimit: dto.participantLimit } : {}),
-        ...(dto.customName !== undefined ? { customName: dto.customName?.trim() || null } : {}),
-        ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
-        ...(dto.settings !== undefined ? { settings: dto.settings === null ? Prisma.JsonNull : dto.settings } : {}),
-      },
-      include: { class: { include: { direction: true } } },
-    });
+      if (dto.participantLimit !== undefined && dto.participantLimit !== null) {
+        const currentCount = await tx.registrationClass.count({
+          where: {
+            classId,
+            registration: { stageId, status: 'ACTIVE', stage:russianStageWhere() },
+          },
+        });
+        if (dto.participantLimit < currentCount) {
+          throw new BadRequestException(`Лимит не может быть меньше текущего количества регистраций: ${currentCount}`);
+        }
+      }
+
+      const updated = await tx.stageClass.update({
+        where: { id: existing.id, AND:[{stage:russianStageWhere()}] },
+        data: {
+          ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
+          ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+          ...(dto.participantLimit !== undefined ? { participantLimit: dto.participantLimit } : {}),
+          ...(dto.customName !== undefined ? { customName: dto.customName?.trim() || null } : {}),
+          ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
+          ...(dto.settings !== undefined ? { settings: dto.settings === null ? Prisma.JsonNull : dto.settings } : {}),
+        },
+        include: { class: { include: { direction: true } } },
+      });
+
+      return {existing,updated};
+    },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
 
     await this.audit.log({
       userId: request.user.sub,
@@ -396,22 +384,27 @@ export class ClassesService {
 
   async removeClassFromStage(stageId: string, classId: string, request: AuthenticatedRequest, scope?: unknown) {
     requireRussianSportScope(scope);
-    const existing = await this.getStageClass(stageId, classId);
-    if (!existing) throw new NotFoundException('Этот класс не привязан к этапу');
+    const {updated,changed}=await this.prisma.$transaction(async tx=>{
+      await lockStageCatalogMutation(tx,stageId);
+      const existing = await this.getStageClass(tx,stageId, classId);
+      if (!existing) throw new NotFoundException('Этот класс не привязан к этапу');
 
-    if (!existing.isActive) return existing;
+      if (!existing.isActive) return {updated:existing,changed:false};
 
-    const updated = await this.prisma.stageClass.update({
-      where: { id: existing.id, AND:[{stage:russianStageWhere()}] },
-      data: { isActive: false },
-      include: { class: { include: { direction: true } } },
-    });
+      const updated = await tx.stageClass.update({
+        where: { id: existing.id, AND:[{stage:russianStageWhere()}] },
+        data: { isActive: false },
+        include: { class: { include: { direction: true } } },
+      });
 
+      return {updated,changed:true};
+    },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
+    if(!changed)return updated;
     await this.audit.log({
       userId: request.user.sub,
       action: 'STAGE_CLASS_DEACTIVATED',
       entity: 'StageClass',
-      entityId: existing.id,
+      entityId: updated.id,
       ipAddress: request.ip,
       metadata: { stageId, classId },
     });
@@ -421,23 +414,24 @@ export class ClassesService {
 
   async replaceStageClasses(stageId: string, dto: ReplaceStageClassesDto, request: AuthenticatedRequest, scope?: unknown) {
     requireRussianSportScope(scope,dto.scope);
-    const stage = await this.prisma.stage.findFirst({ where: { id: stageId, isDeleted: false, ...russianStageWhere() } });
-    if (!stage) throw new NotFoundException('Этап не найден');
+    const {existing,uniqueClassIds}=await this.prisma.$transaction(async tx=>{
+      await lockStageCatalogMutation(tx,stageId);
+      const stage = await tx.stage.findFirst({ where: { id: stageId, isDeleted: false, ...russianStageWhere() } });
+      if (!stage) throw new NotFoundException('Этап не найден');
 
-    const uniqueClassIds = [...new Set(dto.classIds)];
-    const classes = await this.prisma.class.findMany({
-      where: {
-        id: { in: uniqueClassIds },
-        isActive: true,
-        direction: { isActive: true },
-      },
-    });
-    if (classes.length !== uniqueClassIds.length) {
-      throw new BadRequestException('Один или несколько классов не найдены или отключены');
-    }
+      const uniqueClassIds = [...new Set(dto.classIds)];
+      const classes = await tx.class.findMany({
+        where: {
+          id: { in: uniqueClassIds },
+          isActive: true,
+          direction: { isActive: true },
+        },
+      });
+      if (classes.length !== uniqueClassIds.length) {
+        throw new BadRequestException('Один или несколько классов не найдены или отключены');
+      }
 
-    const existing = await this.prisma.stageClass.findMany({ where: { stageId, stage:russianStageWhere() } });
-    await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.stageClass.findMany({ where: { stageId, stage:russianStageWhere() } });
       await tx.stageClass.updateMany({
         where: {
           stageId,
@@ -462,7 +456,9 @@ export class ClassesService {
           });
         }
       }
-    });
+
+      return {existing,uniqueClassIds};
+    },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
 
     await this.audit.log({
       userId: request.user.sub,

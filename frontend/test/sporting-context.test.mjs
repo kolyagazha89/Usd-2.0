@@ -9,3 +9,12 @@ test('scope survives navigation and unrelated links stay global',()=>{assert.equ
 test('shared routes retain only mounted valid sporting context; deep sporting URL always wins',()=>{assert.equal(sportingSelectionForRoute('/wiki',capability,'KZ').code,'KZ');assert.equal(sportingSelectionForRoute('/participant?scope=INT',capability,'KZ').code,'KZ');assert.equal(sportingSelectionForRoute('/stages?scope=RU',capability,'KZ').code,'RU');assert.equal(sportingSelectionForRoute('/stages',capability,'KZ').code,'RU');assert.equal(sportingSelectionForRoute('/wiki',null,'KZ').code,'RU');assert.equal(isSportingRoute('https://outside.test'),false)});
 
 test('capability list cannot expose expressly disabled scope entries',()=>{for(const key of ['enabled','isEnabled'])assert.equal(readSportingCapability({...source,scopes:source.scopes.map(item=>item.code==='KZ'?{...item,[key]:false}:item)}),null);assert.ok(readSportingCapability({...source,scopes:source.scopes.map(item=>({...item,isEnabled:true}))}));});
+
+test('malformed scope alias never silently selects Russia or gets overwritten by a generated scope',()=>{
+ for(const alias of ['Scope=KZ','scope%5B%5D=KZ','scope.code=KZ','scope=RU&scope%5B%5D=KZ']){
+  const path='/stages?'+alias;
+  assert.equal(readSportingSelection(path,null).state,'invalid');
+  assert.equal(readSportingSelection(path,capability).state,'invalid');
+  assert.equal(scopedSportHref(path,'RU',capability),path);
+ }
+});

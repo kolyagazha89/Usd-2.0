@@ -8,6 +8,10 @@ import {
   Optional,
 } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
+import {lockEntryFeeIdentityRead} from '../entry-fees/entry-fee-identity-lock';
+import {lockCatalogAdmission} from '../classes/catalog-admission-lock';
+import {entryFeeCentralReady} from '../entry-fees/entry-fee-readiness';
+import {lockFeeStageContext,prepareFeeClassRevision} from '../registrations/entry-fee-registration';
 import { createHash } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import {MAX_REGISTRATION_CLASS_IDS,planRegistrationClassNumbers,isBassRaceStageClass} from '../registrations/registration-class-numbering';
@@ -296,19 +300,41 @@ export class InspectionsService {
     if (requestedIds.length>MAX_REGISTRATION_CLASS_IDS)
       throw new BadRequestException('Превышен технический лимит классов в одной заявке');
 
+    const feeReady=entryFeeCentralReady();
     return this.prisma.$transaction(async (tx) => {
+      if(feeReady)await lockEntryFeeIdentityRead(tx);
       await this.assertActiveVenue(tx);
+      // Initial lookup identifies the mutex only; mutable classification and
+      // fee history are read again under stage -> country -> registration.
+      const identity=await tx.registration.findUnique({
+        where:{id:registrationId,AND:[this.registrationScope()]},
+        select:{stageId:true,...(feeReady?{entryFeeParticipationCycles:{select:{id:true},take:1}}:{})},
+      });
+      if(!identity)throw new NotFoundException('Регистрация не найдена');
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${identity.stageId}))`;
+      if(feeReady)await lockCatalogAdmission(tx);
+      const feeContext=feeReady&&identity.entryFeeParticipationCycles?.length?await lockFeeStageContext(tx,identity.stageId):undefined;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${registrationId}))`;
+      if(feeContext)await tx.$queryRaw`SELECT id FROM "Registration" WHERE id=${registrationId} FOR UPDATE`;
+
       const registration = await tx.registration.findUnique({
         where: { id: registrationId,AND:[this.registrationScope()] },
         include: {
           stage: true,
+          ...(process.env.USD_VENUE_LAN_MODE==='true'?{}:{entryFeeParticipationCycles:{select:{id:true},take:1}}),
           inspection: { select: { status: true } },
           numbers: { orderBy: [{ isPrimary: 'desc' }, { number: 'asc' }] },
           classes: { include: { class: { include: { direction: true } }, number: true, results: { select: { id: true } }, inspection: true } },
         },
       });
-      if (!registration) throw new NotFoundException('Регистрация не найдена');
+      if (!registration||registration.stageId!==identity.stageId) throw new NotFoundException('Регистрация не найдена');
       if (registration.status !== 'ACTIVE') throw new ConflictException('Нельзя менять классы неактивной регистрации');
+      const priced=Boolean(registration.entryFeeParticipationCycles?.length);
+      // A reopened priced registration appearing during a mutex wait without
+      // a previously locked fee context requires a fresh retry, not a bypass.
+      if(priced&&!feeContext)throw new ConflictException({code:'FEE_CLASS_EDIT_UNAVAILABLE',message:'Изменение оплачиваемых классов требует пересмотра стоимости участия.'});
+      if(priced&&(registration.stage.status!=='PUBLISHED'||feeContext?.seasonStatus!=='ACTIVE'))throw new ConflictException({code:'FEE_STAGE_CLOSED',message:'Нельзя менять стоимость участия после закрытия этапа.'});
+      if(priced&&(classIds.length!==requestedIds.length||classIds.some(id=>id!==id.trim())))throw new BadRequestException('Недопустимый выбор классов');
       if (registration.stage.isDeleted || registration.stage.status === 'CANCELLED') throw new ConflictException('Нельзя менять классы на отменённом этапе');
 
       const existing = registration.classes as any[];
@@ -327,7 +353,7 @@ export class InspectionsService {
       }
 
       const stageClasses = await tx.stageClass.findMany({
-        where: { stageId: registration.stageId,stage:this.stageScope(),classId: { in: requestedIds }, isActive: true, class: { isActive: true } },
+        where: { stageId: registration.stageId,stage:this.stageScope(),classId: { in: requestedIds }, isActive: true, class: { isActive: true,...(feeReady?{direction:{isActive:true}}:{}) } },
         include: { class: { include: { direction: true } } },
       });
       if (stageClasses.length !== requestedIds.length) {
@@ -343,9 +369,13 @@ export class InspectionsService {
       const added = stageClasses.filter((item: any) => !existingByClassId.has(item.classId));
       if (!registration.numbers.length) throw new ConflictException('У регистрации нет закреплённого номера участника');
 
-      // Serialize number allocation with ordinary registration creation so two
-      // simultaneous class edits cannot reserve the same stage number.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${registration.stageId}))`;
+      if(feeReady)for(const item of added){
+        if(item.participantLimit==null)continue;
+        const count=await tx.registrationClass.count({where:{classId:item.classId,registration:{stageId:registration.stageId,...this.registrationScope(),status:'ACTIVE'}}});
+        if(count>=item.participantLimit)throw new ConflictException({code:'STAGE_CLASS_PARTICIPANT_LIMIT_REACHED',message:'Лимит участников в выбранном классе уже достигнут'});
+      }
+      const feeRevision=priced&&feeContext?await prepareFeeClassRevision(tx,feeContext,registration,existing.map(item=>item.classId),requestedIds,stageClasses.map(item=>item.classId),actor):undefined;
+      if(feeRevision&&!feeRevision.changed)return {success:true,registrationId,added:[],removed:[],classes:stageClasses.map(item=>({id:item.classId,name:item.class.name,direction:item.class.direction?.name??null})),entryFee:await feeRevision.commit()};
 
       const numberRows = [...registration.numbers] as any[];
       const primaryNumber = numberRows.find((number: any) => number.isPrimary) ?? numberRows[0];
@@ -427,6 +457,7 @@ export class InspectionsService {
         where: { registrationId,stageId:registration.stageId,registration:this.registrationScope(),stage:this.stageScope(),isPrimary: false, classes: { none: {} } },
       });
 
+      const entryFee=feeRevision?await feeRevision.commit():undefined;
       await tx.auditLog.create({
         data: {
           userId: actor.userId,
@@ -442,6 +473,7 @@ export class InspectionsService {
             added: added.map((item: any) => ({ classId: item.classId, className: item.class.name })),
             removed: removed.map((item: any) => ({ classId: item.classId, className: item.class.name })),
             inspectionStatus: registration.inspection?.status ?? null,
+            ...(entryFee?{entryFee}:{}),
           },
         },
       });
@@ -449,11 +481,12 @@ export class InspectionsService {
       return {
         success: true,
         registrationId,
+        ...(entryFee?{entryFee}:{}),
         added: added.map((item: any) => item.class.name),
         removed: removed.map((item: any) => item.class.name),
         classes: stageClasses.map((item: any) => ({ id: item.classId, name: item.class.name, direction: item.class.direction?.name ?? null })),
       };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }
 
   async findByRegistrationClass(registrationClassId: string, scope?:unknown) {

@@ -1,3 +1,4 @@
+import {lockRawMutationStages,freshRawMutationFeeProtected,refuseRawFeeMutation} from '../entry-fees/entry-fee-mutation-guard';
 import {requireRussianSportScope,russianResultWhere,russianSeasonWhere,russianStageWhere} from '../common/sporting-scope';
 import {
   BadRequestException,
@@ -330,6 +331,7 @@ export class HistoricalResultsService {
     this.validatePlace(data.place);
 
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockRawMutationStages(tx,[data.stageId]);
       const stage = await tx.stage.findUnique({
         where: { id: data.stageId,AND:[russianStageWhere()] },
         include: { season: true },
@@ -359,8 +361,10 @@ export class HistoricalResultsService {
         throw new ConflictException('Класс не подключён к выбранному этапу');
       }
 
+      const protectedStage=await freshRawMutationFeeProtected(this.prisma,tx,data.stageId);
+      if(protectedStage&&!data.carId)refuseRawFeeMutation();
       const carId = await this.getOrCreateCar(tx, data);
-      const configurationVersionId = await this.getConfigurationVersion(tx, carId);
+      const configurationVersionId = protectedStage?null:await this.getConfigurationVersion(tx, carId);
 
       let registration = await tx.registration.findUnique({
         where: { stageId_carId: { stageId: data.stageId, carId } },
@@ -376,6 +380,7 @@ export class HistoricalResultsService {
       }
 
       if (!registration) {
+        if(protectedStage||!configurationVersionId)refuseRawFeeMutation();
         const snapshot = await tx.carConfigurationVersion.findUnique({
           where: { id: configurationVersionId },
           include: {
@@ -456,6 +461,7 @@ export class HistoricalResultsService {
       }
 
       if (!numberRecord) {
+        if(protectedStage)refuseRawFeeMutation();
         numberRecord = await tx.registrationNumber.create({
           data: {
             stageId: data.stageId,
@@ -466,7 +472,14 @@ export class HistoricalResultsService {
         });
       }
 
-      const registrationClass = await tx.registrationClass.upsert({
+      const protectedClass=protectedStage?await tx.registrationClass.findUnique({where:{registrationId_classId:{registrationId:registration.id,classId:data.classId}},select:{id:true,numberId:true}}):null;
+      if(protectedStage&&(!protectedClass||protectedClass.numberId!==numberRecord.id))refuseRawFeeMutation();
+      if(protectedClass){
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${registration.id}))`;
+        const exact=await tx.$queryRaw<{id:string}[]>`SELECT rc.id FROM "RegistrationClass" rc JOIN "Registration" r ON r.id=rc."registrationId" JOIN "RegistrationNumber" n ON n.id=rc."numberId" WHERE rc.id=${protectedClass.id} AND rc."classId"=${data.classId} AND rc."numberId"=${numberRecord.id} AND r.id=${registration.id} AND r."stageId"=${data.stageId} AND r.status='ACTIVE' AND n."registrationId"=r.id AND n."stageId"=r."stageId" FOR SHARE OF rc,r,n`;
+        if(exact.length!==1)refuseRawFeeMutation();
+      }
+      const registrationClass = protectedClass??await tx.registrationClass.upsert({
         where: {
           registrationId_classId: {
             registrationId: registration.id,

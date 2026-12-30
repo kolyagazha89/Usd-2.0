@@ -78,6 +78,7 @@ describe('admin permanent deletion boundary', () => {
     const stop = new Error('test stops at first mutation');
     const tx = {
       $executeRaw: async () => {},
+      entryFeeParticipationCycle:{findFirst:async()=>null},
       record: { deleteMany: async () => { order.push('first delete'); throw stop; } },
     };
     const db = { $transaction: async (fn: any) => fn(tx) };

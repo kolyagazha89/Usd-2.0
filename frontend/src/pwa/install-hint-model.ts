@@ -9,12 +9,27 @@ export function installPlatform(ua:string,platform:string,touchPoints:number,mob
  if(/Android/i.test(ua)&&(/Mobile/i.test(ua)||mobileHint))return 'android';
  return null;
 }
+// Until scoped sporting reads are enabled, only the legacy RU URL can offer
+// installation. Do not overlay a blocked/invalid sporting context with a guide.
+const installScopeSupported=(params:URLSearchParams)=>{if(Array.from(params.keys()).some(key=>key!=='scope'&&/^scope(?:$|\[|\.)/i.test(key)))return false;const scopes=params.getAll('scope');return scopes.length===0||(scopes.length===1&&scopes[0]==='RU');};
+const installPathParts=(path:string)=>{const [clean,query='']=path.split('#')[0].split('?');return {clean,params:new URLSearchParams(query)};};
 export function installRoute(path:string,loggedIn:boolean){
- const [clean,query='']=path.split('?');const params=new URLSearchParams(query);
+ const {clean,params}=installPathParts(path);if(!installScopeSupported(params))return false;
  if(clean==='/participant'&&loggedIn)return !params.get('tab')||params.get('tab')==='overview';
  // Keep editorial/cabinet/registration tools outside a floating suggestion.
  if(['cabinet','apply','edit','register','registration','write','preview','checkout','new','draft'].some(key=>params.has(key))||['write','edit','compose','new','draft-preview'].includes(params.get('view')??''))return false;
  return /^\/(?:$|(?:stages|results|records|hall-of-fame|participants|teams|cars|news|partners|about|contacts|usd-pro|wiki)(?:\/[^/?#]+)?\/?$)/.test(clean)||/^\/usd-pro\/[^/?#]+\/works\/[^/?#]+\/?$/.test(clean);
+}
+/** The menu is an intentional action, not an automatic suggestion. Keep it on
+ * additional read-only public pages, but never interrupt a write flow. */
+export function manualInstallRoute(path:string){
+ if(installRoute(path,false))return true;
+ const {clean,params}=installPathParts(path);if(!installScopeSupported(params))return false;
+ if(['cabinet','apply','edit','register','registration','write','preview','checkout','new','draft'].some(key=>params.has(key))||['write','edit','compose','new','draft-preview'].includes(params.get('view')??''))return false;
+ return /^\/(?:rules|documents|privacy|terms|consent|equipment|tools)(?:\/[^/?#]+)?\/?$/.test(clean);
+}
+export function shouldOfferManualInstall(input:{platform:InstallPlatform;mobile:boolean;standalone:boolean;secure:boolean;online:boolean;lan:boolean;route:boolean;installed:boolean}){
+ return Boolean(input.platform&&input.mobile&&!input.standalone&&input.secure&&input.online&&!input.lan&&input.route&&!input.installed);
 }
 // The install hint is optional: webviews and nonvisual DOMs without a media
 // query API must fail closed instead of preventing the rest of USD from rendering.

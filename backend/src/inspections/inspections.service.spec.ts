@@ -1,5 +1,6 @@
 import { jest } from '@jest/globals';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {quoteEntryFee} from '../registrations/entry-fee-quote';
 import { InspectionsService } from './inspections.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -438,6 +439,75 @@ describe('InspectionsService', () => {
   });
 
 
+  it('blocks class edits on a fee-backed registration before any class writes (readiness independent)',async()=>{
+    tx.registration={findUnique:jest.fn().mockResolvedValue({...registration,status:'ACTIVE',stage:{isDeleted:false,status:'PUBLISHED'},entryFeeParticipationCycles:[{id:'fee-cycle'}]})};
+    tx.registrationClass={create:jest.fn(),deleteMany:jest.fn()};
+    await expect(service.updateRegistrationClasses('registration-1',['class-new'],actor)).rejects.toMatchObject({response:{code:'FEE_CLASS_EDIT_UNAVAILABLE'}});
+    expect(tx.registrationClass.create).not.toHaveBeenCalled();expect(tx.registrationClass.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('re-reads after mutex wait and rejects a registration repriced while waiting',async()=>{
+    const old=process.env.USD_ENTRY_FEES_ENABLED;
+    process.env.USD_ENTRY_FEES_ENABLED='1';
+    try{
+      tx.registration.findUnique.mockResolvedValueOnce({...registration,entryFeeParticipationCycles:[]}).mockResolvedValueOnce({...registration,entryFeeParticipationCycles:[{id:'new-cycle'}]});
+      tx.registrationClass={create:jest.fn(),deleteMany:jest.fn()};
+      await expect(service.updateRegistrationClasses('registration-1',['class-new'],actor)).rejects.toMatchObject({response:{code:'FEE_CLASS_EDIT_UNAVAILABLE'}});
+      expect(tx.$executeRaw).toHaveBeenCalledTimes(4);
+      expect(String(tx.$executeRaw.mock.calls[0][0])).toContain('usd-entry-fee-identity-v1');
+      expect(tx.registration.findUnique).toHaveBeenCalledTimes(2);
+      expect(tx.registration.findUnique.mock.invocationCallOrder[1]).toBeGreaterThan(tx.$executeRaw.mock.invocationCallOrder[3]);
+      expect(tx.registrationClass.create).not.toHaveBeenCalled();
+    }finally{if(old===undefined)delete process.env.USD_ENTRY_FEES_ENABLED;else process.env.USD_ENTRY_FEES_ENABLED=old}
+  });
+  it('does not create new assessment after completion of a priced stage',async()=>{
+    const old=process.env.USD_ENTRY_FEES_ENABLED;
+    process.env.USD_ENTRY_FEES_ENABLED='1';
+    try{
+      tx.registration.findUnique.mockResolvedValue({...registration,stage:{isDeleted:false,status:'COMPLETED'},entryFeeParticipationCycles:[{id:'fee-cycle'}]});
+      tx.$queryRaw=jest.fn().mockResolvedValueOnce([{id:'stage-1',seasonId:'season',seasonStatus:'ACTIVE',seriesCode:'RU',hostCountryCode:'RU'}]).mockResolvedValueOnce([{blocked:false}]).mockResolvedValueOnce([{code:'RU',currencyCode:'RUB',currencyExponent:2,isEnabled:true}]).mockResolvedValueOnce([{id:registration.id}]);
+      tx.registrationClass={create:jest.fn(),deleteMany:jest.fn()};
+      await expect(service.updateRegistrationClasses(registration.id,['class-new'],actor)).rejects.toMatchObject({response:{code:'FEE_STAGE_CLOSED'}});
+      expect(tx.registrationClass.create).not.toHaveBeenCalled();
+      expect(tx.registrationClass.deleteMany).not.toHaveBeenCalled();
+    }finally{if(old===undefined)delete process.env.USD_ENTRY_FEES_ENABLED;else process.env.USD_ENTRY_FEES_ENABLED=old}
+  });
+  it.each(['DRAFT','ARCHIVED'])('blocks priced edits for a %s season even if the stage is published',async (seasonStatus)=>{
+    const old=process.env.USD_ENTRY_FEES_ENABLED;
+    process.env.USD_ENTRY_FEES_ENABLED='1';
+    try{
+      tx.registration.findUnique.mockResolvedValue({...registration,entryFeeParticipationCycles:[{id:'fee-cycle'}]});
+      tx.$queryRaw=jest.fn().mockResolvedValueOnce([{id:'stage-1',seasonId:'season',seasonStatus,seriesCode:'RU',hostCountryCode:'RU'}]).mockResolvedValueOnce([{blocked:false}]).mockResolvedValueOnce([{code:'RU',currencyCode:'RUB',currencyExponent:2,isEnabled:true}]).mockResolvedValueOnce([{id:registration.id}]);
+      tx.registrationClass={create:jest.fn(),deleteMany:jest.fn()};
+      tx.entryFeeAssessment={create:jest.fn()};
+      await expect(service.updateRegistrationClasses(registration.id,['class-new'],actor)).rejects.toMatchObject({response:{code:'FEE_STAGE_CLOSED'}});
+      expect(tx.registrationClass.create).not.toHaveBeenCalled();
+      expect(tx.registrationClass.deleteMany).not.toHaveBeenCalled();
+      expect(tx.entryFeeAssessment.create).not.toHaveBeenCalled();
+    }finally{if(old===undefined)delete process.env.USD_ENTRY_FEES_ENABLED;else process.env.USD_ENTRY_FEES_ENABLED=old}
+  });
+  it.each([['class-new','400','0'],['class-old','300','100']])('prices a frozen class assessment with exact cash credit: %s',async (target,total,credit)=>{
+    const old=process.env.USD_ENTRY_FEES_ENABLED;
+    process.env.USD_ENTRY_FEES_ENABLED='1';
+    try{
+      const noChange=target==='class-old';
+      const policy={id:'p1',revision:1,countryCode:'RU',currencyCode:'RUB',currencyExponent:2,enabled:true,baseMinor:300n,additionalClassMinor:100n};
+      const currentQuote=quoteEntryFee({stageId:'stage-1',seasonId:'season',carId:'car-1',seriesCode:'RU',hostCountryCode:'RU',currency:{code:'RUB',exponent:2},classIds:['class-old'],eligibleClasses:[{stageId:'stage-1',classId:'class-old',isEligible:true}],countryPolicy:{kind:'COUNTRY',id:'p1',revision:1,countryCode:'RU',enabled:true,currency:{code:'RUB',exponent:2},baseMinor:300,additionalClassMinor:100}});
+      const number={...numberOwner,id:'number-1',number:1,isPrimary:true};
+      const cls=(id:string,directionId:string)=>({id,name:id,directionId,direction:{name:directionId}});
+      tx.registration.findUnique.mockResolvedValue({...registration,numbers:[number],entryFeeParticipationCycles:[{id:'c'}],classes:[{id:'rc1',registrationId:'registration-1',classId:'class-old',numberId:'number-1',number,class:cls('class-old','SPL'),results:[]}]});
+      tx.$queryRaw=jest.fn().mockResolvedValueOnce([{id:'stage-1',seasonId:'season',seasonStatus:'ACTIVE',seriesCode:'RU',hostCountryCode:'RU'}]).mockResolvedValueOnce([{blocked:false}]).mockResolvedValueOnce([{code:'RU',currencyCode:'RUB',currencyExponent:2,isEnabled:true}]).mockResolvedValueOnce([{id:registration.id}]).mockResolvedValueOnce([{role:'ADMIN',isActive:true,emailVerifiedAt:new Date(),sportAuthorityMode:'LEGACY_RU'}]).mockResolvedValueOnce([{cycleId:'c'}]);
+      tx.stageClass={findMany:jest.fn().mockResolvedValue([{classId:'class-old',class:cls('class-old','SPL')},...(!noChange?[{classId:'class-new',class:cls('class-new','BFSPL')}]:[])])};
+      tx.registrationClass={create:jest.fn(),deleteMany:jest.fn()};
+      tx.entryFeeAssessment={create:jest.fn()};tx.entryFeeCycleState={update:jest.fn()};
+      tx.entryFeeParticipationCycle={findUnique:jest.fn().mockResolvedValue({id:'c',registrationId:registration.id,stageId:registration.stageId,carId:registration.carId,cycleNumber:1,seasonId:'season',seriesCode:'RU',countryCode:'RU',currencyCode:'RUB',currencyExponent:2,policySource:'COUNTRY',countryPolicy:policy,stagePolicy:null,state:{status:'ACTIVE',currentRevision:1,currentAssessmentId:'a1',currentAssessment:{id:'a1',cycleId:'c',revision:1,quoteDigest:currentQuote.digest,totalMinor:300n,baseMinor:300n,additionalClassMinor:100n,classIds:['class-old']}},assessments:[{receipts:[{kind:'COLLECTION',amountMinor:400n}]}]})};
+      const res=await service.updateRegistrationClasses(registration.id,noChange?['class-old']:['class-new','class-old'],{userId:'admin',role:'ADMIN'});
+      expect(res.entryFee).toMatchObject({assessedMinor:total,collectedMinor:'400',dueMinor:'0',creditMinor:credit,revision:noChange?1:2});
+      expect(tx.entryFeeAssessment.create).toHaveBeenCalledTimes(noChange?0:1);
+      expect(tx.entryFeeCycleState.update).toHaveBeenCalledTimes(noChange?0:1);
+      if(!noChange)expect(tx.entryFeeAssessment.create).toHaveBeenCalledWith({data:expect.objectContaining({cycleId:'c',revision:2,source:'CLASS_CHANGE',baseMinor:300n,additionalClassMinor:100n,totalMinor:400n})});
+    }finally{if(old===undefined)delete process.env.USD_ENTRY_FEES_ENABLED;else process.env.USD_ENTRY_FEES_ENABLED=old}
+  });
   it('allows correcting classes after a passed inspection and audits the change', async () => {
     const registrationRow: any = {
       ...registration,

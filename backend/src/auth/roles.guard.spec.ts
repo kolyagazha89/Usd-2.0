@@ -235,6 +235,7 @@ describe('RolesGuard', () => {
       ['ParticipantsController','/cars/my-car','PATCH'],
       ['RegistrationsController','/registrations/me','GET'],
       ['RegistrationsController','/registrations/me','POST'],
+      ['RegistrationsController','/registrations/me/fee-quote','POST'],
       ['RegistrationsController','/registrations/me/reg-1','DELETE'],
       ['RegistrationsController','/registrations/reg-1/configuration','PATCH'],
       ['AuthController','/auth/legal-consent','PATCH'],

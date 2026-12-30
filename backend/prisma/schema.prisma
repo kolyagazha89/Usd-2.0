@@ -763,6 +763,7 @@ model Country {
   nationalSeries       CompetitionSeries?
   hostedStages         Stage[]
   eligibleSeasons      SeasonEligibleCountry[]
+  entryFeeParticipationCycles EntryFeeParticipationCycle[]
   entryFeeTariffVersions CountryEntryFeeTariffVersion[]
   stageEntryFeeTariffVersions StageEntryFeeTariffVersion[]
   entryFeeTariffCurrents CountryEntryFeeTariffCurrent[]
@@ -782,6 +783,7 @@ model CompetitionSeries {
   seasons              Season[]
   records              Record[]
   userRoleGrants       UserSeriesRoleGrant[]
+  entryFeeParticipationCycles EntryFeeParticipationCycle[]
 }
 
 model SeasonEligibleCountry {
@@ -814,6 +816,8 @@ model Season {
   eligibleCountries SeasonEligibleCountry[]
   // Draft configuration only; not an authority for admissions until validated.
   qualificationRules Json?
+
+  entryFeeParticipationCycles EntryFeeParticipationCycle[]
 
   @@index([seriesCode])
 }
@@ -869,6 +873,8 @@ model Stage {
   @@index([status])
   @@index([hostCountryCode])
   @@unique([id, hostCountryCode], map: "Stage_entry_fee_host_key")
+  @@unique([id, seasonId], map: "Stage_entry_fee_season_key")
+  entryFeeParticipationCycles EntryFeeParticipationCycle[]
   entryFeeTariffVersions StageEntryFeeTariffVersion[]
   entryFeeTariffCurrents StageEntryFeeTariffCurrent[]
   entryFeeTariffOperations EntryFeeTariffOperation[]
@@ -893,6 +899,7 @@ model CountryEntryFeeTariffVersion {
   createdAt            DateTime @default(now()) @db.Timestamptz(3)
   country              Country  @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
   currentPointers      CountryEntryFeeTariffCurrent[]
+  participationCycles EntryFeeParticipationCycle[]
 
   @@unique([countryCode, revision], map: "CountryEntryFeeTariffVersion_revision_key")
   @@unique([id, countryCode, currencyCode, currencyExponent], map: "CountryEntryFeeTariffVersion_scope_key")
@@ -912,6 +919,7 @@ model StageEntryFeeTariffVersion {
   stage                Stage    @relation(fields: [stageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   country              Country  @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
   currentPointers      StageEntryFeeTariffCurrent[]
+  participationCycles EntryFeeParticipationCycle[]
 
   @@unique([stageId, revision], map: "StageEntryFeeTariffVersion_revision_key")
   @@unique([id, stageId, countryCode, currencyCode, currencyExponent], map: "StageEntryFeeTariffVersion_scope_key")
@@ -1105,6 +1113,9 @@ model Registration {
 
   // Keep the composite unique key required by Prisma's generated client.
   // Cancelled rows receive a negative archival number so positive sticker numbers can be reused.
+  entryFeeParticipationCycles EntryFeeParticipationCycle[]
+
+  @@unique([id, stageId, carId], map: "Registration_entry_fee_scope_key")
   @@unique([stageId, participantNumber])
   @@unique([stageId, carId])
   @@index([configurationVersionId])
@@ -1114,6 +1125,147 @@ model Registration {
   @@index([carId])
   @@index([status])
   @@index([source])
+}
+
+// Financial evidence is independent of inspection PASS and current tariff edits.
+// Existing registrations have no participation cycle until an authorized flow
+// explicitly freezes a quote; no historical amounts or receipts are inferred.
+enum EntryFeeCycleSource {
+  PRE_REGISTRATION
+  ON_SITE
+}
+
+enum EntryFeePolicySource {
+  COUNTRY
+  STAGE
+}
+
+enum EntryFeeCycleStatus {
+  ACTIVE
+  CANCELLED
+  ARCHIVED
+}
+
+enum EntryFeeAssessmentSource {
+  REGISTRATION
+  CLASS_CHANGE
+}
+
+enum EntryFeeReceiptKind {
+  COLLECTION
+  CORRECTION_REVERSAL
+  REFUND
+}
+
+enum EntryFeeTender {
+  CASH
+  CARD
+  BANK_TRANSFER
+  OTHER
+}
+
+model EntryFeeParticipationCycle {
+  id                     String @id
+  registrationId         String
+  cycleNumber            Int
+  stageId                String
+  seasonId               String
+  carId                  String
+  seriesCode             String @db.VarChar(32)
+  countryCode            String @db.VarChar(2)
+  currencyCode           String @db.VarChar(3)
+  currencyExponent       Int
+  source                 EntryFeeCycleSource
+  policySource           EntryFeePolicySource
+  countryTariffVersionId String?
+  stageTariffVersionId   String?
+  createdAt              DateTime @default(now()) @db.Timestamptz(3)
+  registration           Registration @relation(fields: [registrationId, stageId, carId], references: [id, stageId, carId], onDelete: Restrict, onUpdate: Restrict, map: "EntryFeeCycle_registration_fkey")
+  stage                  Stage @relation(fields: [stageId, seasonId], references: [id, seasonId], onDelete: Restrict, onUpdate: Restrict, map: "EntryFeeCycle_stage_fkey")
+  season                 Season @relation(fields: [seasonId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "EntryFeeCycle_season_fkey")
+  series                 CompetitionSeries @relation(fields: [seriesCode], references: [code], onDelete: Restrict, onUpdate: Restrict, map: "EntryFeeCycle_series_fkey")
+  country                Country @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Restrict, map: "EntryFeeCycle_country_fkey")
+  countryPolicy          CountryEntryFeeTariffVersion? @relation(fields: [countryTariffVersionId, countryCode, currencyCode, currencyExponent], references: [id, countryCode, currencyCode, currencyExponent], onDelete: Restrict, onUpdate: Restrict, map: "EntryFeeCycle_country_policy_fkey")
+  stagePolicy            StageEntryFeeTariffVersion? @relation(fields: [stageTariffVersionId, stageId, countryCode, currencyCode, currencyExponent], references: [id, stageId, countryCode, currencyCode, currencyExponent], onDelete: Restrict, onUpdate: Restrict, map: "EntryFeeCycle_stage_policy_fkey")
+  assessments            EntryFeeAssessment[]
+  // One durable state/current-assessment row per cycle; partial active unique
+  // index is SQL-only, so a superseded/cancelled cycle cannot be reused.
+  state                  EntryFeeCycleState?
+
+  @@unique([registrationId, cycleNumber], map: "EntryFeeCycle_number_key")
+  @@unique([id, registrationId], map: "EntryFeeCycle_registration_key")
+  @@index([stageId, seriesCode], map: "EntryFeeCycle_stage_series_idx")
+  @@index([seasonId], map: "EntryFeeCycle_season_idx")
+  @@index([countryCode], map: "EntryFeeCycle_country_idx")
+  @@index([seriesCode], map: "EntryFeeCycle_series_idx")
+  @@index([countryTariffVersionId], map: "EntryFeeCycle_country_policy_idx")
+  @@index([stageTariffVersionId], map: "EntryFeeCycle_stage_policy_idx")
+}
+
+model EntryFeeAssessment {
+  id                   String @id
+  cycleId              String
+  revision             Int
+  source               EntryFeeAssessmentSource
+  quoteVersion         Int
+  quoteDigest          String @db.VarChar(64)
+  classIds             String[]
+  baseMinor            BigInt
+  additionalClassMinor BigInt
+  totalMinor           BigInt
+  createdByActorId     String
+  createdAt            DateTime @default(now()) @db.Timestamptz(3)
+  cycle                EntryFeeParticipationCycle @relation(fields: [cycleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  currentState         EntryFeeCycleState[]
+  receipts             EntryFeeReceipt[]
+
+  @@unique([cycleId, revision], map: "EntryFeeAssessment_revision_key")
+  @@unique([id, cycleId, revision], map: "EntryFeeAssessment_scope_key")
+}
+
+model EntryFeeCycleState {
+  cycleId              String @id
+  registrationId       String
+  currentAssessmentId  String
+  currentRevision      Int
+  status               EntryFeeCycleStatus
+  closedAt             DateTime? @db.Timestamptz(3)
+  closedByActorId      String?
+  closeReason          String?
+  cycle                EntryFeeParticipationCycle @relation(fields: [cycleId, registrationId], references: [id, registrationId], onDelete: Restrict, onUpdate: Restrict, map: "EntryFeeState_cycle_fkey")
+  currentAssessment    EntryFeeAssessment @relation(fields: [currentAssessmentId, cycleId, currentRevision], references: [id, cycleId, revision], onDelete: Restrict, onUpdate: Restrict, map: "EntryFeeState_assessment_fkey")
+
+  @@index([registrationId, status], map: "EntryFeeState_registration_status_idx")
+  @@unique([cycleId, registrationId], map: "EntryFeeState_cycle_registration_key")
+}
+
+model EntryFeeReceipt {
+  id                   String @id
+  operationId          String @unique(map: "EntryFeeReceipt_operation_key")
+  requestDigest        String @db.VarChar(64)
+  cycleId              String
+  assessmentId         String
+  assessmentRevision   Int
+  kind                 EntryFeeReceiptKind
+  amountMinor          BigInt
+  actorId              String
+  tender               EntryFeeTender?
+  occurredAt           DateTime? @db.Timestamptz(3)
+  evidenceRef          String?
+  reason               String?
+  originalCollectionId String?
+  originalKind         EntryFeeReceiptKind?
+  recordedAt           DateTime @default(now()) @db.Timestamptz(3)
+  // Evidence references one exact assessment and, for reversal/refund, one
+  // actual original collection in the same cycle. Currency is cycle-frozen.
+  assessment           EntryFeeAssessment @relation(fields: [assessmentId, cycleId, assessmentRevision], references: [id, cycleId, revision], onDelete: Restrict, onUpdate: Restrict, map: "EntryFeeReceipt_assessment_fkey")
+  originalCollection   EntryFeeReceipt? @relation("EntryFeeOriginalCollection", fields: [originalCollectionId, cycleId, originalKind], references: [id, cycleId, kind], onDelete: Restrict, onUpdate: Restrict, map: "EntryFeeReceipt_original_fkey")
+  adjustments          EntryFeeReceipt[] @relation("EntryFeeOriginalCollection")
+
+  @@unique([id, cycleId, kind], map: "EntryFeeReceipt_original_key")
+  @@index([cycleId, recordedAt], map: "EntryFeeReceipt_cycle_recorded_idx")
+  @@index([assessmentId], map: "EntryFeeReceipt_assessment_idx")
+  @@index([originalCollectionId], map: "EntryFeeReceipt_original_idx")
 }
 
 model RegistrationNumber {

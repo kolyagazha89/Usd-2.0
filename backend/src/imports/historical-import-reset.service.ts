@@ -1,3 +1,4 @@
+import {assertRawStageMutationAllowed,lockRawMutationStages} from '../entry-fees/entry-fee-mutation-guard';
 import {russianStageWhere} from '../common/sporting-scope';
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
@@ -199,16 +200,16 @@ export class HistoricalImportResetService {
     }
 
     const removal = await this.prisma.$transaction(async (tx) => {
-      // Import commit also takes a lock on its job followed by a stage-level
-      // advisory lock; use the same ordering to avoid racing a commit.
-      const initial = await this.plan(tx);
-      for (const jobId of [...initial.jobIds].sort()) {
-        await tx.$queryRaw`SELECT id FROM "ImportJob" WHERE id = ${jobId} FOR UPDATE`;
-      }
-      for (const stageId of [...initial.stageIds].sort()) {
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${stageId}))::text AS locked`;
-      }
-      const plan = await this.plan(tx);
+      // Same identity -> sorted stages -> sorted job rows order as commit,
+      // reconciliation and preparation. Recompute the exact target set under
+      // the mutexes before any destructive action.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('USD_IMPORT_IDENTITIES'))`;
+      const initial=await this.plan(tx);
+      await lockRawMutationStages(tx,initial.stageIds);
+      for(const jobId of [...initial.jobIds].sort())await tx.$queryRaw`SELECT id FROM "ImportJob" WHERE id = ${jobId} FOR UPDATE`;
+      const plan=await this.plan(tx);
+      if(JSON.stringify([...initial.stageIds].sort())!==JSON.stringify([...plan.stageIds].sort())||JSON.stringify([...initial.jobIds].sort())!==JSON.stringify([...plan.jobIds].sort()))throw new BadRequestException('Состав импорта изменился. Повторите проверку.');
+      for(const stageId of [...plan.stageIds].sort())await assertRawStageMutationAllowed(tx,stageId);
       const scopedStageCount=await tx.stage.count({where:{id:{in:plan.stageIds},...russianStageWhere()}});
       if(scopedStageCount!==plan.stageIds.length)throw new BadRequestException('Сброс затрагивает другую спортивную серию');
       const affectedClassIds=await this.recordsService.assertRussianDestructivePlan(tx,plan.resultIds);
@@ -288,7 +289,7 @@ export class HistoricalImportResetService {
         message: 'Тестовые исторические импорты очищены; этапы и справочники сохранены для повторного импорта.',
         affectedClassIds,
       };
-    }, { maxWait: 15000, timeout: 120000 });
+    }, { isolationLevel:'ReadCommitted',maxWait: 15000, timeout: 120000 });
 
     const postProcessingWarnings: string[] = [];
     let recalculatedRecordClasses = 0;

@@ -1,3 +1,4 @@
+import {assertFreshRawStageMutationAllowed,lockRawMutationStages} from '../entry-fees/entry-fee-mutation-guard';
 import {RecordsService} from '../records/records.service';
 import {russianSeasonWhere,russianStageWhere} from '../common/sporting-scope';
 import { Prisma } from '../generated/prisma/client';
@@ -71,6 +72,7 @@ export function matchingArchiveStages<T extends Candidate>(
 }
 
 async function reconcileDuplicate(
+  prisma:PrismaService,
   tx: Prisma.TransactionClient,
   source: ArchiveStage,
   matches: Candidate[],
@@ -93,6 +95,9 @@ async function reconcileDuplicate(
     )
   )
     return fail();
+  const targetIds=matches.map(row=>row.id).sort();
+  await lockRawMutationStages(tx,targetIds);
+  for(const id of targetIds)await assertFreshRawStageMutationAllowed(prisma,tx,id);
   const ownership = [];
   for (const candidate of matches) {
     const jobs = await tx.importJob.findMany({
@@ -291,7 +296,7 @@ export async function resolveHistoricalStage(
         orderBy: { stageNumber: 'asc' },
       });
       const matches = matchingArchiveStages(source, candidates);
-      if (matches.length > 1) return reconcileDuplicate(tx, source, matches);
+      if (matches.length > 1) return reconcileDuplicate(prisma,tx, source, matches);
       if (matches.length === 1) return matches[0];
       const number = candidates.some((s) => s.stageNumber === source.number)
         ? Math.max(source.number, ...candidates.map((s) => s.stageNumber)) + 1

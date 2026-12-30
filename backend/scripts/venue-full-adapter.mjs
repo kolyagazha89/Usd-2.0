@@ -1,3 +1,4 @@
+import {assertTrustedVenueStage,withVenueStageSessionLock,assertVenueV1ReplayAllowed,assertVenueV1CarOwnerChangeAllowed} from './venue-sync/venue-fee-stage-guard.mjs';
 import {RETURN_COLUMNS} from '../../deploy/venue-lan/full-return-apply.mjs';
 const TABLES=new Set(Object.keys(RETURN_COLUMNS));
 const LINK_SQL=`(substr(md5("amplifierId"::text || '/' || "componentId"::text),1,12)||'5'||substr(md5("amplifierId"::text || '/' || "componentId"::text),14,3)||'8'||substr(md5("amplifierId"::text || '/' || "componentId"::text),18))::uuid`;
@@ -11,7 +12,8 @@ const ident=table=>{
  * composite type. Never concatenate user-supplied names or column lists.
  * The database's UNIQUE/FK/CHECK constraints remain authoritative.
  */
-export function postgresFullVenueAdapter(client){
+export function postgresFullVenueAdapter(client,expectedStageId,environment=process.env,identityMode='shared'){
+ assertTrustedVenueStage(expectedStageId,expectedStageId,environment);
  const schemaCache=new Map();
  async function assertSchema(table,row){
   const permitted=RETURN_COLUMNS[table];
@@ -31,6 +33,7 @@ export function postgresFullVenueAdapter(client){
  }
  return {
   async transaction(cb,{readOnly=false}={}){
+   return withVenueStageSessionLock(client,expectedStageId,async()=>{
    await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
    try{
     await client.query("SET LOCAL statement_timeout = '55000ms'");
@@ -49,10 +52,12 @@ export function postgresFullVenueAdapter(client){
     }
     const tx={
      async stage(stageId){
+      assertTrustedVenueStage(expectedStageId,stageId,environment);
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[stageId]);
       const stageSql=`SELECT st.id,st.status,st."isDeleted",st."resultsPublishedAt" FROM "Stage" st JOIN "Season" s ON s.id=st."seasonId" WHERE st.id=$1 AND (s."seriesCode" IS NULL OR s."seriesCode"='RU')`;
       const {rows:[before]}=await client.query(stageSql,[stageId]);
       if(!before)return null;
+      await assertVenueV1ReplayAllowed(client,stageId,environment);
       const classSql='SELECT "classId" FROM "StageClass" WHERE "stageId"=$1 UNION SELECT rc."classId" FROM "RegistrationClass" rc JOIN "Registration" r ON r.id=rc."registrationId" WHERE r."stageId"=$1 ORDER BY "classId"';
       const {rows:classes}=await client.query(classSql,[stageId]);
       // Take record pairs before any Stage FOR UPDATE or Result row lock.
@@ -218,6 +223,8 @@ export function postgresFullVenueAdapter(client){
      async write(table,operation,row,before){
       const name=ident(table);
       const kind=operation.kind,content=row??before;
+      if(table==='Car'&&kind==='UPDATE')
+       await assertVenueV1CarOwnerChangeAllowed(client,identityMode,row.id,before?.participantId,row.participantId,environment);
       await assertSchema(table,content);
       if(table==='CarAmplifierComponent'){
        const json=JSON.stringify(row??before);
@@ -282,6 +289,7 @@ export function postgresFullVenueAdapter(client){
     try{await client.query('ROLLBACK')}catch{}
     throw error;
    }
+   },environment,identityMode);
   },
  };
 }

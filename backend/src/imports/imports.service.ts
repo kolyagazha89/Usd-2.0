@@ -1,3 +1,6 @@
+import {assertRawStageMutationAllowed,lockRawMutationStages} from '../entry-fees/entry-fee-mutation-guard';
+import {lockCatalogAdmission} from '../classes/catalog-admission-lock';
+import {entryFeeCentralReady} from '../entry-fees/entry-fee-readiness';
 import {ensureRussianSeasonByYear} from '../common/season-year-scope';
 import {RecordsService} from '../records/records.service';
 import {ResultsRankingService} from '../results/results-ranking.service';
@@ -574,84 +577,96 @@ export class ImportsService {
         status:mapping.year===2026?'ACTIVE':'ARCHIVED',isActive:true});
 
       recordWriterSeriesOfSeason(season);
-      const existingStage = await this.prisma.stage.findUnique({
-        where: { seasonId_stageNumber: { seasonId: season.id, stageNumber: mapping.number } },
-      });
-
-      const stage = existingStage
-        ? await this.prisma.stage.update({
-            where: { id: existingStage.id },
-            data: {
-              name: mapping.name,
-              city: mapping.city,
-              date: new Date(`${mapping.date}T12:00:00.000Z`),
-              status: 'PUBLISHED',
-              registrationOpen: false,
-              isDeleted: false,
-            },
-          })
-        : await this.prisma.stage.create({
-            data: {
-              seasonId: season.id,
-              stageNumber: mapping.number,
-              name: mapping.name,
-              city: mapping.city,
-              date: new Date(`${mapping.date}T12:00:00.000Z`),
-              status: 'PUBLISHED',
-              registrationOpen: false,
-              isDeleted: false,
-            },
-          });
-
-      // Каждый новый запуск подготовки архива должен начинать с чистого DRAFT.
-      // Иначе старые RESOLVED/WARNING из предыдущего Preview возвращаются после F5
-      // и пользователь уже не может заново принять другое решение по строкам.
-      const staleHistoricalJobs = await this.prisma.importJob.findMany({
-        where: {
-          stageId: stage.id,
-          status: 'DRAFT',
-          metadata: {
-            path: ['source'],
-            equals: 'HISTORICAL_XLSX',
-          },
-        },
-        select: { id: true },
-      });
-
-      if (staleHistoricalJobs.length) {
-        await this.prisma.importJob.deleteMany({
-          where: {
-            id: { in: staleHistoricalJobs.map((job) => job.id) },
-          },
-        });
-      }
-
       const registrations = mapping.reg ? this.rowsFromSheet(registrationWorkbook[mapping.reg]) : [];
       const results = mapping.result ? this.resultRowsFromSheet(resultsWorkbook[mapping.result]) : [];
 
-      const classNames = new Set<string>();
-      for (const row of registrations) {
-        for (const key of ['SPL', 'BF SPL', 'BDW SPL', 'Bass Race', 'SPL Hurricane']) {
-          const value = this.stringValue(row[key]);
-          if (value && value.toLowerCase() !== 'yes') classNames.add(this.mapClassName(value));
-        }
-      }
-      for (const row of results) {
-        const value = this.stringValue(row['Класс']);
-        if (value) classNames.add(this.mapClassName(value));
-      }
-
-      const allClasses = await this.prisma.class.findMany({ where: { isActive: true } });
-      const classesByName = new Map(allClasses.map((item) => [this.normalizeClassName(item.name), item]));
-      for (const className of classNames) {
-        const classItem = classesByName.get(this.normalizeClassName(className));
-        if (!classItem) continue;
-        await this.prisma.stageClass.upsert({
-          where: { stageId_classId: { stageId: stage.id, classId: classItem.id } },
-          update: { isActive: true },
-          create: { stageId: stage.id, classId: classItem.id },
+      const stage=await this.prisma.$transaction(async tx=>{
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('USD_IMPORT_IDENTITIES'))`;
+        const existingStage = await tx.stage.findUnique({
+          where: { seasonId_stageNumber: { seasonId: season.id, stageNumber: mapping.number } },
         });
-      }
+
+        if(existingStage){
+          await lockRawMutationStages(tx,[existingStage.id]);
+          await assertRawStageMutationAllowed(tx,existingStage.id);
+        }
+        const stage = existingStage
+          ? await tx.stage.update({
+              where: { id: existingStage.id },
+              data: {
+                name: mapping.name,
+                city: mapping.city,
+                date: new Date(`${mapping.date}T12:00:00.000Z`),
+                status: 'PUBLISHED',
+                registrationOpen: false,
+                isDeleted: false,
+              },
+            })
+          : await tx.stage.create({
+              data: {
+                seasonId: season.id,
+                stageNumber: mapping.number,
+                name: mapping.name,
+                city: mapping.city,
+                date: new Date(`${mapping.date}T12:00:00.000Z`),
+                status: 'PUBLISHED',
+                registrationOpen: false,
+                isDeleted: false,
+              },
+            });
+
+        if(!existingStage)await lockRawMutationStages(tx,[stage.id]);
+        await assertRawStageMutationAllowed(tx,stage.id);
+
+        // Каждый новый запуск подготовки архива должен начинать с чистого DRAFT.
+        // Иначе старые RESOLVED/WARNING из предыдущего Preview возвращаются после F5
+        // и пользователь уже не может заново принять другое решение по строкам.
+        const staleHistoricalJobs = await tx.importJob.findMany({
+          where: {
+            stageId: stage.id,
+            status: 'DRAFT',
+            metadata: {
+              path: ['source'],
+              equals: 'HISTORICAL_XLSX',
+            },
+          },
+          select: { id: true },
+        });
+
+        if (staleHistoricalJobs.length) {
+          await tx.importJob.deleteMany({
+            where: {
+              id: { in: staleHistoricalJobs.map((job) => job.id) },
+            },
+          });
+        }
+
+        const classNames = new Set<string>();
+        for (const row of registrations) {
+          for (const key of ['SPL', 'BF SPL', 'BDW SPL', 'Bass Race', 'SPL Hurricane']) {
+            const value = this.stringValue(row[key]);
+            if (value && value.toLowerCase() !== 'yes') classNames.add(this.mapClassName(value));
+          }
+        }
+        for (const row of results) {
+          const value = this.stringValue(row['Класс']);
+          if (value) classNames.add(this.mapClassName(value));
+        }
+
+        const allClasses = await tx.class.findMany({ where: { isActive: true } });
+        const classesByName = new Map(allClasses.map((item) => [this.normalizeClassName(item.name), item]));
+        for (const className of classNames) {
+          const classItem = classesByName.get(this.normalizeClassName(className));
+          if (!classItem) continue;
+          await tx.stageClass.upsert({
+            where: { stageId_classId: { stageId: stage.id, classId: classItem.id } },
+            update: { isActive: true },
+            create: { stageId: stage.id, classId: classItem.id },
+          });
+        }
+
+        return stage;
+      },{isolationLevel:'ReadCommitted'});
 
       // Archive participants always require Results, even when a helper sheet
       // has no corresponding Results sheet. Registration alone is not attendance.
@@ -4909,6 +4924,14 @@ export class ImportsService {
   ) {
     return this.prisma.$transaction(
       async (tx) => {
+        // Identity -> stage -> job row, shared with archive preparation,
+        // stage reconciliation and permanent deletion. Preflight identifies
+        // the mutex only; the full job and stage are reread after acquisition.
+        const identity=await tx.importJob.findUnique({where:{id:importId,AND:[{stage:russianStageWhere()}]},select:{stageId:true}});
+        if(!identity)throw new NotFoundException(`ImportJob ${importId} не найден`);
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('USD_IMPORT_IDENTITIES'))::text`;
+        await tx.$queryRaw<{ locked: string }[]>`SELECT pg_advisory_xact_lock(hashtext(${identity.stageId}))::text AS locked`;
+        if(entryFeeCentralReady())await lockCatalogAdmission(tx);
         // Serialize commits of the same import job. Without a row lock,
         // two concurrent requests could both observe DRAFT and execute the
         // expensive commit path before one of them hits a later unique constraint.
@@ -4942,7 +4965,7 @@ export class ImportsService {
             },
           });
 
-        if (!importJob) {
+        if (!importJob||importJob.stageId!==identity.stageId) {
           throw new NotFoundException(
             `ImportJob ${importId} не найден`,
           );
@@ -5070,8 +5093,11 @@ export class ImportsService {
         // Stage locks alone allow two different-stage imports to both see
         // no existing person and insert duplicate profiles. Always acquire
         // the common identity lock first, then the stage lock, in that order.
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('USD_IMPORT_IDENTITIES'))::text`;
-        await tx.$queryRaw<{ locked: string }[]>`SELECT pg_advisory_xact_lock(hashtext(${importJob.stageId}))::text AS locked`;
+        // This legacy mixed import can create/reopen registrations and
+        // change class/sticker/inspection links even for result rows.
+        // Use the ordinary result or exact existing-class historical-result
+        // path on financial stages instead of risking unassessed entries.
+        if(commitRows.length)await assertRawStageMutationAllowed(tx,importJob.stageId);
         // The signed/online record engine uses the same class-pair locks.
         // Lock the stage's entire class set before any measurements change.
         const recordPairs=await tx.$queryRaw<Array<{classId:string}>>`
@@ -7207,7 +7233,7 @@ export class ImportsService {
             committedRows,
         };
       },
-      { maxWait: 10_000, timeout: 120_000 },
+      { isolationLevel:'ReadCommitted',maxWait: 10_000, timeout: 120_000 },
     );
   }
 

@@ -19,7 +19,7 @@ import { Roles } from '../auth/roles.decorator';
 import { RegistrationsService } from './registrations.service';
 import { OnSiteVoiceDto } from './dto/on-site-voice.dto';
 import { prepareOnSiteVoice, transcribeOnSiteVoice } from './on-site-voice';
-import { AvailableOnSiteCarsDto, CreateRegistrationDto, CreateOnSiteProfileDto, CreateOnSiteCarDto, ConfirmOnSiteConfigurationDto } from './dto/create-registration.dto';
+import { AvailableOnSiteCarsDto, CreateRegistrationDto, RegistrationFeeQuoteDto, CreateOnSiteProfileDto, CreateOnSiteCarDto, ConfirmOnSiteConfigurationDto } from './dto/create-registration.dto';
 
 @Controller('registrations')
 export class RegistrationsController {
@@ -63,6 +63,28 @@ export class RegistrationsController {
     return Object.assign(Object.create(request), {
       user: { ...request.user, role: 'PARTICIPANT', customRoleId: undefined },
     }) as AuthenticatedRequest;
+  }
+
+  @Roles('ADMIN','PARTICIPANT')
+  @HttpCode(200)
+  @Header('Cache-Control','private, no-store')
+  @Post('me/fee-quote')
+  quoteMyRegistration(@Req() request:AuthenticatedRequest,@Body() body:RegistrationFeeQuoteDto,
+    @Query() sportQuery:Record<string,unknown>={}){
+    requireRussianSportScope(sportScopeFromQuery(sportQuery),sportScopeFromQuery({...body}));
+    if(!request.user.participantId)throw new ForbiddenException('Сначала создайте профиль участника');
+    if(body.participantId&&body.participantId!==request.user.participantId)throw new ForbiddenException('Нет доступа к профилю участника');
+    return this.registrationsService.quoteFee(this.asParticipant(request),{...body,participantId:request.user.participantId,source:'PRE_REGISTRATION'});
+  }
+
+  @Roles('ADMIN')
+  @HttpCode(200)
+  @Header('Cache-Control','private, no-store')
+  @Post('on-site/fee-quote')
+  quoteOnSiteRegistration(@Req() request:AuthenticatedRequest,@Body() body:RegistrationFeeQuoteDto,
+    @Query() sportQuery:Record<string,unknown>={}){
+    requireRussianSportScope(sportScopeFromQuery(sportQuery),sportScopeFromQuery({...body}));
+    return this.registrationsService.quoteFee(request,{...body,source:'ON_SITE'});
   }
 
   @Roles('ADMIN', 'PARTICIPANT')

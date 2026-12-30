@@ -1151,4 +1151,131 @@ describe('RegistrationsService', () => {
     await expect(service.create(participantRequest, requestBody)).resolves.toMatchObject({ id: 'registration-1' });
   });
 
+  describe('central fee quote and registration freeze',()=>{
+    const oldFee=process.env.USD_ENTRY_FEES_ENABLED,oldLan=process.env.USD_VENUE_LAN_MODE;
+    beforeEach(()=>{process.env.USD_ENTRY_FEES_ENABLED='1';delete process.env.USD_VENUE_LAN_MODE});
+    afterEach(()=>{if(oldFee===undefined)delete process.env.USD_ENTRY_FEES_ENABLED;else process.env.USD_ENTRY_FEES_ENABLED=oldFee;
+      if(oldLan===undefined)delete process.env.USD_VENUE_LAN_MODE;else process.env.USD_VENUE_LAN_MODE=oldLan});
+    const version={id:'ru-policy',revision:1,countryCode:'RU',currencyCode:'RUB',currencyExponent:2,enabled:true,baseMinor:200000n,additionalClassMinor:100000n};
+    function priceTx(extra:any={}){
+      const tx=baseTx();
+      Object.assign(tx,{
+       $queryRaw:jest.fn<any>().mockResolvedValueOnce([{id:'stage-1',seasonId:'season-1',seriesCode:'RU',hostCountryCode:'RU',seasonStatus:'ACTIVE'}])
+        .mockResolvedValueOnce([{blocked:false}])
+        .mockResolvedValueOnce([{code:'RU',currencyCode:'RUB',currencyExponent:2,isEnabled:true}])
+        .mockResolvedValueOnce([{role:'PARTICIPANT',participantId:'participant-1',customRoleId:null,isActive:true,emailVerifiedAt:new Date(),sportAuthorityMode:'LEGACY_RU'}]),
+       countryEntryFeeTariffCurrent:{findUnique:jest.fn<any>().mockResolvedValue({version})},
+       stageEntryFeeTariffCurrent:{findUnique:jest.fn<any>().mockResolvedValue(null)},
+       entryFeeParticipationCycle:{create:jest.fn<any>(),findMany:jest.fn<any>().mockResolvedValue([])},
+       entryFeeAssessment:{create:jest.fn<any>()},entryFeeCycleState:{create:jest.fn<any>()},...extra,
+      });
+      return tx;
+    }
+    async function getQuote(){
+      const tx=priceTx();setupTransaction(tx);
+      const response=await service.quoteFee(participantRequest,requestBody);
+      if(response.status!=='QUOTED')throw Error('Expected quote');
+      return {response,tx};
+    }
+    it('does not enter DB when readiness is off or signed LAN v1',async()=>{
+      process.env.USD_ENTRY_FEES_ENABLED='true';
+      await expect(service.quoteFee(participantRequest,requestBody)).resolves.toEqual({status:'DISABLED'});
+      process.env.USD_ENTRY_FEES_ENABLED='1';process.env.USD_VENUE_LAN_MODE='true';
+      await expect(service.quoteFee(participantRequest,requestBody)).resolves.toEqual({status:'DISABLED'});
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+    it('uses exact owner/admission checks and real tariff, never writes for quote',async()=>{
+      const {response,tx}=await getQuote();
+      expect(String(tx.$executeRaw.mock.calls[0][0])).toContain('usd-entry-fee-identity-v1');
+      expect(String(tx.$executeRaw.mock.calls[1][0])).toContain('pg_advisory_xact_lock');
+      expect(String(tx.$executeRaw.mock.calls[2][0])).toContain('usd-catalog-admission-v1');
+      expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeGreaterThan(tx.$executeRaw.mock.invocationCallOrder[2]);
+      expect(tx.stageClass.findMany.mock.invocationCallOrder[0]).toBeGreaterThan(tx.$executeRaw.mock.invocationCallOrder[2]);
+      expect(response.quote).toMatchObject({stageId:'stage-1',seriesCode:'RU',currency:{code:'RUB',exponent:2},totalMinor:'200000',
+       lines:[{kind:'BASE',quantity:1,unitMinor:'200000',totalMinor:'200000'}],status:'PAYMENT_REQUIRED',digest:expect.stringMatching(/^[0-9a-f]{64}$/)});
+      expect(tx.registration.create).not.toHaveBeenCalled();expect(tx.registrationNumber.createMany).not.toHaveBeenCalled();expect(tx.entryFeeAssessment.create).not.toHaveBeenCalled();
+      expect(tx.car.findUnique).toHaveBeenCalledWith(expect.objectContaining({where:{id:'car-1'}}));
+      const other=priceTx({car:{findUnique:jest.fn<any>().mockResolvedValue({id:'car-1',participantId:'other',isActive:true})}});setupTransaction(other);
+      await expect(service.quoteFee(participantRequest,requestBody)).rejects.toThrow('не принадлежит');
+      expect(other.entryFeeAssessment.create).not.toHaveBeenCalled();
+    });
+    it('blocks quote and accepted registration when an unresolved signed venue grant exists',async()=>{
+      const {response}=await getQuote();
+      for(const quoteOnly of [true,false]){
+        const tx=priceTx({$queryRaw:jest.fn<any>()
+          .mockResolvedValueOnce([{id:'stage-1',seasonId:'season-1',seasonStatus:'ACTIVE',seriesCode:'RU',hostCountryCode:'RU'}])
+          .mockResolvedValueOnce([{blocked:true}])});setupTransaction(tx);
+        const attempt=quoteOnly?service.quoteFee(participantRequest,requestBody):service.create(participantRequest,{...requestBody,feeQuoteDigest:response.quote.digest});
+        await expect(attempt).rejects.toMatchObject({response:{code:'FEE_VENUE_RECONCILIATION_REQUIRED'}});
+        expect(tx.registration.create).not.toHaveBeenCalled();expect(tx.entryFeeAssessment.create).not.toHaveBeenCalled();
+      }
+    });
+    it('rechecks tariff and digest before registration, class or number writes',async()=>{
+      const {response}=await getQuote();
+      const tx=priceTx({countryEntryFeeTariffCurrent:{findUnique:jest.fn<any>().mockResolvedValue({version:{...version,revision:2,id:'changed',baseMinor:300000n}})}});setupTransaction(tx);
+      await expect(service.create(participantRequest,{...requestBody,feeQuoteDigest:response.quote.digest})).rejects.toMatchObject({response:{code:'FEE_QUOTE_CHANGED'}});
+      expect(tx.registration.create).not.toHaveBeenCalled();expect(tx.registrationNumber.createMany).not.toHaveBeenCalled();expect(tx.entryFeeParticipationCycle.create).not.toHaveBeenCalled();
+      const disabled=priceTx({stageEntryFeeTariffCurrent:{findUnique:jest.fn<any>().mockResolvedValue({version:{...version,stageId:'stage-1',enabled:false}})}});setupTransaction(disabled);
+      await expect(service.quoteFee(participantRequest,requestBody)).rejects.toMatchObject({response:{code:'FEE_TARIFF_UNAVAILABLE'}});
+    });
+    it('rejects accepted quote if fresh catalog under both locks is disabled or full',async()=>{
+      const {response}=await getQuote();
+      const inactive=priceTx({stageClass:{findMany:jest.fn<any>().mockResolvedValue([])}});
+      setupTransaction(inactive);
+      await expect(service.create(participantRequest,{...requestBody,feeQuoteDigest:response.quote.digest})).rejects.toThrow('неактивны');
+      expect(inactive.stageClass.findMany.mock.invocationCallOrder[0]).toBeGreaterThan(inactive.$executeRaw.mock.invocationCallOrder[2]);
+      expect(inactive.registration.create).not.toHaveBeenCalled();expect(inactive.entryFeeAssessment.create).not.toHaveBeenCalled();
+      const full=priceTx();
+      full.stageClass.findMany.mockResolvedValue([{classId:'class-1',participantLimit:1,class:{directionId:'direction-1',name:'SPL 1x2'}}]);
+      full.registrationClass.count.mockResolvedValue(1);
+      setupTransaction(full);
+      await expect(service.create(participantRequest,{...requestBody,feeQuoteDigest:response.quote.digest})).rejects.toMatchObject({response:{code:'STAGE_CLASS_PARTICIPANT_LIMIT_REACHED'}});
+      expect(full.registrationClass.count.mock.invocationCallOrder[0]).toBeGreaterThan(full.$executeRaw.mock.invocationCallOrder[2]);
+      expect(full.registration.create).not.toHaveBeenCalled();expect(full.entryFeeAssessment.create).not.toHaveBeenCalled();
+    });
+    it('freezes immutable cycle and assessment only after a real accepted registration',async()=>{
+      const {response}=await getQuote();
+      const tx=priceTx();setupTransaction(tx);
+      await expect(service.create(participantRequest,{...requestBody,feeQuoteDigest:response.quote.digest})).resolves.toMatchObject({id:'registration-1'});
+      const data=tx.entryFeeParticipationCycle.create.mock.calls[0][0].data;
+      expect(data).toMatchObject({registrationId:'registration-1',cycleNumber:1,stageId:'stage-1',seriesCode:'RU',countryTariffVersionId:'ru-policy',source:'PRE_REGISTRATION',currencyCode:'RUB'});
+      expect(tx.entryFeeAssessment.create).toHaveBeenCalledWith({data:expect.objectContaining({cycleId:data.id,revision:1,quoteDigest:response.quote.digest,totalMinor:200000n,classIds:['class-1']})});
+      expect(tx.entryFeeCycleState.create).toHaveBeenCalledWith({data:expect.objectContaining({cycleId:data.id,status:'ACTIVE',currentRevision:1})});
+      expect(tx.registrationClass.createMany.mock.invocationCallOrder[0]).toBeLessThan(tx.entryFeeParticipationCycle.create.mock.invocationCallOrder[0]);
+    });
+    it('blocks unresolved prior paid cycle on reentry, without clearing old classes or inserting tariff evidence',async()=>{
+      const {response}=await getQuote();
+      const previous={id:'old-cycle',registrationId:'registration-old',stageId:'stage-1',carId:'car-1',seriesCode:'RU',cycleNumber:1,
+       state:{status:'CANCELLED'},assessments:[{receipts:[{kind:'COLLECTION',amountMinor:100n}]}]};
+      const tx=priceTx();
+      tx.registration.findUnique.mockResolvedValue({id:'registration-old',status:'CANCELLED',entryFeeParticipationCycles:[previous]});
+      tx.entryFeeParticipationCycle.findMany.mockResolvedValue([previous]);
+      await setupTransaction(tx);
+      await expect(service.create(participantRequest,{...requestBody,feeQuoteDigest:response.quote.digest})).rejects.toMatchObject({response:{code:'FEE_PREVIOUS_CYCLE_UNRESOLVED'}});
+      expect(tx.registrationClass.deleteMany).not.toHaveBeenCalled();expect(tx.registration.update).not.toHaveBeenCalled();expect(tx.entryFeeParticipationCycle.create).not.toHaveBeenCalled();
+      process.env.USD_ENTRY_FEES_ENABLED='0';
+      const disabled=priceTx();disabled.registration.findUnique.mockResolvedValue({id:'registration-old',status:'CANCELLED',entryFeeParticipationCycles:[previous]});setupTransaction(disabled);
+      await expect(service.create(participantRequest,requestBody)).rejects.toMatchObject({response:{code:'FEE_PREVIOUS_CYCLE_UNRESOLVED'}});
+      expect(disabled.registrationClass.deleteMany).not.toHaveBeenCalled();
+    });
+    it('exposes latest authorized immutable digest and amounts without raw actor or receipt evidence',async()=>{
+      const fake={id:'c',registrationId:'registration-1',stageId:'stage-1',carId:'car-1',seriesCode:'RU',cycleNumber:1,currencyCode:'RUB',currencyExponent:2,
+       state:{status:'ACTIVE',currentAssessmentId:'a',currentRevision:1,currentAssessment:{id:'a',cycleId:'c',revision:1,totalMinor:200000n,quoteDigest:'b'.repeat(64),createdByActorId:'secret'}},
+       assessments:[{receipts:[{id:'secret-receipt',actorId:'secret-cashier',kind:'COLLECTION',amountMinor:100000n}]}]};
+      const row={id:'registration-1',stageId:'stage-1',carId:'car-1',participantId:'participant-1',status:'ACTIVE',classes:[],numbers:[],results:[],entryFeeParticipationCycles:[fake]};
+      prisma.registration={findUnique:jest.fn<any>().mockResolvedValue(row)};
+      try{
+       const got=await service.findOne(row.id);
+       expect(got).toMatchObject({entryFee:{status:'PARTIALLY_PAID',quoteDigest:'b'.repeat(64),assessedMinor:'200000',collectedMinor:'100000',dueMinor:'100000',creditMinor:'0'}});
+       expect(JSON.stringify(got)).not.toContain('secret');expect('entryFeeParticipationCycles' in got).toBe(false);
+      }finally{delete prisma.registration}
+    });
+    it('requires explicit current digest and rejects a formerly priced submission when readiness off',async()=>{
+      await expect(service.create(participantRequest,requestBody)).rejects.toMatchObject({response:{code:'FEE_QUOTE_REQUIRED'}});
+      process.env.USD_ENTRY_FEES_ENABLED='0';
+      await expect(service.create(participantRequest,{...requestBody,feeQuoteDigest:'a'.repeat(64)})).rejects.toMatchObject({response:{code:'FEE_QUOTE_CHANGED'}});
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+  });
+
 });
