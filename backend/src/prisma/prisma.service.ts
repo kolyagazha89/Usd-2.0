@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { PrismaPg } from '@prisma/adapter-pg';
+import { createUtcPrismaAdapter } from './utc-prisma-adapter';
 import { PrismaClient } from '../generated/prisma/client';
 
 @Injectable()
@@ -9,15 +9,17 @@ export class PrismaService
   implements OnModuleInit, OnModuleDestroy
 {
   constructor() {
-    const adapter = new PrismaPg({
-      connectionString: process.env.DATABASE_URL!,
-    });
+    const adapter = createUtcPrismaAdapter(process.env.DATABASE_URL!);
 
     super({ adapter });
   }
 
   async onModuleInit() {
     await this.$connect();
+    // Prisma's pool is lazy. Force and verify the first correctly initialized
+    // physical connection before claiming the Nest module is ready.
+    const zone=await this.$queryRaw<{timezone:string}[]>`SELECT pg_catalog.current_setting('TimeZone') AS timezone`;
+    if(zone.length!==1||zone[0].timezone!=='UTC')throw new Error('USD database UTC session initialization failed');
     // The central Ubuntu instance never sets USD_VENUE_LAN_MODE. The venue
     // instance must fail startup rather than accidentally judge using a DB
     // initialized with the historic app-as-superuser configuration.

@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '../src/generated/prisma/client';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { CarMergeService } from '../src/participants/car-merge.service';
@@ -148,9 +150,9 @@ suite('vehicle consolidation on isolated PostgreSQL 18',()=>{
     const grantId=marker+'-zone-grant', expires=new Date(Date.now()+20*60*1000);
     const previous=process.env.DATABASE_URL!;
     const nonUtc=new URL(previous);nonUtc.searchParams.set('options','-c timezone=America/New_York');
-    let remote:PrismaService;
-    try{process.env.DATABASE_URL=nonUtc.href;remote=new PrismaService();}
-    finally{process.env.DATABASE_URL=previous;}
+    // Deliberately bypass the production UTC initializer in this negative
+    // dependency fixture, never via an application configuration switch.
+    const remote=new PrismaClient({adapter:new PrismaPg({connectionString:nonUtc.href})}) as PrismaService;
     await remote.$connect();
     try{
       expect((await remote.$queryRaw<{zone:string}[]>`SELECT current_setting('TimeZone') AS zone`)[0].zone).toBe('America/New_York');

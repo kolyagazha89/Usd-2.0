@@ -7,6 +7,8 @@ on:
       - 'backend/src/auth/**'
       - 'backend/src/stages/venue-stage*'
       - 'backend/prisma/**'
+      - 'backend/src/prisma/**'
+      - 'backend/package-lock.json'
       - 'backend/Dockerfile'
       - '.github/workflows/venue-db-acceptance.yml'
   push:
@@ -17,6 +19,8 @@ on:
       - 'backend/src/auth/**'
       - 'backend/src/stages/venue-stage*'
       - 'backend/prisma/**'
+      - 'backend/src/prisma/**'
+      - 'backend/package-lock.json'
       - 'backend/Dockerfile'
       - '.github/workflows/venue-db-acceptance.yml'
 permissions:

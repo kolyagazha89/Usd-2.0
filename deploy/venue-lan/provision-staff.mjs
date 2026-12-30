@@ -6,7 +6,7 @@
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {assertVenueImportEnvironment,assertVenueDatabaseRole} from './import-stage.mjs';
+import {venueUtcPoolConfig,assertVenueImportEnvironment,assertVenueDatabaseRole} from './import-stage.mjs';
 import {VENUE_JUDGE_PERMISSIONS} from './venue-judge-permissions.mjs';
 
 // Deliberately narrower than online ADMIN custom roles. The normal backend
@@ -130,7 +130,7 @@ async function main(){
  const {PrismaPg}=require('@prisma/adapter-pg');
  const {PrismaClient}=require('/app/dist/generated/prisma/client.js');
  const bcrypt=require('bcrypt');
- const client=new PrismaClient({adapter:new PrismaPg({connectionString:process.env.DATABASE_URL})});
+ const client=new PrismaClient({adapter:new PrismaPg(venueUtcPoolConfig(process.env.DATABASE_URL,require))});
  try{
   const result=await provisionVenueStaff(plan,password,client,text=>bcrypt.hash(text,12));
   process.stdout.write('USD VENUE STAFF CREATED — ISOLATED LAPTOP ONLY\n');

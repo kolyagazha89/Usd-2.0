@@ -6,7 +6,7 @@ import {createRequire} from 'node:module';
 import {lstat,readFile,open,unlink} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {assertVenueDatabaseRole,assertVenueImportEnvironment} from './import-stage.mjs';
+import {venueUtcPoolConfig,assertVenueDatabaseRole,assertVenueImportEnvironment} from './import-stage.mjs';
 import {
  makeVenueReturnSnapshot,signVenueReturnSnapshot,encryptVenueReturn,FULL_RETURN_COVERAGE_TABLES,
 } from './venue-return-package.mjs';
@@ -95,7 +95,7 @@ async function main(){
  const require=createRequire(import.meta.url);
  const {PrismaPg}=require('@prisma/adapter-pg');
  const {PrismaClient}=require('/app/dist/generated/prisma/client.js');
- const prisma=new PrismaClient({adapter:new PrismaPg({connectionString:process.env.DATABASE_URL})});
+ const prisma=new PrismaClient({adapter:new PrismaPg(venueUtcPoolConfig(process.env.DATABASE_URL,require))});
  try{
   const snapshot=await collectVenueJournal(prisma,process.env);
   const signed=signVenueReturnSnapshot(snapshot,key);

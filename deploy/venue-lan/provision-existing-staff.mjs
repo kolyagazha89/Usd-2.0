@@ -9,7 +9,7 @@ import {readFile,stat} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {assertVenueImportEnvironment,assertVenueDatabaseRole,planVenueStageImport,planInstalledVenueStageImport,assertInstalledVenueStageReceipt} from './import-stage.mjs';
+import {venueUtcPoolConfig,assertVenueImportEnvironment,assertVenueDatabaseRole,planVenueStageImport,planInstalledVenueStageImport,assertInstalledVenueStageReceipt} from './import-stage.mjs';
 import {VENUE_JUDGE_PERMISSIONS} from './venue-judge-permissions.mjs';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -206,7 +206,7 @@ async function main(){
  const require=createRequire(import.meta.url);
  const {PrismaPg}=require('@prisma/adapter-pg');
  const {PrismaClient}=require('/app/dist/generated/prisma/client.js');
- const prisma=new PrismaClient({adapter:new PrismaPg({connectionString:process.env.DATABASE_URL})});
+ const prisma=new PrismaClient({adapter:new PrismaPg(venueUtcPoolConfig(process.env.DATABASE_URL,require))});
  try{
   const verified=await planInstalledVenueStageImport(signed,pem,process.env,prisma);
   await assertInstalledVenueStageReceipt(verified,prisma);
