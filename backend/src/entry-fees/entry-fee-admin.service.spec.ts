@@ -35,6 +35,17 @@ function fixture(){
  return {state,tx,db,service:new EntryFeeAdminService(db as never)};
 }
 describe('entry fee admin exact contract',()=>{
+ it.each([
+  [{hostCountryCode:'KZ',season:{seriesCode:'INT'},date:new Date('2027-01-02T12:00:00Z'),eventTimeZone:'Asia/Almaty',startsAt:new Date('2027-01-01T19:30:00Z'),startTimeMsk:null},{status:'ZONED',calendarDate:'2027-01-02',localTime:'00:30',timeZone:'Asia/Almaty'}],
+  [{hostCountryCode:'KZ',season:{seriesCode:'INT'},date:new Date('2027-01-02T12:00:00Z'),eventTimeZone:null,startsAt:null,startTimeMsk:'10:00'},{status:'UNAVAILABLE',calendarDate:'2027-01-02',reason:'ZONE_REQUIRED'}],
+  [{hostCountryCode:'RU',season:{seriesCode:'RU'},date:new Date('2027-01-02T12:00:00Z'),eventTimeZone:null,startsAt:null,startTimeMsk:'11:15'},{status:'LEGACY_MSK',calendarDate:'2027-01-02',localTime:'11:15',timeZone:'Europe/Moscow'}],
+ ])('returns authoritative schedule in selected stage detail without writing or assuming timezone: %j',async(row,expected)=>{
+  const {service,tx,state}=fixture();const actual={id:'stage',name:'Synthetic',stageNumber:1,status:'DRAFT',isDeleted:false,hostCountry:null,entryFeeTariffCurrents:[],...row};
+  tx.stage={findUnique:jest.fn(async()=>actual)};tx.stageEntryFeeTariffVersion.findMany=jest.fn(async()=>[]);
+  const result=await service.stage(actor,'stage');expect(result.stage).toMatchObject({date:row.date.toISOString(),schedule:expected});
+  expect(tx.stage.findUnique).toHaveBeenCalledWith(expect.objectContaining({select:expect.objectContaining({date:true,eventTimeZone:true,startsAt:true,startTimeMsk:true})}));
+  expect(state.audits).toHaveLength(0);expect(state.operations.size).toBe(0);
+ });
  it('uses the official ISO published exponents, no Intl or default fallback',()=>{
    expect(['RUB','KZT','BYN','MGA','IQD','JPY','CLF','XXX','ZZZ'].map(isoCurrencyExponent)).toEqual([2,2,2,2,3,0,4,null,null]);
    expect(()=>parseTariffEdit('COUNTRY',input({currencyExponent:0}))).toThrow();

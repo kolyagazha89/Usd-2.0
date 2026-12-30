@@ -34,6 +34,21 @@ export class CompetitionContextsController {
 
   @Roles('ADMIN')
   @Header('Cache-Control', 'no-store')
+  @Get('admin/seasons/preflight')
+  seasonYearPreflight(@Req() req:AuthenticatedRequest,@Query() query:Record<string,unknown>){
+   if(Object.keys(query).length!==2||!Object.hasOwn(query,'seriesCode')||!Object.hasOwn(query,'year')||typeof query.seriesCode!=='string'||typeof query.year!=='string'||!/^\d{4}$/.test(query.year))throw new BadRequestException('Укажите точный код спортивной серии и год');
+   return this.contexts.seasonYearPreflight(req.user,{seriesCode:query.seriesCode,year:Number(query.year)});
+  }
+
+  @Roles('ADMIN')
+  @Header('Cache-Control', 'no-store')
+  @Post('admin/seasons/drafts')
+  createSeasonDraft(@Req() req:AuthenticatedRequest,@Query() query:Record<string,unknown>,@Body() body:unknown){
+   noQuery(query);return this.contexts.createSeasonDraft(req.user,body,req.ip);
+  }
+
+  @Roles('ADMIN')
+  @Header('Cache-Control', 'no-store')
   @Patch('admin/drafts/:countryCode')
   editDraft(@Req() req:AuthenticatedRequest,@Param('countryCode') countryCode:string,@Query() query:Record<string,unknown>,@Body() body:unknown){
    noQuery(query);return this.contexts.editDraft(req.user,countryCode,body);

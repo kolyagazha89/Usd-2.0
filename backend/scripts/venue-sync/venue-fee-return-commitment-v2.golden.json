@@ -1,0 +1,20 @@
+{
+  "publicKeySpkiDer": "MCowBQYDK2VwAyEA5Dv56W3GpaupHUvbXVZr072sk6xayGO0vwluoZJSOLE",
+  "expected": {
+    "authorityId": "10000000-0000-4000-8000-000000000001",
+    "epoch": 2,
+    "stageId": "10000000-0000-4000-8000-000000000002",
+    "seasonId": "10000000-0000-4000-8000-000000000003",
+    "seriesCode": "EU_INT",
+    "deviceSigningKeyFingerprint": "8e795763471d6359a43597f7817c19d699cc87c92ab2eb13772bab37473c2570",
+    "manifestSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "feeBaselineDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "capabilityDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "centralSignerKeyId": "1ceb44b05c51feb35bad554740096ec9a4390d9e096052ff38406f5dbd009b75",
+    "deviceEncryptionKeyFingerprint": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  },
+  "journalUtf8": "[{\"fixture\":1},{\"fixture\":2}]",
+  "eventCount": 2,
+  "terminalEventHash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "envelopeUtf8": "{\"algorithm\":\"Ed25519\",\"commitment\":\"eyJhdXRob3JpdHlJZCI6IjEwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsImNhcGFiaWxpdHlEaWdlc3QiOiJjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjIiwiY29udGVudFNoYTI1NiI6IjEzNDlkMWJiM2U2OTk0ZmUwOWVjYjIyMTIwMzQ5YzQxZWNiZmM4OGRhMzhhMjExZDk2NDUxZGUzNDg2NDdhZDUiLCJkZXZpY2VTaWduaW5nS2V5RmluZ2VycHJpbnQiOiI4ZTc5NTc2MzQ3MWQ2MzU5YTQzNTk3Zjc4MTdjMTlkNjk5Y2M4N2M5MmFiMmViMTM3NzJiYWIzNzQ3M2MyNTcwIiwiZXBvY2giOjIsImV2ZW50Q291bnQiOjIsImZlZUJhc2VsaW5lRGlnZXN0IjoiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYiIsImpvdXJuYWxCeXRlTGVuZ3RoIjoyOSwibWFuaWZlc3RTaGEyNTYiOiJhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhIiwic2VhbGVkIjp0cnVlLCJzZWFzb25JZCI6IjEwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMyIsInNlcmllc0NvZGUiOiJFVV9JTlQiLCJzdGFnZUlkIjoiMTAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAyIiwidGVybWluYWxFdmVudEhhc2giOiJlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlIn0\",\"envelopeVersion\":1,\"purpose\":\"USD_VENUE_RETURN_FEE_V2_COMMITMENT\",\"schemaVersion\":3,\"signature\":\"BygtXbfAjOVnXEFUN1LPY1cpR4conICeGnqiuECZwawk0oMYuBoHL27WlR2WXStddahkbJOETGa_yj4zorLQBg\"}"
+}

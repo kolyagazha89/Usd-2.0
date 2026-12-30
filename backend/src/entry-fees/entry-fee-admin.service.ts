@@ -6,6 +6,7 @@ import { Prisma, type CountryEntryFeeTariffVersion, type StageEntryFeeTariffVers
 import { PrismaService } from '../prisma/prisma.service';
 import { parseTariffEdit, parsePage, validCountry, validRef, validSeries, type ScopeKind, type TariffEdit, type StageTariffEdit } from './entry-fee-admin-input';
 import { isoCurrencyExponent } from './iso-currency-exponent';
+import {resolveStageSchedule} from '../stages/stage-schedule';
 
 type Actor = AuthenticatedRequest['user'];
 type Tx = Prisma.TransactionClient;
@@ -120,10 +121,12 @@ export class EntryFeeAdminService {
     const before=parsePage(beforeRevision,2147483647,2147483647);
     return this.db.$transaction(async tx=>{
       await freshAdmin(tx,actor,true);
-      const row=await tx.stage.findUnique({where:{id},select:stageSelect});
+      const row=await tx.stage.findUnique({where:{id},select:{...stageSelect,date:true,startTimeMsk:true,eventTimeZone:true,startsAt:true}});
       if(!row)throw missing();
       const versions=await tx.stageEntryFeeTariffVersion.findMany({where:{stageId:id,...(beforeRevision!==undefined?{revision:{lt:before}}:{})},orderBy:{revision:'desc'},take:historyLimit+1});
-      return {stage:stageDetail(row),history:history(versions)};
+      const {date,startTimeMsk,eventTimeZone,startsAt,...details}=row;
+      const schedule=resolveStageSchedule({date,startTimeMsk,eventTimeZone,startsAt,hostCountryCode:row.hostCountryCode,season:row.season});
+      return {stage:{...stageDetail(details),date:Number.isFinite(date.getTime())?date.toISOString():null,schedule},history:history(versions)};
     },readTx);
   }
 

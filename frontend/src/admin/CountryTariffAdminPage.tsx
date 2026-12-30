@@ -3,13 +3,14 @@ import {useEffect,useRef,useState,type FormEvent,type ComponentType} from 'react
 import {Globe2,Plus,RefreshCw,History,Save,CalendarDays,Info} from 'lucide-react';
 import {apiGet,apiPost,apiPatch,apiPut} from '../api';
 import {formatMinor,minorToInput,parseMinor,quoteTotal,tariffWriteBody,validExponent,type TariffTarget,type TariffInput} from './country-tariff-model';
+import {seasonSeriesOptions,seasonYearInput,parseSeasonYearReadiness,type SeasonSeriesOption} from './season-year-readiness';
 import './country-tariff-admin.css';
 
 type CountryRow={countryCode:string;countryName:string;currencyCode:string;locales:string[];countryEnabled:boolean;seriesCode:string|null;seriesName:string|null;seriesEnabled:boolean|null;editable:boolean};
 type Catalog={version:number;capability:string;countries:CountryRow[];internationalSeries:{code:string;name:string;isEnabled:boolean}[]};
 type Tariff={id:string;revision:number;currencyCode:string;currencyExponent:number;enabled:boolean;baseMinor:string;additionalClassMinor:string;createdAt:string};
 type PriceCountry={code:string;name:string;isEnabled:boolean;currencyCode:string;currencyExponent:number|null;expectedCurrencyExponent:number|null;current:Tariff|null};
-type PriceStage={id:string;name:string;stageNumber:number;status:string;isDeleted:boolean;season:{id:string;name:string;year:number;seriesCode:string|null};hostCountryCode:string|null;country:PriceCountry|null;override:Tariff|null;inheritedCountryTariff:Tariff|null;effective:Tariff|null};
+type PriceStage={id:string;name:string;stageNumber:number;status:string;isDeleted:boolean;date?:unknown;schedule?:unknown;season:{id:string;name:string;year:number;seriesCode:string|null};hostCountryCode:string|null;country:PriceCountry|null;override:Tariff|null;inheritedCountryTariff:Tariff|null;effective:Tariff|null};
 type FeeHistory={items:Tariff[];nextBeforeRevision:number|null};
 type CountryDetail={country:PriceCountry;current:Tariff|null;history:FeeHistory};
 type StageDetail={stage:PriceStage;history:FeeHistory};
@@ -59,6 +60,18 @@ function CatalogForm({row,onSaved}:{row:CountryRow|null;onSaved:()=>void}){
    {editable&&<button type="submit" className="primary-button" disabled={!valid||busy}><Save size={16}/>{busy?'Сохранение…':row?'Сохранить черновик':'Создать отключённый черновик'}</button>}</form>
  </section>;
 }
+function SeasonYearReadiness({catalog}:{catalog:Catalog}){
+ const options=seasonSeriesOptions(catalog.countries,catalog.internationalSeries);
+ const [selected,setSelected]=useState(''),[year,setYear]=useState(()=>String(new Date().getUTCFullYear()+1)),[request,setRequest]=useState<{option:SeasonSeriesOption;year:number}|null>(null),[refresh,setRefresh]=useState(0);
+ const option=options.find(x=>x.code===selected),canonicalYear=seasonYearInput(year);
+ const exact=request&&option&&request.option.code===option.code&&request.option.countryCode===option.countryCode&&request.option.kind===option.kind&&request.year===canonicalYear?request:null;
+ const endpoint=exact?'/competition-contexts/admin/seasons/preflight?'+new URLSearchParams({seriesCode:exact.option.code,year:String(exact.year)}).toString():null;
+ const read=useRead<unknown>(endpoint,refresh);const result=exact&&read.data?parseSeasonYearReadiness(read.data,exact.option,exact.year):null;
+ function submit(event:FormEvent){event.preventDefault();if(!option||canonicalYear===null)return;setRequest({option,year:canonicalYear});setRefresh(x=>x+1);}
+ return <section className="panel usd-fee-card" aria-label="Проверка сезона по серии"><div className="usd-fee-heading"><div><h2><CalendarDays size={18} aria-hidden="true"/> Проверка сезона</h2><p className="usd-fee-muted">Проверьте год отдельно для национальной или международной серии. Проверка не создаёт сезон.</p></div></div><form onSubmit={submit}><fieldset className="usd-fee-fields"><legend className="sr-only">Спортивная серия и год</legend><label>Спортивная серия<select value={selected} onChange={event=>{setSelected(event.target.value);setRequest(null)}}><option value="">Выберите серию</option>{options.map(row=><option key={row.code} value={row.code}>{row.name} · {row.code}</option>)}</select></label><label>Год сезона<input value={year} inputMode="numeric" maxLength={4} pattern="[0-9]{4}" onChange={event=>{setYear(event.target.value);setRequest(null)}} aria-invalid={year!==''&&canonicalYear===null}/></label></fieldset><button type="submit" className="secondary-button" disabled={!option||canonicalYear===null||read.loading}><RefreshCw size={16}/>Проверить год</button></form>
+ {read.loading?<p className="usd-fee-muted" role="status">Проверяем фактические данные…</p>:read.error?<p className="usd-fee-error" role="alert">Не удалось подтвердить год сезона. Повторите проверку.</p>:read.data!==null&&!result?<p className="usd-fee-error" role="alert">Ответ сервера не соответствует выбранной серии и году. Повторите проверку.</p>:result?<div className="usd-fee-note" role="status"><Info size={18} aria-hidden="true"/><div><strong>{result.title}</strong><p>{result.description}</p></div></div>:null}
+ </section>;
+}
 function CatalogPane(){
  const [refresh,setRefresh]=useState(0),[code,setCode]=useState(''),[creating,setCreating]=useState(false);
  const read=useRead<Catalog>(catalogPath,refresh);const valid=read.data?.version===1&&read.data.capability==='DRAFT_ADMIN_ONLY'&&Array.isArray(read.data.countries)&&Array.isArray(read.data.internationalSeries);
@@ -69,7 +82,7 @@ function CatalogPane(){
   {read.data&&!valid&&<p className="usd-fee-error" role="alert">Справочник недоступен: сервер вернул неподдерживаемый формат.</p>}
   {valid&&(rows.length?<div className="usd-fee-list">{rows.map(row=><button type="button" className="usd-fee-select-row" key={row.countryCode} aria-pressed={current?.countryCode===row.countryCode&&!creating} onClick={()=>{setCode(row.countryCode);setCreating(false)}}><span><strong>{row.countryName}</strong><small>{row.countryCode} · {row.currencyCode} · {row.seriesName??'Нет национальной серии'}</small></span><span className={'badge '+(row.countryEnabled||row.seriesEnabled?'good':'')}>{row.editable&&!row.countryEnabled&&row.seriesEnabled===false?'Черновик':'Только просмотр'}</span></button>)}</div>:<p className="usd-fee-empty">Страны ещё не созданы.</p>)}
   {valid&&read.data!.internationalSeries.length>0&&<div className="usd-fee-international"><h3>Международные серии</h3>{read.data!.internationalSeries.map(s=><p key={s.code}>{s.name} · {s.code} <span className="badge">{s.isEnabled?'Активна':'Отключена'}</span></p>)}</div>}
- </section>{valid&&(creating||current)&&<CatalogForm key={creating?'new':current!.countryCode} row={creating?null:current!} onSaved={()=>setRefresh(x=>x+1)}/>}</>;
+ </section>{valid&&(creating||current)&&<CatalogForm key={creating?'new':current!.countryCode} row={creating?null:current!} onSaved={()=>setRefresh(x=>x+1)}/>} {valid&&<SeasonYearReadiness catalog={read.data!}/>}</>;
 }
 function validHistory(value:FeeHistory|undefined):value is FeeHistory{return !!value&&Array.isArray(value.items)&&(value.nextBeforeRevision===null||Number.isSafeInteger(value.nextBeforeRevision)&&value.nextBeforeRevision>0)}
 function historyUrl(endpoint:string,before:number){return endpoint+'?beforeRevision='+encodeURIComponent(String(before))}
@@ -144,7 +157,7 @@ function StagePricePane(){
  const rows=Array.isArray(read.data?.items)?read.data!.items:[];
  const endpoint=stageId?feesPath+'/stages/'+pathId(stageId):null;
  const detail=useRead<StageDetail>(endpoint,refresh);
- const detailValid=!!detail.data?.stage&&detail.data.stage.override!==undefined&&validHistory(detail.data.history);
+ const detailValid=!!detail.data?.stage&&detail.data.stage.id===stageId&&detail.data.stage.override!==undefined&&validHistory(detail.data.history);
  const stage=detailValid?detail.data!.stage:null,override=stage?.override??null;
  const stageEditable=stage&&!stage.isDeleted&&!['COMPLETED','CANCELLED'].includes(stage.status);
  const target:TariffTarget|null=stage?{kind:'stage',id:stage.id,currentId:override?.id??null,currencyCode:stage.country?.currencyCode??null,currencyExponent:stage.country?.currencyExponent??null,hostCountryCode:stageEditable?stage.hostCountryCode:null,seasonId:stage.season?.id,seriesCode:stage.season?.seriesCode}:null;
@@ -155,7 +168,7 @@ function StagePricePane(){
  {read.data?.pagination&&<div className="usd-fee-actions"><button className="secondary-button" disabled={page<=1} onClick={()=>{setPage(p=>p-1);setStageId('')}}>Назад</button><span>Страница {read.data.pagination.page} из {Math.max(1,read.data.pagination.pages)}</span><button className="secondary-button" disabled={page>=read.data.pagination.pages} onClick={()=>{setPage(p=>p+1);setStageId('')}}>Далее</button></div>}</section>
  {stageId&&<ReadState {...detail} retry={update}/>}
  {detail.data&&!detailValid&&<p className="usd-fee-error" role="alert">Неполная карточка этапа. Обновите данные.</p>}
- {stageId&&<StageHostCountryEditor key={stageId} stageId={stageId} revision={refresh} onRefresh={update}/>}
+ {stageId&&<StageHostCountryEditor key={stageId} stageId={stageId} revision={refresh} onRefresh={update} scheduleStage={stage}/>}
  {endpoint&&target&&stage&&detail.data&&<>{!stageEditable&&<p className="usd-fee-note" role="status">Завершённый, отменённый или удалённый этап доступен только для просмотра тарифов.</p>}<TariffEditor key={stageId+':'+refresh+':'+target.currentId} endpoint={endpoint} target={target} initial={override??stage.inheritedCountryTariff??null} current={override} inherited={stage.inheritedCountryTariff} onRefresh={update}/><HistoryPane key={stageId+':history:'+refresh} endpoint={endpoint} history={detail.data.history}/></>}</>;
 }
 export default function CountryTariffAdminPage({PageFrame}:{PageFrame:ComponentType<any>}){

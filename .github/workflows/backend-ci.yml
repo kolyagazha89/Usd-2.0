@@ -356,6 +356,7 @@ jobs:
           node --test scripts/venue-sync/venue-fee-manifest-v2.test.mjs
           node --test scripts/venue-sync/venue-fee-signature-v2.test.mjs
           node --test scripts/venue-sync/venue-fee-authority-v2.test.mjs
+          node --test scripts/venue-sync/venue-fee-return-commitment-v2.test.mjs
           createdb -T usd_market_template usd_venue_fee_guard_test
           trap 'dropdb --if-exists usd_venue_fee_guard_test' EXIT
           npm run test:e2e -- --runInBand --runTestsByPath test/venue-fee-readiness.e2e-spec.ts
@@ -383,6 +384,16 @@ jobs:
           createdb -T usd_market_template usd_country_scope_test
           trap 'dropdb --if-exists usd_country_scope_test' EXIT
           npm run test:e2e -- --runInBand --runTestsByPath test/season-year-preflight-index.e2e-spec.ts
+      - name: Verify blocked and post-contract scoped season drafts on isolated PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_scoped_season_draft_test
+          USD_SCOPED_SEASON_NATIVE_TEST: '1'
+          TSX_DISABLE_CACHE: '1'
+        run: |
+          set -eu
+          createdb -T usd_market_template usd_scoped_season_draft_test
+          trap 'dropdb --if-exists --force usd_scoped_season_draft_test' EXIT
+          node --import ./node_modules/tsx/dist/loader.mjs test/scoped-season-draft-native-rehearsal.ts
       - name: Build the exact real Nest routes for authenticated HTTP fixtures
         run: npx --no-install nest build
       - name: Exercise isolated commercial stores on the exact production database major

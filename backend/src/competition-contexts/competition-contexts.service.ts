@@ -1,3 +1,5 @@
+import {preflightSeasonYear} from './season-year-preflight';
+import {createScopedSeasonDraft} from './scoped-season-draft';
 import {isPrismaWriteConflict} from '../common/prisma-write-conflict';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
@@ -66,6 +68,14 @@ async function hasStageHostHistory(tx:Prisma.TransactionClient,stageId:string){
 @Injectable()
 export class CompetitionContextsService {
   constructor(private readonly prisma: PrismaService) {}
+
+  seasonYearPreflight(actor:AdminActor,body:unknown){
+   return preflightSeasonYear(this.prisma,actor,body);
+  }
+
+  createSeasonDraft(actor:AdminActor,body:unknown,ipAddress?:string){
+   return createScopedSeasonDraft(this.prisma,actor,body,ipAddress);
+  }
 
   /**
    * Expand-only capability. Deliberately never advertises an enabled new

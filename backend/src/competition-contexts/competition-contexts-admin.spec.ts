@@ -19,9 +19,11 @@ function setup() {
   const row={...country,nationalSeries:series};
   const mock=(result:unknown)=>jest.fn<(...args:any[])=>Promise<any>>().mockResolvedValue(result);
   const tx={
-    $queryRaw:mock([{id:admin.sub}]),
+    $queryRaw:mock([{id:admin.sub}]),$executeRaw:mock(0),
+    user:{findUnique:mock({id:admin.sub,role:'ADMIN',sportAuthorityMode:'LEGACY_RU',isActive:true,emailVerifiedAt:new Date()})},
+    season:{findMany:mock([]),findFirst:mock(null),create:mock(null)},
     country:{create:mock(country),findUnique:mock(row),findMany:mock([row]),updateMany:mock({count:1})},
-    competitionSeries:{create:mock(series),findMany:mock([{code:'INT',name:'International',isEnabled:false}]),updateMany:mock({count:1})},
+    competitionSeries:{create:mock(series),findUnique:mock({...series,country:{code:'BY',isEnabled:false}}),findMany:mock([{code:'INT',name:'International',isEnabled:false}]),updateMany:mock({count:1})},
     auditLog:{create:mock({id:'audit'})},
   };
   const transaction=jest.fn<(...args:any[])=>Promise<any>>().mockImplementation(work=>work(tx));
@@ -164,6 +166,34 @@ describe('admin country draft HTTP route and exact guard boundary with an isolat
   await http.delete(base+'/drafts/BY').set('Authorization',token).expect(404);
   expect(tx.country.create).toHaveBeenCalledTimes(1);
   expect(tx.country.updateMany).not.toHaveBeenCalled();
+ });
+ it('read-only season preflight: exact query, fresh actor, no-store, no create permission or writes',async()=>{
+  const http=request(app.getHttpServer()),base='/competition-contexts/admin/seasons/preflight';
+  transaction.mockClear();tx.auditLog.create.mockClear();tx.season.create.mockClear();
+  await http.get(base+'?seriesCode=USD_BY&year=2027').expect(401);
+  for(const query of ['', '?seriesCode=USD_BY','?year=2027','?seriesCode=USD_BY&year=027','?seriesCode=USD_BY&year=2027.0','?seriesCode=USD_BY&year=2027&year=2028','?seriesCode=USD_BY&year=2027&scope=RU','?seriesCode[]=USD_BY&year=2027','?seriesCode=USD_BY&year[]=2027','?seriesCode=usd_by&year=2027'])await http.get(base+query).set('Authorization',token).expect(400);
+  expect(transaction).not.toHaveBeenCalled();
+  const expr=`COALESCE("seriesCode", 'RU'::character varying)`;
+  const key=(name:string,key1:string,extra:Record<string,unknown>={})=>({name,method:'btree',unique:true,primary:false,live:true,valid:true,ready:true,keyCount:1,attributeCount:1,key1,key2:null,expression:null,predicate:null,firstKeyYear:false,secondKeyYear:false,firstKeyExpression:false,definition:`CREATE UNIQUE INDEX "${name}" ON public."Season" USING btree (${key1})`,...extra});
+  tx.$queryRaw.mockResolvedValueOnce([key('Season_pkey','id',{primary:true}),key('Season_legacyId_key','"legacyId"'),key('Season_year_key','year',{firstKeyYear:true}),key('Season_effectiveSeries_year_key',expr,{keyCount:2,attributeCount:2,key2:'year',expression:expr,firstKeyExpression:true,secondKeyYear:true,definition:`CREATE UNIQUE INDEX "Season_effectiveSeries_year_key" ON public."Season" USING btree (${expr}, year)`})]);
+  const reply=await http.get(base+'?seriesCode=USD_BY&year=2027').set('Authorization',token).expect('Cache-Control','no-store').expect(200);
+  expect(reply.body).toMatchObject({status:'GLOBAL_YEAR_CONTRACT_REQUIRED',seriesCode:'USD_BY',countryCode:'BY',year:2027,createAuthorized:false,foreignDraftWritesEnabled:false,readOnly:true});
+  expect(tx.$executeRaw.mock.calls.at(-1)?.[0].join('?')).toContain('SET TRANSACTION READ ONLY');
+  expect(tx.season.create).not.toHaveBeenCalled();expect(tx.auditLog.create).not.toHaveBeenCalled();
+  tx.user.findUnique.mockResolvedValueOnce({...verified,isActive:false});await http.get(base+'?seriesCode=USD_BY&year=2027').set('Authorization',token).expect(403);
+ });
+ it('foreign season route requires bearer, rejects query aliases, is disabled by default and has no activation route',async()=>{
+  const http=request(app.getHttpServer()),base='/competition-contexts/admin/seasons/drafts',gate=process.env.USD_FOREIGN_SEASON_DRAFT_RELEASE;
+  delete process.env.USD_FOREIGN_SEASON_DRAFT_RELEASE;transaction.mockClear();
+  const body={seriesCode:'KZ',year:2027,expectedKind:'NATIONAL',expectedCountryCode:'KZ',name:'Synthetic'};
+  try{
+   await http.post(base).send(body).expect(401);
+   const response=await http.post(base).set('Authorization',token).send(body).expect(409);
+   expect(response.body.code).toBe('FOREIGN_SEASON_DRAFT_WRITES_NOT_ENABLED');
+   await http.post(base+'?scope=RU').set('Authorization',token).send(body).expect(400);
+   await http.post(base+'/enable').set('Authorization',token).send(body).expect(404);
+   expect(transaction).not.toHaveBeenCalled();
+  }finally{if(gate!==undefined)process.env.USD_FOREIGN_SEASON_DRAFT_RELEASE=gate;else delete process.env.USD_FOREIGN_SEASON_DRAFT_RELEASE;}
  });
  it('fresh actual role strips forged custom/global authority before service writes',async()=>{
   const http=request(app.getHttpServer()),base='/competition-contexts/admin';

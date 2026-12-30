@@ -47,6 +47,15 @@ function pinned(pin){
  if(!signerDer(imported).equals(der))fail('SIGNED_MANIFEST_KEY');
  return {publicKey:imported,fingerprint:actual};
 }
+/** Shared verification primitive for separately domain-framed v2 stage/return
+ * messages. The caller must enforce the purpose/schema/canonical bytes; the
+ * returned fingerprint proves only that the supplied frame was signed by the
+ * independently pinned Ed25519 key. No issuer or authorization. */
+export function verifyVenueFeePinnedSignature(frame,signature,pin){return guarded(()=>{
+ const bytes=copyBytes(frame,MAX_MANIFEST_BYTES+1024,'SIGNED_MANIFEST_SIZE'),sig=copyBytes(signature,SIGNATURE_BYTES,'SIGNED_MANIFEST_SIGNATURE'),trusted=pinned(pin);
+ if(sig.length!==SIGNATURE_BYTES||!verify(null,bytes,trusted.publicKey,sig))fail('SIGNED_MANIFEST_SIGNATURE');
+ return trusted.fingerprint;
+});}
 function signedMessage(manifest){const size=Buffer.alloc(4);size.writeUInt32BE(manifest.length);return Buffer.concat([DOMAIN,size,manifest]);}
 function envelope(manifest,signature){return Buffer.from(JSON.stringify({algorithm:ALGORITHM,envelopeVersion:ENVELOPE_VERSION,manifest:manifest.toString('base64url'),purpose:PURPOSE,schemaVersion:SCHEMA_VERSION,signature:signature.toString('base64url')}),'utf8');}
 function decode(value,max,exactLength){
@@ -82,9 +91,8 @@ export function signVenueFeeManifestV2(value,privateKey){return guarded(()=>{
  * Result is signature + canonical-structure evidence, not effective authority.
  */
 export function verifyVenueFeeManifestV2(wire,pin){return guarded(()=>{
- const trusted=pinned(pin),{manifest:bytes,signature}=readEnvelope(wire);
- if(!verify(null,signedMessage(bytes),trusted.publicKey,signature))fail('SIGNED_MANIFEST_SIGNATURE');
- const manifest=readVenueFeeManifestV2(bytes);
- if(!fingerprintMatches(manifest.centralSignerKeyId,trusted.fingerprint))fail('SIGNED_MANIFEST_SIGNER_MISMATCH');
- return Object.freeze({manifest,signerFingerprint:trusted.fingerprint,manifestSha256:sha(bytes)});
+ const {manifest:bytes,signature}=readEnvelope(wire);
+ const fingerprint=verifyVenueFeePinnedSignature(signedMessage(bytes),signature,pin),manifest=readVenueFeeManifestV2(bytes);
+ if(!fingerprintMatches(manifest.centralSignerKeyId,fingerprint))fail('SIGNED_MANIFEST_SIGNER_MISMATCH');
+ return Object.freeze({manifest,signerFingerprint:fingerprint,manifestSha256:sha(bytes)});
 });}

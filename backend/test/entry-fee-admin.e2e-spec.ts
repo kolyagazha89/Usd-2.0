@@ -37,6 +37,7 @@ suite('entry fee admin against actual PostgreSQL 18, all fixtures rolled back',(
       await service.editStage(actor,'entry-fee-native-stage',stageBody);
       expect((await service.stage(actor,'entry-fee-native-stage')).stage).toMatchObject({
         override:{id:op2,enabled:false},effective:{id:op2,enabled:false},inheritedCountryTariff:{id:op1,enabled:true},
+        schedule:{status:'UNAVAILABLE',calendarDate:'2198-01-01',reason:'ZONE_REQUIRED'},
       });
       const {enabled,baseMinor,additionalClassMinor,...common}=stageBody;
       const inherit={...common,operationId:op3,mode:'INHERIT',expectedCurrentVersionId:op2};
@@ -45,6 +46,8 @@ suite('entry fee admin against actual PostgreSQL 18, all fixtures rolled back',(
       expect((await service.stage(actor,'entry-fee-native-stage')).stage).toMatchObject({
         override:null,effective:{id:op1,enabled:true},
       });
+      await tx.stage.update({where:{id:'entry-fee-native-stage'},data:{eventTimeZone:'Asia/Almaty',startsAt:new Date('2198-01-01T04:30:00Z')}});
+      expect((await service.stage(actor,'entry-fee-native-stage')).stage.schedule).toMatchObject({status:'ZONED',calendarDate:'2198-01-01',localTime:'09:30',timeZone:'Asia/Almaty'});
       expect(await service.editStage(actor,'entry-fee-native-stage',stageBody)).toMatchObject({resultVersionId:op2});
       expect((await service.stage(actor,'entry-fee-native-stage')).stage.override).toBeNull();
       await expect(service.editStage(actor,'entry-fee-native-stage',{...inherit,operationId:'44444444-4444-4444-8444-444444444444'})).rejects.toMatchObject({status:409});

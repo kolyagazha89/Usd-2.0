@@ -90,15 +90,15 @@ export async function inspectSeasonYearIndexes(tx:Pick<Prisma.TransactionClient,
    SELECT i.relname AS name,am.amname AS method,x.indisunique AS "unique",x.indisprimary AS "primary",
     x.indislive AS live,x.indisvalid AS valid,x.indisready AS ready,
     x.indnkeyatts::int AS "keyCount",x.indnatts::int AS "attributeCount",
-    pg_get_indexdef(x.indexrelid) AS definition,pg_get_indexdef(x.indexrelid,1,true) AS key1,
-    CASE WHEN x.indnkeyatts>1 THEN pg_get_indexdef(x.indexrelid,2,true) END AS key2,
-    pg_get_expr(x.indexprs,x.indrelid,true) AS expression,pg_get_expr(x.indpred,x.indrelid,true) AS predicate,
+    pg_catalog.pg_get_indexdef(x.indexrelid) AS definition,pg_catalog.pg_get_indexdef(x.indexrelid,1,true) AS key1,
+    CASE WHEN x.indnkeyatts>1 THEN pg_catalog.pg_get_indexdef(x.indexrelid,2,true) END AS key2,
+    pg_catalog.pg_get_expr(x.indexprs,x.indrelid,true) AS expression,pg_catalog.pg_get_expr(x.indpred,x.indrelid,true) AS predicate,
     COALESCE(x.indkey[0]=y.attnum,false) AS "firstKeyYear",
     COALESCE(x.indkey[1]=y.attnum,false) AS "secondKeyYear",
     COALESCE(x.indkey[0]=0,false) AS "firstKeyExpression"
-   FROM pg_index x JOIN pg_class i ON i.oid=x.indexrelid JOIN pg_am am ON am.oid=i.relam
-   JOIN pg_attribute y ON y.attrelid=x.indrelid AND y.attname='year' AND NOT y.attisdropped
-   WHERE x.indrelid='"Season"'::regclass
+   FROM pg_catalog.pg_index x JOIN pg_catalog.pg_class i ON i.oid=x.indexrelid JOIN pg_catalog.pg_am am ON am.oid=i.relam
+   JOIN pg_catalog.pg_attribute y ON y.attrelid=x.indrelid AND y.attname='year' AND NOT y.attisdropped
+   WHERE x.indrelid=pg_catalog.to_regclass('public."Season"')
    ORDER BY i.relname
   `;
  return readSeasonIndexEvidence(indexRows);
