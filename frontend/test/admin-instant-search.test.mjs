@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {filterAdminUsers} from '../src/admin/user-list-filters.ts';
+import {filterAdminUsers,readRegionalListDraft} from '../src/admin/user-list-filters.ts';
 import {filterInspections,filterRegistrations} from '../src/admin/event-ops-model.ts';
 
 test('users match the linked full name, any word order, ё and email while preserving filters',()=>{
@@ -15,6 +15,23 @@ test('users match the linked full name, any word order, ё and email while prese
  assert.deepEqual(find('нет совпадений'),[]);
 });
 
+test('regional directory filters planned role and exact country without affecting active legacy roles',()=>{
+ const draft=(role,countryCode,seriesCode,stageId=null)=>({role,countryCode,seriesCode,stageId,series:{code:seriesCode,kind:'NATIONAL',countryCode,country:{code:countryCode,name:countryCode==='RU'?'Россия':'Беларусь'}}});
+ const users=[{id:'one',role:'PARTICIPANT',email:'one@usd.test',regionalStaffDraft:draft('PARTNER','BY','USD_BY')},
+ {id:'two',role:'PARTICIPANT',email:'two@usd.test',regionalStaffDraft:draft('JUDGE','RU','RU','stage')},
+ {id:'three',role:'ADMIN',email:'three@usd.test',regionalStaffDraft:null},
+ {id:'bad',role:'PARTICIPANT',email:'bad@usd.test',regionalStaffDraft:draft('JUDGE','BY','RU')}];
+ const ids=(role,country)=>filterAdminUsers(users,'','','ALL','ALL',role,country).map(row=>row.id);
+ assert.deepEqual(ids('PARTNER','BY'),['one']);assert.deepEqual(ids('JUDGE','RU'),['two']);assert.deepEqual(ids('JUDGE','BY'),[]);
+ assert.deepEqual(ids('ASSIGNED',''),['one','two']);assert.deepEqual(ids('NONE',''),['three']);
+ assert.deepEqual(ids('','BY'),['one']);assert.deepEqual(ids('',''),['one','two','three','bad']);
+ const planned=users[1].regionalStaffDraft;
+ assert.equal(readRegionalListDraft(planned).stageContextVerified,false);
+ const validStage={id:'stage',isDeleted:false,status:'PUBLISHED',season:{seriesCode:'RU'}};
+ assert.equal(readRegionalListDraft({...planned,stage:validStage}).stageContextVerified,true);
+ for(const stage of [{...validStage,isDeleted:true},{...validStage,status:'CANCELLED'},{...validStage,season:{seriesCode:'KZ'}},{...validStage,id:'other'}])assert.equal(readRegionalListDraft({...planned,stage}).stageContextVerified,false);
+
+});
 test('number lookup matches exact assigned numbers, including padding and №, never incidental digits',()=>{
  const rows=[
   {id:'one',status:'ACTIVE',participantNumber:1,participant:{lastName:'Первый'}},

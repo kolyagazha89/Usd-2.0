@@ -1139,6 +1139,13 @@ export class AuthService {
         participant: { select: { id: true, lastName: true, firstName: true, middleName: true } },
         customRoleId: true,
         customRole: { select: { id: true, key: true, name: true } },
+        // Read-only planning summary for the central ADMIN user directory.
+        // Never expose assignment revision or treat this relation as authority.
+        regionalStaffDraft: { select: {
+          role:true,countryCode:true,seriesCode:true,stageId:true,
+          series:{select:{code:true,kind:true,countryCode:true,country:{select:{code:true,name:true}}}},
+          stage:{select:{id:true,isDeleted:true,status:true,season:{select:{seriesCode:true}}}},
+        } },
         createdAt: true,
         updatedAt: true,
       },

@@ -82,7 +82,19 @@ export async function runAdminUserUsability(){
  assert.equal(host.querySelectorAll('tbody tr').length,1,'full name filters immediately');assert.match(host.querySelector('tbody tr')!.textContent!,/linked-verified/);
  await click(button('Очистить'));assert.equal(host.querySelectorAll('tbody tr').length,4);
  assert.equal(emailFilter.value,'ALL');assert.equal(profileFilter.value,'ALL');
+ (globalThis as any).__userRecords.find((row:any)=>row.id==='u2').regionalStaffDraft={role:'JUDGE',countryCode:'BY',seriesCode:'USD_BY',stageId:'sample-stage',series:{code:'USD_BY',kind:'NATIONAL',countryCode:'BY',country:{code:'BY',name:'Беларусь'}}};
+ (globalThis as any).__userRecords.find((row:any)=>row.id==='u3').regionalStaffDraft={role:'PARTNER',countryCode:'RU',seriesCode:'RU',stageId:null,series:{code:'RU',kind:'NATIONAL',countryCode:'RU',country:{code:'RU',name:'Россия'}}};
+ (globalThis as any).__userRecords.find((row:any)=>row.id==='u4').regionalStaffDraft=null;
  await act(async()=>root.render(<Harness canPlanRegionalStaff/>));await flush();
+ await click(host.querySelector('[aria-label="Обновить список пользователей"]') as HTMLElement);
+ const regionRole=host.querySelector('[aria-label="Фильтр региональной роли"]') as HTMLSelectElement;
+ const regionCountry=host.querySelector('[aria-label="Фильтр страны назначения"]') as HTMLSelectElement;
+ await choose(regionRole,'JUDGE');assert.equal(host.querySelectorAll('tbody tr').length,1);assert.match(host.querySelector('tbody tr')!.textContent!,/Судья · Беларусь/);assert.match(host.querySelector('tbody tr')!.textContent!,/Этап требует сверки/);
+ await choose(regionCountry,'RU');assert.equal(host.querySelectorAll('tbody tr').length,0);
+ await click(button('Сбросить фильтры пользователей'));assert.equal(host.querySelectorAll('tbody tr').length,4);
+ await choose(regionCountry,'BY');await choose(regionRole,'NONE');assert.equal(regionCountry.value,'');assert.equal(regionCountry.disabled,true);assert.equal(host.querySelectorAll('tbody tr').length,1);
+ await click(button('Сбросить фильтры пользователей'));
+
  const regional=host.querySelector('[aria-label="Региональная роль и страна linked-verified@usd.test"]') as HTMLButtonElement;
  assert.ok(regional,'central administrator has a direct role/country entry point');
  await click(regional);assert.ok(host.querySelector('article h2'),'explicit assignment entry opens the user detail');

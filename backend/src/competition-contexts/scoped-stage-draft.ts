@@ -15,7 +15,7 @@ type Input={operationId:string;seasonId:string;expectedSeriesCode:string;expecte
 const gateValue='POST_CONTRACT_ROLLBACK_RETIRED_V1';
 // Separate operator-only gate; withdrawing the season draft gate also stops
 // stage creation. Neither this command nor either gate publishes a series.
-const writesEnabled=()=>process.env.USD_FOREIGN_STAGE_DRAFT_RELEASE===gateValue&&process.env.USD_FOREIGN_SEASON_DRAFT_RELEASE===gateValue;
+export const scopedStageDraftReleaseEnabled=()=>process.env.USD_FOREIGN_STAGE_DRAFT_RELEASE===gateValue&&process.env.USD_FOREIGN_SEASON_DRAFT_RELEASE===gateValue;
 const invalid=()=>new BadRequestException({code:'SCOPED_STAGE_DRAFT_INVALID',message:'Укажите точную серию, сезон, страну, гражданскую дату и название черновика этапа'});
 const denied=()=>new ForbiddenException('Черновики этапов доступны только центральному ADMIN');
 const conflict=(code:string,message:string)=>new ConflictException({code,message});
@@ -47,7 +47,7 @@ function sameInput(value:unknown,input:Input){const row=jsonRecord(value);const 
  * never-published assertion: no provenance row or schedule authorization. */
 export async function createScopedStageDraft(db:Db,actor:Actor,body:unknown,ipAddress?:string){
  if(process.env.USD_VENUE_LAN_MODE==='true'||!actor||actor.role!=='ADMIN'||actor.sportAuthorityMode!=='LEGACY_RU'||typeof actor.sub!=='string'||!idPattern.test(actor.sub))throw denied();
- if(!writesEnabled())throw conflict('FOREIGN_STAGE_DRAFT_WRITES_NOT_ENABLED','Создание черновиков иностранных этапов пока отключено');
+ if(!scopedStageDraftReleaseEnabled())throw conflict('FOREIGN_STAGE_DRAFT_WRITES_NOT_ENABLED','Создание черновиков иностранных этапов пока отключено');
  const input=readInput(body);
  const date=new Date(input.calendarDate+'T12:00:00.000Z');
  const dayStart=new Date(input.calendarDate+'T00:00:00.000Z'),dayEnd=new Date(dayStart.getTime()+86400000);

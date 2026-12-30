@@ -9,6 +9,7 @@ import {CompetitionContextsController} from '../src/competition-contexts/competi
 import {CompetitionContextsService} from '../src/competition-contexts/competition-contexts.service';
 import {PrismaService} from '../src/prisma/prisma.service';
 import {JwtAuthGuard} from '../src/auth/jwt-auth.guard';
+import {AuthService} from '../src/auth/auth.service';
 import {RolesGuard} from '../src/auth/roles.guard';
 import {lockLegacyAuthority} from '../src/auth/legacy-authority-lock';
 import {AdminDeletionService} from '../src/admin-deletion/admin-deletion.service';
@@ -101,6 +102,14 @@ suite('planning-only regional staff assignment on native PostgreSQL 18',()=>{
   const created=(await put(draft()).expect(200)).body;
   expect(created.assignment).toEqual({role:'PARTNER',countryCode:'BY',seriesCode:'USD_BY',stageId:null,revision:expect.stringMatching(/^[a-f0-9-]{36}$/)});
   expect(created.activationAuthorized).toBe(false);
+  const directory=new AuthService(db,{} as never,{} as never);
+  const rows=await directory.adminListUsers();
+  const listed=rows.find(row=>row.id===target)!;
+  expect(listed.role).toBe('PARTICIPANT');
+  expect(listed.regionalStaffDraft).toEqual({role:'PARTNER',countryCode:'BY',seriesCode:'USD_BY',stageId:null,series:{code:'USD_BY',kind:'NATIONAL',countryCode:'BY',country:{code:'BY',name:'Беларусь'}},stage:null});
+  expect(rows.find(row=>row.id===other)?.regionalStaffDraft).toBeNull();
+  expect(listed.regionalStaffDraft).not.toHaveProperty('revision');
+
   expect((await get().expect(200)).body).toEqual(created);
   expect((await put(draft({expectedRevision:created.assignment.revision})).expect(200)).body).toEqual(created);
   await put(draft()).expect(409);
@@ -126,6 +135,10 @@ suite('planning-only regional staff assignment on native PostgreSQL 18',()=>{
   await expect(deletion.preview('stage',winner.stageId,adminRequest)).rejects.toMatchObject({status:409});
   await expect(db.stage.delete({where:{id:winner.stageId}})).rejects.toMatchObject({code:'P2003'});
   await db.stage.update({where:{id:winner.stageId},data:{status:'CANCELLED'}});
+  const directory=new AuthService(db,{} as never,{} as never);
+  const stale=(await directory.adminListUsers()).find(row=>row.id===target)?.regionalStaffDraft;
+  expect(stale).toMatchObject({role:'JUDGE',countryCode:'BY',seriesCode:'USD_BY',stageId:winner.stageId,stage:{id:winner.stageId,isDeleted:false,status:'CANCELLED',season:{seriesCode:'USD_BY'}}});
+
   expect((await get().expect(200)).body.assignment).toEqual(winner);
   await put(draft({role:'JUDGE',stageId:winner.stageId,expectedRevision:winner.revision})).expect(409);
   await withdraw(current.revision).expect(409);

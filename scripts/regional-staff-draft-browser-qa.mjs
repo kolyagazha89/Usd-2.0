@@ -39,7 +39,7 @@ async function testWidth(width){
   reads.push([method,p]);const json=(data,status=200)=>r.fulfill({status,json:data});
   if(p==='/auth/refresh')return json({accessToken:'synthetic',user:admin});
   if(p==='/auth/me')return json(admin);
-  if(p==='/auth/admin/users')return json([target]);
+  if(p==='/auth/admin/users'){const c=assignment&&countries.find(x=>x.countryCode===assignment.countryCode);return json([{...target,regionalStaffDraft:assignment&&c?{role:assignment.role,countryCode:assignment.countryCode,seriesCode:assignment.seriesCode,stageId:assignment.stageId,series:{code:c.seriesCode,kind:'NATIONAL',countryCode:c.countryCode,country:{code:c.countryCode,name:c.countryName}},stage:assignment.stageId?{id:assignment.stageId,isDeleted:false,status:'DRAFT',season:{seriesCode:c.seriesCode}}:null}:null}]);}
   if(p==='/auth/admin/roles')return json([]);
   if(p===path&&method==='GET')return json(projection());
   if(p===path&&method==='PUT'){
@@ -88,7 +88,10 @@ async function testWidth(width){
  await panel.getByText(/Только этап · ID:/).waitFor();assert.match(await panel.innerText(),/USD_BY-stage/);
  assert.equal(writes.length,width===390?3:2);assert.deepEqual(writes.at(-1).body,{expectedRevision:rev(1),role:'JUDGE',countryCode:'BY',stageId:'USD_BY-stage'});
  assert.equal(await save.isDisabled(),true);assert.equal(await panel.getByLabel('Охват судейства').inputValue(),'stage');
- if(width===390){await panel.getByRole('button',{name:'Назад',exact:true}).count();editable=false;await page.getByRole('button',{name:'Назад',exact:true}).click();await page.getByRole('button',{name:'Региональная роль и страна '+target.email,exact:true}).click();await panel.getByText(/Новый черновик для этой учётной записи недоступен/).waitFor();assert.equal(await panel.getByLabel('Региональная роль').count(),0)}
+ if(width===390){await panel.getByRole('button',{name:'Назад',exact:true}).count();editable=false;await page.getByRole('button',{name:'Назад',exact:true}).click();await page.getByText('Судья · Беларусь',{exact:true}).waitFor();await page.getByText('Черновик · Один этап',{exact:true}).waitFor();
+  await page.locator('.usd-filter-trigger').click();await page.getByLabel('Фильтр региональной роли').selectOption('JUDGE');await page.getByLabel('Фильтр страны назначения').selectOption('BY');assert.equal(await page.getByRole('row',{name:'Открыть пользователя '+target.email}).count(),1);
+  await page.getByLabel('Фильтр региональной роли').selectOption('PARTNER');await page.getByText('Пользователи не найдены.',{exact:false}).first().waitFor();
+  await page.getByRole('button',{name:'Сбросить фильтры пользователей'}).first().click();await page.getByRole('button',{name:'Региональная роль и страна '+target.email,exact:true}).click();await panel.getByText(/Новый черновик для этой учётной записи недоступен/).waitFor();assert.equal(await panel.getByLabel('Региональная роль').count(),0)}
  const before=writes.length;await panel.getByRole('button',{name:'Отозвать черновик'}).click();assert.equal(writes.length,before);
  await panel.getByRole('button',{name:'Подтвердить отзыв'}).click();await panel.getByText('Назначение пока не создано.',{exact:true}).waitFor();assert.equal(writes.length,before+1);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);assert.deepEqual(errors,[]);assert.ok(reads.some(([method,p])=>method==='GET'&&p===path));assert.ok(writes.every(row=>row.path===path||row.path===path+'/withdraw'));await ctx.close();console.log(engine,width,'regional partner and judge draft, exact stage, withdraw PASS');

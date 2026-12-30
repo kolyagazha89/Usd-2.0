@@ -1,4 +1,5 @@
 import {isProxy} from 'node:util/types';
+import {draftCountryCode} from '../competition-contexts/draft-catalog-validation';
 
 /**
  * Closed PLANNING templates. These are never UserRole values, global Role JSON,
@@ -35,7 +36,7 @@ function ownData(value:unknown):Record<string,unknown>|null{
  return Object.setPrototypeOf(Object.fromEntries(Object.entries(descriptors).map(([key,descriptor])=>[key,descriptor.value])),null);
 }
 const id=(value:unknown):value is string=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(value);
-const country=(value:unknown):value is string=>typeof value==='string'&&/^[A-Z]{2}$/.test(value);
+const country=(value:unknown):value is string=>{try{return typeof value==='string'&&draftCountryCode(value)===value;}catch{return false;}};
 const series=(value:unknown):value is string=>typeof value==='string'&&value!=='INT'&&/^[A-Z][A-Z0-9_-]{1,31}$/.test(value);
 
 /** Compare planned role and exact country/series/stage identities. A true
@@ -54,4 +55,14 @@ export function regionalStaffRoleAllows(assignment:unknown,target:unknown,operat
  if(rule==='series')return a.stageId===null&&t.stageId===undefined;
  if(!id(t.stageId)||(a.stageId!==null&&t.stageId!==a.stageId))return false;
  return rule!=='stageDraft'||(t.stageStatus==='DRAFT'&&t.registrationOpen===false);
+}
+
+/** Fresh machine-readable planning matrix for versioned policy evidence.
+ * This is the same closed template used by regionalStaffRoleAllows, not
+ * an effective Role JSON, grant or route authorization. */
+export function regionalStaffRolePolicySnapshot(role:RegionalStaffRole):{operation:string;target:TargetKind}[]{
+ if(!isRegionalStaffRole(role))throw new TypeError('Invalid regional staff role');
+ const groups:readonly PermissionGroup[]=template[role].groups;
+ return groups.flatMap(group=>Object.entries(group.operations).map(([operation,target])=>({operation,target})))
+  .sort((a,b)=>a.operation<b.operation?-1:a.operation>b.operation?1:0);
 }

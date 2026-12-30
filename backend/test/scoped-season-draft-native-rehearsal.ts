@@ -5,8 +5,10 @@ import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {Client} from 'pg';
+import {assertExactNativeMigrationHistory} from './fixtures/assert-native-migration-history';
 import {PrismaService} from '../src/prisma/prisma.service';
 import {createScopedSeasonDraft} from '../src/competition-contexts/scoped-season-draft';
+import {regionalDraftReadiness} from '../src/competition-contexts/regional-draft-readiness';
 import {inspectSeasonYearIndexes} from '../src/competition-contexts/season-year-preflight';
 import {CompetitionContextsController} from '../src/competition-contexts/competition-contexts.controller';
 import {CompetitionContextsService} from '../src/competition-contexts/competition-contexts.service';
@@ -23,7 +25,7 @@ const code=(target:string)=>(e:unknown)=>typeof e==='object'&&e!==null&&'respons
 async function main(){
  await db.$connect();await raw.connect();
  const native=(await raw.query('SELECT current_setting(\'server_version_num\') AS version,(SELECT count(*) FROM "Season")::int AS seasons,(SELECT count(*) FROM "Stage")::int AS stages,(SELECT count(*) FROM "Participant")::int AS participants,(SELECT count(*) FROM "User")::int AS users,(SELECT count(*) FROM "AuditLog")::int AS audits,(SELECT count(*) FROM "SeasonEligibleCountry")::int AS eligibility,(SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL)::int AS migrations,(SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NULL AND rolled_back_at IS NULL)::int AS unfinished')).rows[0];
- assert.ok(String(native.version).startsWith('18'));assert.equal(native.seasons,0);assert.equal(native.stages,0);assert.equal(native.participants,0);assert.equal(native.users,0);assert.equal(native.audits,0);assert.equal(native.eligibility,0);assert.equal(native.migrations,161);assert.equal(native.unfinished,0);
+ assert.ok(String(native.version).startsWith('18'));assert.equal(native.seasons,0);assert.equal(native.stages,0);assert.equal(native.participants,0);assert.equal(native.users,0);assert.equal(native.audits,0);assert.equal(native.eligibility,0);assert.equal(native.migrations,await assertExactNativeMigrationHistory(raw));assert.equal(native.unfinished,0);
  await db.user.create({data:{id:actor.sub,email:'scoped-season-native@example.invalid',passwordHash:'not-real',role:'ADMIN',emailVerifiedAt:new Date()}});
  await db.season.create({data:ru});
  const controller=new CompetitionContextsController(new CompetitionContextsService(db));
@@ -31,7 +33,8 @@ async function main(){
  const pre=await controller.seasonYearPreflight(principal,query);assert.equal(pre.status,'GLOBAL_YEAR_CONTRACT_REQUIRED');assert.equal(pre.createAuthorized,false);assert.equal(pre.foreignDraftWritesEnabled,false);assert.equal(pre.readOnly,true);assert.equal(pre.occupiedByOtherSeries,true);assert.equal(pre.exactSeason,null);
  assert.equal(await db.auditLog.count({where:{action:'SCOPED_SEASON_DRAFT_CREATED'}}),0);
  console.log('PASS actual controller GET preflight before contract, conservative and zero audit/write');
- delete process.env[gate];await assert.rejects(createScopedSeasonDraft(db,actor,input),code('FOREIGN_SEASON_DRAFT_WRITES_NOT_ENABLED'));
+ const readinessInput={kind:'SEASON',seriesCode:'KZ',year:2195};
+ delete process.env[gate];const disabled=await regionalDraftReadiness(db,actor,readinessInput);assert.equal(disabled.createAuthorized,false);assert.equal(disabled.writePreflightReady,false);assert.ok(disabled.blockers.includes('SEASON_DRAFT_GATE_CLOSED'));assert.ok(disabled.blockers.includes('GLOBAL_YEAR_CONTRACT_REQUIRED'));await assert.rejects(createScopedSeasonDraft(db,actor,input),code('FOREIGN_SEASON_DRAFT_WRITES_NOT_ENABLED'));
  process.env[gate]='POST_CONTRACT_ROLLBACK_RETIRED_V1';await assert.rejects(createScopedSeasonDraft(db,actor,input),code('GLOBAL_YEAR_CONTRACT_REQUIRED'));
  assert.equal(await db.season.count(),1);assert.equal(await db.auditLog.count({where:{action:'SCOPED_SEASON_DRAFT_CREATED'}}),0);
  console.log('PASS default off, explicit gate alone cannot bypass real old global key');
@@ -41,6 +44,7 @@ async function main(){
  await assert.rejects(createScopedSeasonDraft(shadowWrapped as any,actor,input),code('SPORT_SEASON_YEAR_SCHEMA_NOT_READY'));
  assert.equal(await db.season.count(),1);
  await raw.query(sql);
+ const readiness=await regionalDraftReadiness(db,actor,readinessInput);assert.equal(readiness.createAuthorized,false);assert.equal(readiness.writePreflightReady,true);assert.deepEqual(readiness.blockers,[]);
  const post=await controller.seasonYearPreflight(principal,query);assert.equal(post.status,'FOREIGN_DRAFT_WRITES_NOT_ENABLED');assert.equal(post.createAuthorized,false);assert.equal(post.foreignDraftWritesEnabled,false);assert.equal(post.globalYearKeyPresent,false);
  console.log('PASS actual postcontract read-only preflight still conservative and shadowed Season denied');
  await raw.query('BEGIN');await raw.query('LOCK TABLE public."Season" IN ROW EXCLUSIVE MODE');
@@ -52,6 +56,7 @@ async function main(){
  const int={...input,seriesCode:'INT',expectedKind:'INTERNATIONAL',expectedCountryCode:null,name:'Synthetic INT'};
  const results=await Promise.all([input,by,int].map(body=>createScopedSeasonDraft(db,actor,body,'127.0.0.1')));
  assert.equal(new Set(results.map(r=>r.id)).size,3);assert.ok(results.every(r=>r.status==='DRAFT'&&!r.isActive));
+ const used=await regionalDraftReadiness(db,actor,readinessInput);assert.equal(used.writePreflightReady,false);assert.ok(used.blockers.includes('SEASON_ALREADY_EXISTS'));
  assert.equal(await db.season.count({where:{year:2195}}),4);assert.equal((await db.season.findUniqueOrThrow({where:{id:ru.id}})).seriesCode,null);
  assert.equal(await db.seasonEligibleCountry.count(),0);assert.equal(await db.stage.count(),0);
  assert.equal(await db.competitionSeries.count({where:{code:{in:['KZ','USD_BY','INT']},isEnabled:true}}),0);

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {Client} from 'pg';
+import {assertExactNativeMigrationHistory} from './fixtures/assert-native-migration-history';
 import {PrismaService} from '../src/prisma/prisma.service';
 import {preflightInternationalHost} from '../src/competition-contexts/international-host-preflight';
 import {createScopedStageDraft} from '../src/competition-contexts/scoped-stage-draft';
@@ -26,7 +27,7 @@ async function inspect(overrides:Record<string,unknown>={}){
 async function main(){
  await db.$connect();await raw.connect();
  const native=(await raw.query('SELECT current_setting(\'server_version_num\') AS version,(SELECT count(*) FROM "Season")::int AS seasons,(SELECT count(*) FROM "Stage")::int AS stages,(SELECT count(*) FROM "Participant")::int AS participants,(SELECT count(*) FROM "User")::int AS users,(SELECT count(*) FROM "AuditLog")::int AS audits,(SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL)::int AS migrations,(SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NULL AND rolled_back_at IS NULL)::int AS unfinished')).rows[0];
- assert.ok(String(native.version).startsWith('18'));assert.equal(native.seasons,0);assert.equal(native.stages,0);assert.equal(native.participants,0);assert.equal(native.users,0);assert.equal(native.audits,0);assert.equal(native.migrations,161);assert.equal(native.unfinished,0);
+ assert.ok(String(native.version).startsWith('18'));assert.equal(native.seasons,0);assert.equal(native.stages,0);assert.equal(native.participants,0);assert.equal(native.users,0);assert.equal(native.audits,0);assert.equal(native.migrations,await assertExactNativeMigrationHistory(raw));assert.equal(native.unfinished,0);
  await db.user.create({data:{id:actor.sub,email:'synthetic-host-admin@example.invalid',passwordHash:'not-real',role:'ADMIN',emailVerifiedAt:new Date()}});
  await db.season.create({data:{id:request.seasonId,seriesCode:'INT',name:'Synthetic INT',year:request.year,status:'DRAFT',isActive:false}});
  await db.season.create({data:{id:'synthetic-ru-season',seriesCode:'RU',name:'Synthetic RU',year:2197,status:'DRAFT',isActive:false}});

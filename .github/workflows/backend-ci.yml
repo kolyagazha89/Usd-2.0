@@ -297,6 +297,38 @@ jobs:
           createdb -T usd_market_template usd_regional_staff_draft
           trap 'dropdb --if-exists usd_regional_staff_draft' EXIT
           npm run test:e2e -- --runInBand --runTestsByPath test/regional-staff-draft.e2e-spec.ts
+      - name: Verify regional target provenance and planned role isolation
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_regional_target_scope
+          USD_REGIONAL_CANONICAL_TARGET_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_regional_target_scope
+          trap 'dropdb --if-exists usd_regional_target_scope' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/regional-canonical-target.e2e-spec.ts
+      - name: Verify gated regional public season and calendar projection
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_public_scope_preview
+          USD_PUBLIC_SCOPE_PREVIEW_NATIVE: '1'
+        run: |
+          createdb -T usd_market_template usd_public_scope_preview
+          trap 'dropdb --if-exists usd_public_scope_preview' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/scoped-public-read-preview.e2e-spec.ts
+      - name: Verify gated anonymous regional results and records
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_regional_performance_preview
+          USD_REGIONAL_PERFORMANCE_PREVIEW_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_regional_performance_preview
+          trap 'dropdb --if-exists usd_regional_performance_preview' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/regional-public-performance-preview.e2e-spec.ts
+      - name: Verify dormant regional actual-grant candidate on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_regional_staff_read
+          USD_REGIONAL_STAFF_READ_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_regional_staff_read
+          trap 'dropdb --if-exists usd_regional_staff_read' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/regional-staff-effective-read.e2e-spec.ts
       - name: Verify immutable country and stage fee tariff storage on PostgreSQL 18
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test

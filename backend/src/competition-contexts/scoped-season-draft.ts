@@ -13,7 +13,7 @@ type Input={seriesCode:string;year:number;expectedKind:'NATIONAL'|'INTERNATIONAL
 // operator-controlled gate absent until the separately released contract and
 // the retirement of old year-only runtime/artifact rollback are both approved.
 // This does not enable public scopes, eligibility, registrations or payments.
-const writesEnabled=()=>process.env.USD_FOREIGN_SEASON_DRAFT_RELEASE==='POST_CONTRACT_ROLLBACK_RETIRED_V1';
+export const scopedSeasonDraftReleaseEnabled=()=>process.env.USD_FOREIGN_SEASON_DRAFT_RELEASE==='POST_CONTRACT_ROLLBACK_RETIRED_V1';
 const failInput=()=>new BadRequestException({code:'SPORT_SEASON_DRAFT_INVALID',message:'Укажите точную отключённую серию, страну, год и название черновика'});
 const denied=()=>new ForbiddenException('Черновики серий доступны только центральному ADMIN');
 const schemaNotReady=()=>new ServiceUnavailableException({code:'SPORT_SEASON_YEAR_SCHEMA_NOT_READY',message:'Индекс спортивных сезонов ещё не готов'});
@@ -59,6 +59,10 @@ export async function requireScopedSeasonYearContract(tx:Prisma.TransactionClien
  // evidence cannot be invalidated between the check and Season insertion.
  await tx.$executeRaw`SET LOCAL lock_timeout='3s'`;
  await tx.$executeRaw`LOCK TABLE public."Season" IN SHARE ROW EXCLUSIVE MODE`;
+ await inspectScopedSeasonYearWriteContract(tx);
+}
+/** Catalog proof only: the writer must hold its table lock before calling. */
+export async function inspectScopedSeasonYearWriteContract(tx:Pick<Prisma.TransactionClient,'$queryRaw'>){
  // Existing read-only index preflight resolves Season via search_path. Do not
  // let a shadow/temp or alternative schema satisfy that evidence while we
  // hold a lock on the application's canonical public relation.
@@ -89,7 +93,7 @@ export async function requireScopedSeasonYearContract(tx:Prisma.TransactionClien
  * audit atomically. No upsert, no year-only lookup, no public scope activation. */
 export async function createScopedSeasonDraft(db:Db,actor:Actor,body:unknown,ipAddress?:string){
  assertCentralClaim(actor);
- if(!writesEnabled())throw conflict('FOREIGN_SEASON_DRAFT_WRITES_NOT_ENABLED','Создание черновиков иностранных серий пока отключено');
+ if(!scopedSeasonDraftReleaseEnabled())throw conflict('FOREIGN_SEASON_DRAFT_WRITES_NOT_ENABLED','Создание черновиков иностранных серий пока отключено');
  const input=readInput(body);
  const auditIp=typeof ipAddress==='string'&&ipAddress.length<=128&&!/[\p{Cc}\p{Bidi_Control}]/u.test(ipAddress)?ipAddress:null;
  try{return await db.$transaction(async tx=>{
