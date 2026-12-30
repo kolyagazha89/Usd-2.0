@@ -25,8 +25,8 @@ describe('RU sporting projections',()=>{
  });
  it('filters automatic titles and prior-season retention SQL',async()=>{
   expect(seasonFinalSource(null,null,null).sql).toContain('s."seriesCode"');
-  const db:any={$queryRaw:jest.fn<any>().mockResolvedValue([])};
-  await readSeasonRetention(db,[]);
+  const db:any={$queryRaw:jest.fn<any>().mockResolvedValue([{seasonId:'fixture',seriesCode:'RU',year:2026,priorStageCount:0,priorStagesWithResults:0,returningAthletes:0}])};
+  await readSeasonRetention(db,[{seasonId:'fixture',seriesCode:'RU',year:2026,participantIds:[]}]);
   expect(db.$queryRaw.mock.calls[0][0].join('')).toContain('s."seriesCode"');
  });
  it('rejects direct foreign classification history before reading audit',async()=>{

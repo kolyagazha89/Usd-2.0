@@ -127,11 +127,71 @@ suite('sport projection isolation with actual PostgreSQL 18',()=>{
   }
   expect((await stats.getOverview()).stats).toMatchObject({participants:1,cars:4,seasons:2,stages:2,activeRegistrations:2,appearances:2});
   expect((await reports.getReport(seasons[2])).report.retention).toMatchObject({priorStageCount:0,priorStagesWithResults:0});
-  expect(await readSeasonRetention(db,[{year:2097,participantIds:[marker]}])).toMatchObject([{year:2097,priorStageCount:1,priorStagesWithResults:1,returningAthletes:1}]);
+  expect(await readSeasonRetention(db,[
+   {seasonId:seasons[3],seriesCode:'RU',year:2097,participantIds:[marker,marker]},
+   {seasonId:seasons[0],seriesCode:'KZ',year:2094,participantIds:[marker]},
+   {seasonId:seasons[1],seriesCode:'INT',year:2095,participantIds:[marker]},
+  ])).toMatchObject([
+   {seasonId:seasons[3],seriesCode:'RU',year:2097,priorStageCount:1,priorStagesWithResults:1,returningAthletes:1},
+   {seasonId:seasons[0],seriesCode:'KZ',year:2094,priorStageCount:0,priorStagesWithResults:0,returningAthletes:0},
+   {seasonId:seasons[1],seriesCode:'INT',year:2095,priorStageCount:0,priorStagesWithResults:0,returningAthletes:0},
+  ]);
+  await expect(readSeasonRetention(db,[{seasonId:seasons[0],seriesCode:'RU',year:2094,participantIds:[marker]}])).rejects.toMatchObject({status:409});
   const history=await new HistoryService(db).getParticipantHistory(marker,'ADMIN');
   expect(JSON.stringify(history)).not.toContain('projection-stage-0');
   expect(JSON.stringify(history)).not.toContain('projection-stage-1');
   expect(JSON.stringify(history)).toContain('projection-stage-2');
+ });
+ it('accepts a fourth configured series for internal cohort identity without activating its report route',async()=>{
+  const current='55555555-1230-4555-8555-555555555555',prior='66666666-1230-4666-8666-666666666666';
+  const stageId='projection-by-prior',regId='projection-by-reg';
+  if(await db.country.findUnique({where:{code:'BY'}})||await db.competitionSeries.findUnique({where:{code:'BY'}}))throw Error('Synthetic fourth country fixture already exists');
+  try{
+   await db.country.create({data:{code:'BY',name:'Synthetic fourth country',currencyCode:'BYN',locales:['be-BY'],isEnabled:false}});
+   await db.competitionSeries.create({data:{code:'BY',name:'Synthetic fourth series',kind:'NATIONAL',countryCode:'BY',isEnabled:false}});
+   await db.season.createMany({data:[
+    {id:current,year:2098,name:'Synthetic BY current',seriesCode:'BY'},
+    {id:prior,year:2093,name:'Synthetic BY prior',seriesCode:'BY'},
+   ]});
+   await db.stage.create({data:{id:stageId,seasonId:prior,name:stageId,stageNumber:1,date,status:'COMPLETED',hostCountryCode:'RU'}});
+   await db.registration.create({data:{id:regId,participantId:marker,carId:scores[2],stageId,participantNumber:1,configurationVersionId:scores[2],configurationSnapshot:{},source:'PRE_REGISTRATION'}});
+   await db.registrationNumber.create({data:{id:regId,registrationId:regId,stageId,number:1,isPrimary:true}});
+   await db.registrationClass.create({data:{id:regId,registrationId:regId,classId,numberId:regId}});
+   await db.result.create({data:{id:regId,registrationId:regId,registrationClassId:regId,value:150,unit:'DB',place:1}});
+   expect(await readSeasonRetention(db,[
+    {seasonId:current,seriesCode:'BY',year:2098,participantIds:[marker,marker]},
+   ])).toMatchObject([{seasonId:current,seriesCode:'BY',year:2098,priorStageCount:1,priorStagesWithResults:1,returningAthletes:1}]);
+   // A prior result with a number (or class row) attached to another
+   // registration/stage is not proof of an athlete's result in this series.
+   await db.registrationClass.update({where:{id:regId},data:{numberId:scores[2]}});
+   const byCohort={seasonId:current,seriesCode:'BY',year:2098,participantIds:[marker]};
+   try{
+    expect(await readSeasonRetention(db,[byCohort])).toMatchObject([{priorStageCount:1,priorStagesWithResults:0,returningAthletes:0}]);
+   }finally{await db.registrationClass.update({where:{id:regId},data:{numberId:regId}});}
+   // Use an otherwise unused class row in the RU registration: Result's
+   // unique registrationClassId means the existing scored class cannot be reused.
+   const distractor='projection-class-retention-distractor';
+   await db.class.create({data:{id:distractor,code:'SYNTHETIC_PROJ_RETENTION_OTHER',name:'Synthetic foreign class',directionId:marker}});
+   try{
+    await db.registrationClass.create({data:{id:distractor,registrationId:scores[2],numberId:scores[2],classId:distractor}});
+    await db.result.update({where:{id:regId},data:{registrationClassId:distractor}});
+    try{
+     expect(await readSeasonRetention(db,[byCohort])).toMatchObject([{priorStageCount:1,priorStagesWithResults:0,returningAthletes:0}]);
+    }finally{await db.result.update({where:{id:regId},data:{registrationClassId:regId}});}
+   }finally{
+    await db.registrationClass.deleteMany({where:{id:distractor}});
+    await db.class.deleteMany({where:{id:distractor}});
+   }
+   expect(await readSeasonRetention(db,[byCohort])).toMatchObject([{priorStageCount:1,priorStagesWithResults:1,returningAthletes:1}]);
+   await expect(readSeasonRetention(db,[{seasonId:seasons[3],seriesCode:'BY',year:2097,participantIds:[marker]}])).rejects.toMatchObject({status:409});
+   await expect(new SeasonReportsService(db).getReport(current)).rejects.toBeInstanceOf(NotFoundException);
+  }finally{
+   await db.registration.deleteMany({where:{id:regId}});
+   await db.stage.deleteMany({where:{id:stageId}});
+   await db.season.deleteMany({where:{id:{in:[current,prior]}}});
+   await db.competitionSeries.deleteMany({where:{code:'BY'}});
+   await db.country.deleteMany({where:{code:'BY'}});
+  }
  });
  it('proves record source identity before counts, history, reports and admin projections',async()=>{
   const stats=new StatisticsService(db),reports=new SeasonReportsService(db),history=new HistoryService(db),records=new RecordsService(db),awards=new SportAchievementsService(db);
