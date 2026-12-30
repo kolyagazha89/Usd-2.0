@@ -1,5 +1,6 @@
 import { PushService } from '../push/push.service';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
+import {requireSportStageAuthority} from '../common/sport-authority-db';
 import { requireRussianSportScope, russianSeasonWhere, russianStageWhere } from '../common/sporting-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../generated/prisma/client';
@@ -28,9 +29,9 @@ export class StagesService {
     return stages.map(stage=>({...publicStageKind(stage),calendarNumber:numbers.get(stage.id)??null}));
   }
 
-  private async calendarNumberFor(stage:{id:string;seasonId:string;status:string;metadata?:{kind:string}|null}){
+  private async calendarNumberFor(stage:{id:string;seasonId:string;status:string;metadata?:{kind:string}|null},db:PrismaService|Prisma.TransactionClient=this.prisma){
     if (!['PUBLISHED','COMPLETED'].includes(stage.status)||stageKindOf(stage)==='WINTER_CUP') return null;
-    const siblings=await this.prisma.stage.findMany({where:{...numberedStages,seasonId:stage.seasonId},select:stageNumberSelect});
+    const siblings=await db.stage.findMany({where:{...numberedStages,seasonId:stage.seasonId},select:stageNumberSelect});
     return calendarNumbers(siblings).get(stage.id)??null;
   }
 
@@ -206,12 +207,28 @@ export class StagesService {
 
   async findOne(id: string, scope?: unknown) {
     requireRussianSportScope(scope);
-    const stage = await this.prisma.stage.findFirst({where:{id,isDeleted:false,...russianStageWhere()},include:stageDetailRelations});
+    return this.readStageDetail(this.prisma,id);
+  }
+
+  /** First explicit scoped read. The grant, actual target and returned stage
+   * come from one PostgreSQL snapshot; no global role fallback or all-stage list.
+   * Existing LAN path policy remains in force and no assignments are enabled. */
+  async findScopedOne(id:string,actorId:string,scope?:unknown){
+    requireRussianSportScope(scope);
+    if(process.env.USD_VENUE_LAN_MODE==='true')throw new NotFoundException('Спортивный объект недоступен');
+    return this.prisma.$transaction(async tx=>{
+      await requireSportStageAuthority(tx,actorId,id,'stages.view');
+      return this.readStageDetail(tx,id);
+    },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+  }
+
+  private async readStageDetail(db:PrismaService|Prisma.TransactionClient,id:string){
+    const stage = await db.stage.findFirst({where:{id,isDeleted:false,...russianStageWhere()},include:stageDetailRelations});
     if (!stage) throw new NotFoundException('Этап не найден');
     const pending=pendingBassRaceProgramme(stage);
     const {activeSeasonFinal:_pointer,...detail}=stage;
     return {
-      ...publicStageKind(detail),calendarNumber:await this.calendarNumberFor(stage),
+      ...publicStageKind(detail),calendarNumber:await this.calendarNumberFor(stage,db),
       ...(pending?{pendingBassRaceProgramme:{classes:pending.classes,revision:pending.revision}}:{}),
     };
   }

@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, Header, Headers, Param, Patch, Post, Query, Req, StreamableFile } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Body, Controller, Delete, Get, Header, Headers, Param, Patch, Post, Query, Req, StreamableFile } from '@nestjs/common';
 import { requireRussianSportScope, sportScopeFromQuery } from '../common/sporting-scope';
 import { Roles } from '../auth/roles.decorator';
 import { Public } from '../auth/public.decorator';
@@ -145,10 +145,18 @@ export class StagesController {
     return this.venueStageService.exportStage(id,request);
   }
 
-  @Roles('ADMIN')
+  @Roles('ADMIN','PARTICIPANT')
   @Get(':id')
-  findOne(@Param('id') id: string, @Query() query: Record<string, unknown> = {}) {
-    return this.stagesService.findOne(id, sportScopeFromQuery(query));
+  @Header('Cache-Control','private, no-store')
+  async findOne(@Param('id') id: string,@Req() request:AuthenticatedRequest, @Query() query: Record<string, unknown> = {}) {
+    const scope=sportScopeFromQuery(query);
+    requireRussianSportScope(scope);
+    if(request.user.sportAuthorityMode==='SCOPED')return this.stagesService.findScopedOne(id,request.user.sub,scope);
+    // Legacy operating roles have already passed RolesGuard for stages.view.
+    // The widened decorator must not expose administrative stage details to
+    // an ordinary participant (public published-stage endpoint is separate).
+    if(request.user.role!=='ADMIN'&&!request.user.customRoleId)throw new ForbiddenException('Недостаточно спортивных полномочий');
+    return this.stagesService.findOne(id,scope);
   }
 
   @Roles('ADMIN')

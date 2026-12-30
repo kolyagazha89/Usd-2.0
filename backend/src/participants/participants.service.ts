@@ -1,3 +1,5 @@
+import {russianStageWhere,russianRegistrationWhere,russianRegistrationClassWhere,russianResultWhere} from '../common/sporting-scope';
+import {sportStageProofSelect,sportClassProofSelect,sportResultProofSelect,isRussianRegistrationProof,isCanonicalSportClass,isCanonicalSportResult} from './sport-registration-proof';
 import {sessionAuthority} from '../auth/sport-authority-session';
 import {filledEquipmentZones} from '../registrations/equipment-admission';
 import {
@@ -150,7 +152,7 @@ export class ParticipantsService {
         _count: {
           select: {
             cars: { where: { isActive: true } },
-            registrations: true,
+            registrations: {where:russianRegistrationWhere()},
           },
         },
       },
@@ -490,13 +492,14 @@ export class ParticipantsService {
           registrations: {
             where: {
               status: 'ACTIVE',
-              stage: { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] } },
+              stage: { ...russianStageWhere(), isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] } },
             },
             orderBy: {
               registeredAt: 'desc',
             },
             select: {
               id: true,
+              stageId: true,
               participantNumber: true,
               registeredAt: true,
               source: true,
@@ -506,7 +509,7 @@ export class ParticipantsService {
 
               stage: {
                 select: {
-                  id: true,
+                  ...sportStageProofSelect,
                   stageNumber: true,
                   name: true,
                   city: true,
@@ -517,6 +520,7 @@ export class ParticipantsService {
                       id: true,
                       name: true,
                       year: true,
+                      seriesCode: true,
                     },
                   },
                 },
@@ -538,18 +542,21 @@ export class ParticipantsService {
               // Only official published measurements; never expose notes, judge IDs or snapshots.
               results: {
                 where: {
+                  AND:[russianResultWhere()],
                   registration: { stage: { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } } },
                   OR: [{verificationStatus:'VERIFIED'}, {isHistorical:false, verificationStatus:'NOT_REQUIRED'}],
                 },
                 select: {
-                  id: true, value: true, unit: true, place: true,
-                  registrationClass: { select: { class: { select: {
+                  ...sportResultProofSelect, value: true, unit: true, place: true,
+                  registrationClass: { select: { ...sportClassProofSelect, class: { select: {
                     id: true, name: true, unit: true, direction: { select: { name: true } },
                   } } } },
                 },
               },
               classes: {
+                where:russianRegistrationClassWhere(),
                 select: {
+                  ...sportClassProofSelect,
                   class: {
                     select: {
                       id: true,
@@ -578,7 +585,7 @@ export class ParticipantsService {
 
     const { mergeAsSource: _mergedAlias, publicationConsent: _c,
       publicationConsentAt: _at, publicationConsentVersion: _v,
-      publicationRestrictions: _restrictions, disqualifications, user, ...publicParticipant } = participant!;
+      publicationRestrictions: _restrictions, disqualifications, user, registrations: _rawRegistrations, ...publicParticipant } = participant!;
     const ownedStudios = user?.isActive && user.studioApplications.length
       ? await publicOwnedStudios(this.prisma, canonicalId) : [];
     const showCars = mayPublish(participant, 'car', version);
@@ -595,18 +602,29 @@ export class ParticipantsService {
         ...car, photoUrl: showCarPhotos ? car.photoUrl : null,
       })) : [],
       registrations: sportAwardsVisible
-        ? (participant!.registrations?.map(({source, configurationVersion, configurationConfirmation, ...registration}) => {
+        ? (participant!.registrations ?? []).filter(isRussianRegistrationProof).map(registration => {
+          const {source, configurationVersion, configurationConfirmation, stage} = registration;
           const carVisible = showCars && registration.car?.isPublic && registration.car?.isActive;
           const blocked = (disqualifications ?? []).some(item => item.scope === 'FORMAT' ||
-            (item.scope === 'STAGE' && item.stageId === registration.stage.id) ||
-            (item.scope === 'SEASON' && item.seasonId === registration.stage.season.id));
+            (item.scope === 'STAGE' && item.stageId === stage.id) ||
+            (item.scope === 'SEASON' && item.seasonId === stage.season.id));
           const knownVersion = source !== 'IMPORT' || configurationConfirmation?.versionId === configurationVersion?.id;
+          const classes=(registration.classes ?? []).filter(row=>isCanonicalSportClass(registration,row));
+          const classIds=new Set(classes.map(row=>row.id));
+          const results=blocked?[]:(registration.results ?? []).filter(row=>
+            classIds.has(row.registrationClassId)&&isCanonicalSportResult(registration,row));
+          // Keep the established public response contract: none of the internal
+          // scope/relationship proof is sent to clients.
           return {
-            ...registration, results: blocked ? [] : registration.results,
+            id:registration.id,participantNumber:registration.participantNumber,registeredAt:registration.registeredAt,rulesVersion:registration.rulesVersion,
+            stage:{id:stage.id,stageNumber:stage.stageNumber,name:stage.name,city:stage.city,date:stage.date,
+              season:{id:stage.season.id,name:stage.season.name,year:stage.season.year}},
+            classes:classes.map(row=>({class:row.class})),
+            results:results.map(row=>({id:row.id,value:row.value,unit:row.unit,place:row.place,registrationClass:{class:row.registrationClass.class}})),
             configurationVersion: carVisible && knownVersion ? configurationVersion : null,
             car: carVisible ? {...registration.car, photoUrl: showCarPhotos ? registration.car.photoUrl : null} : null,
           };
-        }) ?? []) : [],
+        }) : [],
     };
   }
 

@@ -38,6 +38,14 @@ try{
  await db.query(await readFile(path.join(migrations,'20261116180000_participant_publication_consent','migration.sql'),'utf8'));
  await db.query(await readFile(path.join(migrations,'20261116184500_official_protocol_consent','migration.sql'),'utf8'));
  await db.query(await readFile(path.join(migrations,'20261214065500_market_storefront_settings','migration.sql'),'utf8'));
+ // Country/series and authority expansion must be rehearsed on this historical
+ // schema before the exact new Prisma User client and role relations are used.
+ for(const migration of [
+  '20261230130000_country_competition_series_foundation',
+  '20261230133000_record_series_provenance_expand',
+  '20261230140000_sport_authority_grants_expand',
+ ])await db.query(await readFile(path.join(migrations,migration,'migration.sql'),'utf8'));
+
  const marketColumn=await db.query(`SELECT column_default FROM information_schema.columns WHERE table_schema='public' AND table_name='SiteSettings' AND column_name='market'`);
  assert.equal(marketColumn.rows[0]?.column_default,"'{}'::jsonb",'Fresh team settings must retain the market JSON default');
  assert.equal((await db.query('SELECT count(*) FROM "Registration"')).rows[0].count,'0',

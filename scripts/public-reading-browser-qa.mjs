@@ -64,9 +64,32 @@ try{
    return route.fulfill({headers,json:data});
   });
   const page=await c.newPage();page.setDefaultTimeout(7500);
-  const errors=[];page.on('pageerror',err=>errors.push(err.message));
-  // Avoid tearing down the synthetic cross-origin response mid-delivery in WebKit.
-  const navigate=async(...args)=>{await page.waitForLoadState('networkidle');return page.goto(...args)};
+  const errors=[],pendingApi=new Set(),recentApi=[];
+  let lastApi=Date.now();
+  const apiEvent=(kind,request)=>{
+   if(!isCandidateApiRequest(new URL(request.url())))return;
+   lastApi=Date.now();
+   if(kind==='start')pendingApi.add(request);else pendingApi.delete(request);
+   recentApi.push({kind,url:new URL(request.url()).pathname+new URL(request.url()).search,method:request.method(),failure:request.failure()?.errorText??null,page:new URL(page.url()).pathname});
+   if(recentApi.length>36)recentApi.shift();
+  };
+  page.on('request',req=>apiEvent('start',req));
+  page.on('requestfinished',req=>apiEvent('finished',req));
+  page.on('requestfailed',req=>apiEvent('failed',req));
+  page.on('pageerror',err=>{errors.push(err.message);console.error('READER_PAGE_ERROR',JSON.stringify({page:page.url(),message:err.message,recentApi}));});
+  // Playwright's load-state can belong to the already-idle document, even
+  // after a fresh SPA effect just started the two-step publication fetch.
+  // Wait for the actual synthetic API requests to settle before tearing down
+  // the document in WebKit. Keep every pageerror assertion unchanged.
+  const apiQuiet=async()=>{
+   const started=Date.now(),deadline=started+7500;
+   while(Date.now()<deadline){
+    if(!pendingApi.size&&Date.now()-Math.max(started,lastApi)>=180)return;
+    await page.waitForTimeout(50);
+   }
+   throw new Error('Public reader API did not settle: '+JSON.stringify(recentApi));
+  };
+  const navigate=async(...args)=>{await page.waitForLoadState('networkidle');await apiQuiet();return page.goto(...args)};
   const inspect=async(loc,slug)=>{
    const boxes=await loc.evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return [Math.round(r.height),Math.round(r.width),r.left,r.right]}));
    assert.ok(boxes.length>0,slug+' missing controls');
@@ -109,11 +132,11 @@ try{
   if(!baseline){
    await page.getByRole('link',{name:'Форум',exact:true}).click();await page.waitForURL(base+'/wiki?view=forum');await page.locator('.usd-wiki-hub').waitFor();
    assert.equal(await nav.count(),0);await inspect(page.locator('.usd-wiki-main-tabs a'),'forum');
-   await page.getByRole('link',{name:'Статьи',exact:true}).click();await page.waitForURL(base+'/wiki');
+   await page.getByRole('link',{name:'Статьи',exact:true}).click();await page.waitForURL(base+'/wiki');await page.getByText(article.title,{exact:true}).waitFor();
    await navigate(base+'/news?feed=wiki&topic=INSTALLATION',{waitUntil:'domcontentloaded'});await page.waitForURL(base+'/wiki?topic=INSTALLATION');await page.getByText(article.title,{exact:true}).waitFor();
    await navigate(base+'/news/fixture-wiki',{waitUntil:'domcontentloaded'});await page.waitForURL(base+'/wiki/fixture-wiki');await page.getByRole('heading',{name:article.title,exact:true}).waitFor();
    assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'),base+'/wiki/fixture-wiki');
-   await page.getByRole('link',{name:'К базе знаний',exact:true}).click();await page.waitForURL(base+'/wiki');
+   await page.getByRole('link',{name:'К базе знаний',exact:true}).click();await page.waitForURL(base+'/wiki');await page.getByText(article.title,{exact:true}).waitFor();
    await navigate(base+'/news/fixture-news?feed=wiki');await page.getByRole('heading',{name:news.title,exact:true,level:1}).waitFor();assert.equal(await page.getByRole('heading',{name:'База знаний USD',exact:true}).count(),0);
    await navigate(base+'/wiki');await page.getByText(article.title,{exact:true}).waitFor();
   }
@@ -152,7 +175,7 @@ try{
    // Disabled feature and an empty / failed feed must not render stale published content.
    feedEmpty=true;await navigate(base+'/news?feed=garage');await page.getByText('Опубликованных статей пока нет.',{exact:true}).waitFor();
    assert.equal(await page.locator('.garage-news-card').count(),0);
-   feedFailure=true;await page.reload();// wait for the real error, not timing
+   feedFailure=true;await apiQuiet();await page.reload();// wait for the real error, not timing
    const retry=page.getByRole('button',{name:'Повторить',exact:true});await retry.waitFor();
    feedFailure=false;feedEmpty=false;await retry.click();await page.locator('.garage-news-card').waitFor();
    // Change the feature while the published reader is mounted, with no reload.
@@ -192,6 +215,7 @@ try{
    await navigate(base+route);await page.getByRole('heading',{name:title,level:1,exact:true}).waitFor();assert.equal(await page.locator('.public-page-kicker').count(),0);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
    if(out)await page.screenshot({path:resolve(out,engine+'-'+width+'-'+route.slice(1)+'.png')});
   }}
+  await apiQuiet();
   assert.deepEqual(errors,[]);
   console.log(engine,width,'official news / garage feed / subscriptions / wiki / reader return: OK');
   const video=page.video();await c.close();if(video&&out){await video.saveAs(resolve(out,engine+'-390-standalone-wiki.webm'));await video.delete();}
