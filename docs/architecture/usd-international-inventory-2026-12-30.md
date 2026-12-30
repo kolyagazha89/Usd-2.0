@@ -1,0 +1,161 @@
+# RU/KZ/INT: source inventory and migration acceptance backlog
+
+Baseline: main `6568e4a9cb39130f9805aa4285f5090f207b5660`, inspected 30.12.2026.
+See [architecture decision](usd-international-series-2026-12-30.md).
+These are implementation gates, not completed functionality.
+
+## Season/stage identity and legacy imports
+
+- `backend/prisma/schema.prisma`: `Season.year @unique` and stage identity by
+  `(seasonId,stageNumber)`. Retain the former until all year selectors below
+  are converted and the old API/worker version is retired. Stage UUID and
+  registration-number uniqueness remain unchanged.
+- `backend/src/seasons/{seasons.controller,seasons.service}.ts` and
+  `stages/dto/{season,stage}.dto.ts`: central scope resolution, exact UUID,
+  year-only within legacy RU, read/write approval gate.
+- `backend/src/stages/{stages.controller,stages.service}.ts`: global public list,
+  calendar LATEST/year/ALL, count, cursor and resolveSeason. Scope before
+  paging; explicit unavailable scope never falls back to RU.
+- `backend/src/imports/{global-historical-import.service,global-historical-plan,imports.service,historical-import-reset.service}.ts`,
+  `auth/historical-email-reconciliation.service.ts`,
+  `results/historical-results.service.ts`: legacy workbook year/stage-number keys
+  and replays explicitly RU; future imports pinned by series + immutable season/
+  stage identifiers, reject ambiguity before writes. Do not copy a national
+  history or infer a series from a city/vehicle registration plate.
+
+## Results, records and titles — mandatory gates before new series
+
+- `backend/src/results/results.service.ts` publicSeasonBoard currently looks
+  up a global year. Change to composite selection/UUID and scoped aggregation.
+  `results-ranking.service.ts` already operates by stage and class; preserve
+  algorithm and lock. Result rows are not duplicated for international awards.
+- `backend/src/records/records.service.ts`: current record recalculation,
+  historical/manual selection, reset `isCurrent` / `Result.isBest`,
+  findAll/findCurrent/findByClass, correction and candidate lookup. All must
+  be scoped per (series,class), derived from registration→stage→season, never
+  from user-supplied country. BassRace exclusion, privacy, eligibility, numeric
+  comparisons and manual override history stay. Detached or ambiguous historic
+  record assignments need explicit review. Retain one primary measurement.
+  Any separate simultaneous award projection references the same Result UUID.
+- Callers of record recalculation MUST capture affected series/class pairs
+  before deleting/changing records: `results/result-deletion.service.ts`,
+  `admin-deletion/admin-deletion.service.ts`,
+  `disqualifications/competition-recalculation.service.ts`,
+  `results/historical-results.service.ts`,
+  `imports/historical-import-reset.service.ts`,
+  `auth/unclaimed-test-purge.service.ts` (resolve locations against current tree).
+  FORMAT disqualification keeps its existing global policy unless product
+  explicitly changes it; recompute each affected scope. Preserve independent
+  post-commit derived-data warnings and avoid duplicate measurements on retry.
+- `backend/src/sport-achievements/{season-classifications.service,season-final-source,sport-achievements.service,sport-achievements.controller}.ts`:
+  raw SQL union of automatic/manual awards, old cursor year|class|place,
+  edition/preview year lookups, King and final source. Scope before group and
+  pagination by series + season UUID; no current global crown interpretation.
+  Use scope-bound cursor version + stable order; keep old RU cursor only.
+- `history/history.service.ts`, `mail/email-notifications.service.ts`,
+  `push/sport-push-events.ts`, `statistics/statistics.service.ts` and public
+  passport/achievement readers must preserve actual series labels and record
+  authority. Historical snapshots do not change with later affiliation.
+
+## Reports, profile, public routing and metadata
+
+- `backend/src/statistics/season-retention.ts` and
+  `statistics/season-reports.service.ts`: year-only cohort and earliest history
+  must partition by series and key season UUID. Returning RU athlete is not
+  automatically a returning KZ athlete. Global athlete retention, if desired,
+  is a different explicitly named metric.
+- Teams global membership remains; `teams.service.ts` already scopes many
+  standings by season ID, but explicit scope/path validation and labels needed.
+  No addition of incomparable dB/m/s or artificial points.
+- `frontend/src/PublicSite.tsx`, `public/PremiumShell.tsx`,
+  `navigation/PublicNavigation`, `public/navigation-model.ts`,
+  `public/use-public-query.ts`, `public/use-public-resource.ts`,
+  `public/use-public-live.ts`, `public/public-protocol.ts`,
+  `PublicScoreboard`, `PublicSeasonBoard`, `HallOfFame`, `SeasonTitles`,
+  `season-title-gallery`: explicit sporting scope URL, legacy RU, modern
+  links/cursors/cache keys/epochs and country-neutral shared routes. No
+  stale delayed RU data after switching to KZ/INT, no implicit disabled scope.
+- `AthletePassport`, `AthleteCareer`, `PublicAthleteComparison`,
+  `athlete-model`, `sport-insights`, `StaffPortal`, `MemberSportProgress`,
+  `MemberSportAchievements`, `MemberPassportPoster`: global participant
+  identity with series labels and unique season UUID grouping. Current record
+  comparison must use the correct series and compatible class/rules/unit.
+- `metadata-model.ts`, `seo-model.ts`, `PremiumShell/PublicMetadata`,
+  `frontend/scripts/generate-seo-pages.mjs`: scoped canonical/share URLs for
+  sporting pages, shared participant canonical stable; unavailable contexts
+  noindex and neutral metadata (no stale JSON-LD/OG from previous page).
+- `SiteSettings` sports CMS live/registration/rules/prices and legal document
+  snapshot need scoped settings and explicit shared fallback only where safe.
+  `stage-calendar.ts`, `premium-model.ts`, `stage-calendar-file.ts`,
+  `StageTemplatePage`, stage notification/critical notice paths currently use
+  MSK defaults; preserve historic dates, future stage venue IANA timezone and
+  UTC instant. Timezone is selected per venue, not fixed for Russia.
+
+## Regional authority and offline
+
+- `backend/src/auth/roles.guard.ts`: permanent ADMIN remains global. Custom
+  permission matrices alone do not define territory. Add explicit organizer
+  country and judge stage assignments. Access check at direct IDs, scoped
+  list/paging, export and write boundaries, fail closed. No new role silently
+  gets global user administration, role edits, correction, deletion or
+  publication permissions.
+- `backend/src/stages/{venue-stage.service,venue-staff-access,venue-return-review.service}.ts`,
+  `deploy/venue-lan/{verify-stage-package,import-stage,export-venue-return}.mjs`,
+  `backend/scripts/venue-sync/{venue-return-package,venue-central-authority,full-return-apply}.mjs`,
+  `venue-season.ps1`: v1 strict schema and signed Stage UUID, legacy RU-only
+  compatibility; v2 country/series/season/stage/host-timezone binding. Updated
+  Windows kit/local schema required before KZ/INT package issuance, existing
+  in-flight RU packages and returns still usable. No foreign stage replay
+  and no data loss on switch. Global athlete directory subject to lawful
+  minimization and assignments, not plate geography.
+
+## Regional Market and personal data
+
+- `MarketProduct/MarketSku` shared, current priceMinor/currency RUB on SKU
+  and warehouse/inventory not region-aware. Add regional offer (SKU ×
+  merchant/market), country/seller-owned warehouse and regional suppliers.
+  Retain legacy RU price/IDs through dual reader, local KZT only after
+  accepted setup. Merchant, jurisdiction, currency, fee/terms and price
+  snapshot frozen at order/fee quote.
+- `market-{catalog,commercial-catalog,receiving,transfer-document,count,writeoff,report,reservation,commercial-order,commercial-payment-snapshot,commercial-fulfillment,event-pickup,issue,offline-proof,settlement}.service.ts`
+  or exact corresponding modules: identify local warehouse, region and
+  merchant authorities before each read/write/scan; provider intents,
+  callbacks, refunds and reconciliation use immutable merchant/currency/
+  provider identity. KZ pause does not break RU historical refunds/orders.
+  No implicit cross-country transfer, shipping or mixed basket. Revisit
+  `MarketPreorderOffer.skuId` and pickup proof/claim scope.
+- `delivery/commercial-delivery-draft.ts`, CDEK shipment and provider
+  adapters currently RU assumptions; local carrier and seller readiness
+  separately approved. No cross-border shipping by default, no reused RU
+  merchant secrets or tax/fiscal assumptions. Finance CSV and totals always
+  display currency; timezone day boundaries are explicit, no implicit FX.
+- Sports participation fees are a distinct fee policy/snapshot, not Market
+  physical stock. Existing global SiteSettings price is not proof of paid
+  historical registration.
+- Kazakhstan local storage/transfer specialist review required before
+  collecting actual PII. Entity-specific jurisdictional storage, backups,
+  media/logs and minimised opaque linkage; legal owner/merchant and consent
+  boundaries documented before activation, without assuming all raw data in RU.
+
+## Verification to prevent false readiness
+
+1. Synthetic native PostgreSQL 18 with identical 2027 across RU/KZ/INT,
+   class IDs repeated, different records and winners; same global participant
+   and independent stage numbers. Editing/deleting/disqualifying RU leaves
+   KZ/INT exact rows and flags unchanged. Invalid manual cross-series selection
+   fails before changes. INT host country independently KZ.
+2. Same-year finals/titles/cursors and returning-athlete cohorts; older RU
+   history and restored data unchanged. Timezone start/ICS roundtrip and
+   midnight/date edge; import ambiguity and orphan record review.
+3. Exact direct link/scoped list/permissions/public and personal profiles,
+   denied invalid scope, deep link/reload/back, empty/error, delayed previous
+   response, cache/filter keys. Chromium/WebKit mobile and desktop; shared
+   account/garage unaffected.
+4. Existing v1 RU offline kit returns plus v2 signed KZ/INT packages, two
+   independent stages in a local DB, wrong-scope/replay/expiry/conflict/return.
+   Actual offline devices and protection of backup/restore.
+5. Regional market same SKU across countries, wrong warehouse/merchant/
+   currency prevented, last-unit competition per warehouse, retries/late
+   payments/reconciliation, QR wrong region and no cross-border delivery.
+6. Actual pre-release backup and database restore, exact current main CI
+   and independent code review; no dormant branch or fixture declared live.

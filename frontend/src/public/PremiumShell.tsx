@@ -1,4 +1,6 @@
-import {useEffect,useState,type CSSProperties,type ReactNode} from 'react';
+import {SportingContextSwitch} from './SportingContextSwitch';
+import {sportingSelectionForRoute,scopedSportHref,type SportingCapability,type SportingScope} from './sporting-context';
+import {useEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {useCompactMobileDock} from '../navigation/useCompactMobileDock';
 import {useHeaderSize} from '../navigation/useHeaderSize';
@@ -24,11 +26,15 @@ function BrandingLogo({logoUrl,mobileLogoUrl,alt,lazy=false}:{logoUrl?:string;mo
  const fallback=publicImageAssetUrl('',location.origin,FALLBACK_LOGO);
  return <picture>{!failed&&mobile&&<source media="(max-width: 680px)" srcSet={mobile}/>}<img className="u-logo" src={failed?fallback:logo} alt={alt} loading={lazy?'lazy':'eager'} width="529" height="474" onError={()=>setFailed(true)}/></picture>;
 }
-export function PremiumHeader({route,go,user,items,settings}:{route:string;go:(p:string)=>void;user?:User|null;items:string[][];settings:any}){
+export function PremiumHeader({route,go,user,items,settings,sportingCapability}:{route:string;go:(p:string)=>void;user?:User|null;items:string[][];settings:any;sportingCapability?:SportingCapability|null}){
  const headerRef=useHeaderSize('--usd-public-header-size');
  const account=user?'/participant':'/login';
  const adminPath=hasAdminPanelAccess(user)?'/admin':undefined;
- return <><a className="u-skip" href="#public-content" onClick={e=>{e.preventDefault();document.getElementById('public-content')?.focus();document.getElementById('public-content')?.scrollIntoView()}}>Перейти к содержимому</a><header ref={headerRef} className="u-header p-public-header"><div className="u-container u-header-inner"><Link className="u-brand" to="/" aria-label="USD — главная"><BrandingLogo logoUrl={settings?.branding?.logoUrl} mobileLogoUrl={settings?.branding?.mobileLogoUrl} alt={settings?.branding?.siteName||"USD"}/></Link>{adminPath&&<Link to="/admin" className="usd-header-admin-shortcut" aria-label="Перейти в админ-панель">Панель ↗</Link>}<PublicNavigation items={items} route={route} go={go} accountPath={account} accountLabel="Личный кабинет" adminPath={adminPath}/></div></header></>;
+ const previousScope=useRef<SportingScope|null>(null);
+ const selection=sportingCapability?sportingSelectionForRoute(route,sportingCapability,previousScope.current):null,scope=selection?.code??null;
+ useEffect(()=>{previousScope.current=scope},[scope]);
+ const scopedHref=(href:string)=>scope?scopedSportHref(href,scope,sportingCapability??null):href;
+ return <><a className="u-skip" href="#public-content" onClick={e=>{e.preventDefault();document.getElementById('public-content')?.focus();document.getElementById('public-content')?.scrollIntoView()}}>Перейти к содержимому</a><header ref={headerRef} className="u-header p-public-header"><div className="u-container u-header-inner"><Link className="u-brand" to={scopedHref("/")} aria-label="USD — главная"><BrandingLogo logoUrl={settings?.branding?.logoUrl} mobileLogoUrl={settings?.branding?.mobileLogoUrl} alt={settings?.branding?.siteName||"USD"}/></Link>{sportingCapability&&<SportingContextSwitch route={route} go={go} capability={sportingCapability} selection={selection??undefined}/>} {adminPath&&<Link to="/admin" className="usd-header-admin-shortcut" aria-label="Перейти в админ-панель">Панель ↗</Link>}<PublicNavigation items={items} route={route} go={go} accountPath={account} accountLabel="Личный кабинет" adminPath={adminPath} resolveHref={scopedHref}/></div></header></>;
 }
 export function PremiumFooter({settings,user,route='/'}:{settings:any;user?:User|null;route?:string}){
  const year=new Date().getFullYear(),account=user?'/participant':'/login',admin=hasAdminPanelAccess(user);
