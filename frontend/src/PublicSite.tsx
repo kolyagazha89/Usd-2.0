@@ -1,4 +1,4 @@
-import {isSportingRoute,readSportingSelection,sportScopeSwitchPath} from './public/sporting-context';
+import {isSportingRoute,readSportingSelection} from './public/sporting-context';
 import {stageCalendarCaption} from './public/stage-calendar-number';
 import CollapsibleFilters from './CollapsibleFilters';
 import {legalDocumentParagraphs} from './public/legal-document-text';
@@ -33,6 +33,7 @@ import {usePublicResource} from './public/use-public-resource';
 import {usePublicLive} from './public/use-public-live';
 import {useHomeLivePhase,useHomeLiveMetadataRefresh} from './public/use-home-live-phase';
 
+const SportingScopeUnavailableContent=lazy(()=>import('./public/SportingScopeUnavailableContent'));
 const HallOfFame=lazy(()=>import('./public/HallOfFame'));
 const PublicScoreboard=lazy(()=>import('./public/PublicScoreboard'));
 const ResultsStagePicker=lazy(()=>import('./public/PublicScoreboard').then(module=>({default:module.ResultsStagePicker})));
@@ -57,7 +58,6 @@ export default function PublicSite(props:PublicSiteProps){
  return <PublicSiteContent {...props}/>;
 }
 function UnavailableSportingScope({path,go,user,invalid}:PublicSiteProps&{invalid:boolean}){
- const destination=sportScopeSwitchPath(path,'RU').split('?')[0];
  useEffect(()=>{
   // PublicMetadata does not own cleanup on unmount. An SPA transition from a
   // published stage must not leave the previous series' share card or JSON-LD.
@@ -75,7 +75,9 @@ function UnavailableSportingScope({path,go,user,invalid}:PublicSiteProps&{invali
   // Do not restore stale metadata on cleanup: the next mounted normal
   // PublicMetadata rebuilds canonical, OG, Twitter and JSON-LD for its route.
  },[invalid]);
- return <PremiumProvider go={go}><div className="usd usd-live"><PremiumHeader route={path} go={go} user={user} items={publicHeaderNavigationItems(undefined)} settings={{}}/><main id="public-content" tabIndex={-1} className="u-container usd-sport-unavailable"><section className="p-empty" role="status"><h1>{invalid?'Неверная спортивная серия':'Спортивная серия пока недоступна'}</h1><p>{invalid?'Проверьте ссылку и выберите доступный раздел.':'Календарь, результаты и рекорды этой серии ещё не открыты. Мы не показываем вместо них данные другой страны.'}</p><PublicLink to={destination} className="u-btn">Перейти к разделу России <ArrowUpRight size={16} aria-hidden/></PublicLink></section></main></div></PremiumProvider>;
+ // The guard owns metadata immediately, even while the optional layout and
+ // styles load. Suspense never mounts the normal RU sports reader.
+ return <Suspense fallback={<div className="usd usd-live"><main id="public-content" className="u-container" aria-busy="true"><section className="p-empty" role="status">Загрузка…</section></main></div>}><SportingScopeUnavailableContent path={path} go={go} user={user} invalid={invalid}/></Suspense>;
 }
 function PublicSiteContent({path,go,user}:PublicSiteProps){
  useEffect(()=>{

@@ -1,6 +1,5 @@
-import {SportingContextSwitch} from './SportingContextSwitch';
 import {sportingSelectionForRoute,scopedSportHref,type SportingCapability,type SportingScope} from './sporting-context';
-import {useEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react';
+import {lazy,Suspense,useEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {useCompactMobileDock} from '../navigation/useCompactMobileDock';
 import {useHeaderSize} from '../navigation/useHeaderSize';
@@ -13,6 +12,7 @@ import {getPublicMediaApiBase} from './public-entity-photo-url';
 import {canonicalForRoute,DEFAULT_SOCIAL_IMAGE,openGraphImageUrl,publicBrandingAssetUrl,publicImageAssetUrl,socialTitleForRoute,environmentTitle,robotsDirective,SYNTHETIC_CANDIDATE_ORIGIN} from './metadata-model';
 import {publicSeoMetadata,structuredDataForPage,type SeoStage} from './seo-model';
 import {footerPublicNavigationGroups,mobileDockNavigationItems} from './navigation-model';
+const SportingContextSwitch=lazy(()=>import('./SportingContextSwitch').then(module=>({default:module.SportingContextSwitch})));
 const DOCK_ICONS:Record<string,typeof Home>={'/':Home,'/stages':CalendarDays,'/results':BarChart3,'/records':Trophy,'/participants':UserRound,'/teams':Users,'/news':Newspaper,'/rules':BookOpen,'/documents':FileText,'/partners':Handshake,'/cars':Car,'/market':ShoppingBag,'/tools':Calculator,'/equipment':Speaker,'/about':Info,'/contacts':Phone};
 const dockRouteActive=(route:string,path:string)=>route===path||(path!=='/'&&route.startsWith(path+'/'));
 
@@ -34,7 +34,7 @@ export function PremiumHeader({route,go,user,items,settings,sportingCapability}:
  const selection=sportingCapability?sportingSelectionForRoute(route,sportingCapability,previousScope.current):null,scope=selection?.code??null;
  useEffect(()=>{previousScope.current=scope},[scope]);
  const scopedHref=(href:string)=>scope?scopedSportHref(href,scope,sportingCapability??null):href;
- return <><a className="u-skip" href="#public-content" onClick={e=>{e.preventDefault();document.getElementById('public-content')?.focus();document.getElementById('public-content')?.scrollIntoView()}}>Перейти к содержимому</a><header ref={headerRef} className="u-header p-public-header"><div className="u-container u-header-inner"><Link className="u-brand" to={scopedHref("/")} aria-label="USD — главная"><BrandingLogo logoUrl={settings?.branding?.logoUrl} mobileLogoUrl={settings?.branding?.mobileLogoUrl} alt={settings?.branding?.siteName||"USD"}/></Link>{sportingCapability&&<SportingContextSwitch route={route} go={go} capability={sportingCapability} selection={selection??undefined}/>} {adminPath&&<Link to="/admin" className="usd-header-admin-shortcut" aria-label="Перейти в админ-панель">Панель ↗</Link>}<PublicNavigation items={items} route={route} go={go} accountPath={account} accountLabel="Личный кабинет" adminPath={adminPath} resolveHref={scopedHref}/></div></header></>;
+ return <><a className="u-skip" href="#public-content" onClick={e=>{e.preventDefault();document.getElementById('public-content')?.focus();document.getElementById('public-content')?.scrollIntoView()}}>Перейти к содержимому</a><header ref={headerRef} className="u-header p-public-header"><div className="u-container u-header-inner"><Link className="u-brand" to={scopedHref("/")} aria-label="USD — главная"><BrandingLogo logoUrl={settings?.branding?.logoUrl} mobileLogoUrl={settings?.branding?.mobileLogoUrl} alt={settings?.branding?.siteName||"USD"}/></Link>{sportingCapability&&<Suspense fallback={null}><SportingContextSwitch route={route} go={go} capability={sportingCapability} selection={selection??undefined}/></Suspense>} {adminPath&&<Link to="/admin" className="usd-header-admin-shortcut" aria-label="Перейти в админ-панель">Панель ↗</Link>}<PublicNavigation items={items} route={route} go={go} accountPath={account} accountLabel="Личный кабинет" adminPath={adminPath} resolveHref={scopedHref}/></div></header></>;
 }
 export function PremiumFooter({settings,user,route='/'}:{settings:any;user?:User|null;route?:string}){
  const year=new Date().getFullYear(),account=user?'/participant':'/login',admin=hasAdminPanelAccess(user);

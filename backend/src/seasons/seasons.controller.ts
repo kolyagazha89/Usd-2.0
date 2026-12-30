@@ -10,16 +10,16 @@ import type { AuthenticatedRequest } from '../auth/authenticated-request';
 export class SeasonsController {
   constructor(private readonly seasonsService: SeasonsService) {}
 
+  @Header('Cache-Control','no-store')
   @Public()
   @Get()
-  @Header('Cache-Control','no-store')
   findAll(@Query() query: Record<string, unknown> = {}) {
     return this.seasonsService.findAll(sportScopeFromQuery(query));
   }
 
+  @Header('Cache-Control','no-store')
   @Public()
   @Get(':id')
-  @Header('Cache-Control','no-store')
   findOne(@Param('id') id: string, @Query() query: Record<string, unknown> = {}) {
     return this.seasonsService.findOne(id, sportScopeFromQuery(query));
   }

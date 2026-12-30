@@ -88,6 +88,38 @@ export async function verifyLegacyUpgrade(query,migrationSql) {
  }finally{await query('ROLLBACK')}
 }
 
+/** Verify the record expand on already populated legacy record history. */
+export async function verifyRecordProvenanceExpand(query,migrationSql) {
+ await query('BEGIN');
+ try{
+  await query('CREATE SCHEMA record_upgrade_qa');
+  await query('SET LOCAL search_path TO record_upgrade_qa, pg_catalog');
+  await query(`CREATE TABLE "CompetitionSeries"(code VARCHAR(32) PRIMARY KEY NOT NULL);
+    INSERT INTO "CompetitionSeries" VALUES ('RU'),('KZ'),('INT');
+    CREATE TABLE "Record"(id TEXT PRIMARY KEY, "classId" TEXT NOT NULL, "seasonId" TEXT, "stageId" TEXT,
+      "resultId" TEXT UNIQUE, value DECIMAL(10,3) NOT NULL, "isCurrent" BOOLEAN NOT NULL,
+      "isManualOverride" BOOLEAN NOT NULL, "createdAt" TIMESTAMPTZ NOT NULL, "updatedAt" TIMESTAMPTZ NOT NULL);
+    INSERT INTO "Record" VALUES
+      ('historic-current','shared','season-ru','stage-ru','result-ru',155.125,true,true,'2026-04-04T11:00:00Z','2026-04-04T12:00:00Z'),
+      ('historic-detached','shared','season-ru',NULL,NULL,153.500,false,false,'2025-03-03T11:00:00Z','2025-03-03T12:00:00Z');`);
+  const selectOld='SELECT id,"classId","seasonId","stageId","resultId",value,"isCurrent","isManualOverride","createdAt","updatedAt" FROM "Record" ORDER BY id';
+  const before=(await query(selectOld)).rows;
+  await query(migrationSql);
+  assert.deepEqual((await query(selectOld)).rows,before);
+  assert.deepEqual((await query('SELECT "seriesCode" FROM "Record" ORDER BY id')).rows,[{seriesCode:null},{seriesCode:null}]);
+  await query(`INSERT INTO "Record" VALUES ('future-kz','shared','season-kz','stage-kz','result-kz',159,true,false,now(),now(),'KZ')`);
+  await query('SAVEPOINT record_orphan');
+  try{
+   await assert.rejects(query(`INSERT INTO "Record" VALUES ('orphan','shared',NULL,NULL,'orphan-result',1,true,false,now(),now(),'XX')`),error=>error?.code==='23503');
+  }finally{await query('ROLLBACK TO SAVEPOINT record_orphan');await query('RELEASE SAVEPOINT record_orphan')}
+  await query('SAVEPOINT unique_result');
+  try{
+   await assert.rejects(query(`INSERT INTO "Record" VALUES ('duplicate','shared',NULL,NULL,'result-ru',1,true,false,now(),now(),'INT')`),error=>error?.code==='23505');
+  }finally{await query('ROLLBACK TO SAVEPOINT unique_result');await query('RELEASE SAVEPOINT unique_result')}
+  console.log('Exact record provenance expand preserves history, flags, timestamps and unique source result.');
+ }finally{await query('ROLLBACK')}
+}
+
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
  const require=createRequire(new URL('../backend/package.json',import.meta.url));
  const {Client}=require('pg');
@@ -105,5 +137,7 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
   await verifyCompetitionFoundation((sql)=>db.query(sql));
   const migrationSql=await readFile(new URL('../backend/prisma/migrations/20261230130000_country_competition_series_foundation/migration.sql',import.meta.url),'utf8');
   await verifyLegacyUpgrade((sql)=>db.query(sql),migrationSql);
+  const recordMigration=await readFile(new URL('../backend/prisma/migrations/20261230133000_record_series_provenance_expand/migration.sql',import.meta.url),'utf8');
+  await verifyRecordProvenanceExpand((sql)=>db.query(sql),recordMigration);
  }finally{await db.end()}
 }

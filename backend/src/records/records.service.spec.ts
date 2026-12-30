@@ -274,7 +274,7 @@ describe('RecordsService', () => {
         isCurrent: true,
         result: expect.objectContaining({
           registration: expect.objectContaining({
-            stage: { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } },
+            stage: { season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}, isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } },
           }),
         }),
       }),
@@ -288,7 +288,13 @@ describe('RecordsService', () => {
 
   it('hides an inactive car in official records without removing the record value', async () => {
     prisma.siteSettings.findUnique.mockResolvedValue({ catalogs: {} });
-    prisma.record.findMany.mockResolvedValue([{ id: 'record', value: 155, class: { id: 'spl', name: 'SPL' }, result: { registration: { car: { brand: 'Secret', model: 'Retired', photoUrl: '/secret', isPublic: true, isActive: false } } } }]);
+    prisma.record.findMany.mockResolvedValue([{
+      id:'record',value:155,seriesCode:null,resultId:'result',classId:'spl',seasonId:'season',stageId:'stage',
+      stage:{id:'stage',seasonId:'season'},class:{id:'spl',name:'SPL'},
+      result:{id:'result',registrationId:'reg',registrationClass:{classId:'spl',registrationId:'reg'},
+        registration:{id:'reg',stage:{id:'stage',seasonId:'season',season:{id:'season',seriesCode:null}},
+          car:{brand:'Secret',model:'Retired',photoUrl:'/secret',isPublic:true,isActive:false}}}
+    }]);
     const rows = await service.findCurrent();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ value: 155, result: { registration: { car: { brand: 'Автомобиль скрыт', model: '', photoUrl: null } } } });

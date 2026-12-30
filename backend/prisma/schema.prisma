@@ -764,6 +764,7 @@ model CompetitionSeries {
   country              Country?                @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
   isEnabled            Boolean                 @default(false)
   seasons              Season[]
+  records              Record[]
 }
 
 model SeasonEligibleCountry {
@@ -1141,6 +1142,8 @@ model Result {
 model Record {
   id            String     @id @default(uuid())
   classId       String
+  // Nullable until proven legacy provenance is backfilled and all writers are scoped.
+  seriesCode    String?    @db.VarChar(32)
   seasonId      String?
   stageId       String?
   participantId String?
@@ -1154,6 +1157,7 @@ model Record {
   notes         String?
   createdAt     DateTime   @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime   @updatedAt @db.Timestamptz(3)
+  series        CompetitionSeries? @relation(fields: [seriesCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
   class         Class      @relation(fields: [classId], references: [id])
   result        Result?    @relation(fields: [resultId], references: [id])
   stage         Stage?     @relation(fields: [stageId], references: [id])
@@ -1161,6 +1165,7 @@ model Record {
   @@unique([resultId])
   @@index([classId])
   @@index([classId, isCurrent])
+  @@index([seriesCode, classId, isCurrent])
   @@index([seasonId])
   @@index([stageId])
   @@index([participantId])

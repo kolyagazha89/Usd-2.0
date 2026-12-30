@@ -3,7 +3,7 @@ import type { Prisma } from '../generated/prisma/client';
 
 // This phase introduces isolation, not activation. Database flags alone must
 // never expose another series before all dependent readers and writers migrate.
-export function requireRussianSportScope(query: unknown = undefined, body: unknown = undefined): 'RU' {
+export function requireRussianSportScope(query?: unknown, body?: unknown): 'RU' {
   if (query !== undefined && body !== undefined) {
     throw new BadRequestException({ code: 'SPORT_SCOPE_INVALID', message: 'Укажите спортивную серию только один раз' });
   }
@@ -29,4 +29,19 @@ export function russianSeasonWhere(): Prisma.SeasonWhereInput {
 
 export function russianStageWhere(): Prisma.StageWhereInput {
   return { season: russianSeasonWhere() };
+}
+
+export function russianRegistrationWhere(): Prisma.RegistrationWhereInput {
+  return { stage: russianStageWhere() };
+}
+
+export function russianRegistrationClassWhere(): Prisma.RegistrationClassWhereInput {
+  return {
+    registration:russianRegistrationWhere(),
+    number:{stage:russianStageWhere(),registration:russianRegistrationWhere()},
+  };
+}
+
+export function russianResultWhere(): Prisma.ResultWhereInput {
+  return { registration: russianRegistrationWhere(), registrationClass:russianRegistrationClassWhere() };
 }

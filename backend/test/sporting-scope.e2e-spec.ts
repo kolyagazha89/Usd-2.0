@@ -1,9 +1,19 @@
+import {jest} from '@jest/globals';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import request from 'supertest';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { AuditService } from '../src/common/audit/audit.service';
+import { ClassesController } from '../src/classes/classes.controller';
+import { ClassesService } from '../src/classes/classes.service';
+import { ResultsController } from '../src/results/results.controller';
+import { ResultsService } from '../src/results/results.service';
+import { ResultsRankingService } from '../src/results/results-ranking.service';
+import { ResultDeletionService } from '../src/results/result-deletion.service';
+import { BassRaceTextImportService } from '../src/results/bassrace-text-import.service';
+import { RecordsController } from '../src/records/records.controller';
+import { RecordsService } from '../src/records/records.service';
 import { SeasonsController } from '../src/seasons/seasons.controller';
 import { SeasonsService } from '../src/seasons/seasons.service';
 import { StagesController } from '../src/stages/stages.controller';
@@ -13,11 +23,15 @@ import { VenueAutoSyncService } from '../src/stages/venue-auto-sync.service';
 import { VenueReturnReviewService } from '../src/stages/venue-return-review.service';
 import { VenueCertificateService } from '../src/stages/venue-certificate.service';
 
+jest.setTimeout(30000);
 const suite=process.env.USD_SPORT_SCOPE_TEST==='1'?describe:describe.skip;
 suite('sport scope isolation using real PostgreSQL 18 and HTTP query parsing',()=>{
  const ids=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222','33333333-3333-4333-8333-333333333333','44444444-4444-4444-8444-444444444444'];
  const stageIds=ids.map((_,i)=>'scope-fixture-'+i);
  const audit={log:async()=>undefined};
+ const sportRows=ids.map((_,i)=>'scope-sport-'+i);
+ const classId='55555555-5555-4555-8555-555555555555', extraClassId='66666666-6666-4666-8666-666666666666';
+ const directionId='scope-synthetic-direction';
  let db:PrismaService,app:INestApplication;
  let allowed=false;
 
@@ -31,14 +45,30 @@ suite('sport scope isolation using real PostgreSQL 18 and HTTP query parsing',()
   allowed=true;
   const scopes=[null,'RU','KZ','INT'];
   await db.season.createMany({data:ids.map((id,i)=>({id,year:2091+i,name:'Synthetic scope '+i,seriesCode:scopes[i],status:'ACTIVE'}))});
-  await db.stage.createMany({data:stageIds.map((id,i)=>({id,seasonId:ids[i],stageNumber:1,name:'Synthetic stage '+i,date:new Date('2095-06-01'),status:'PUBLISHED',hostCountryCode:i===3?'KZ':'RU'}))});
+  await db.stage.createMany({data:stageIds.map((id,i)=>({id,seasonId:ids[i],stageNumber:1,name:'Synthetic stage '+i,date:new Date('2095-06-01'),status:'PUBLISHED',resultsPublishedAt:new Date('2095-06-02'),hostCountryCode:i%2===1?'KZ':'RU'}))});
+  await db.direction.create({data:{id:directionId,name:'Synthetic SPL scope'}}); 
+  await db.class.createMany({data:[{id:classId,code:'scope-test',name:'Synthetic scope',directionId},
+   {id:extraClassId,code:'scope-test-extra',name:'Synthetic extra scope',directionId}]});
+  for(const [i,id] of sportRows.entries()){
+   const stageId=stageIds[i];
+   await db.stageClass.create({data:{stageId,classId}});
+   await db.participant.create({data:{id,firstName:'Synthetic',lastName:'Scope '+i,isPublic:false}});
+   await db.car.create({data:{id,participantId:id,brand:'Fixture',model:'Auto',registrationNumber:'SCOPE-'+i}});
+   await db.carConfiguration.create({data:{id,carId:id,name:'Fixture'}});
+   await db.carConfigurationVersion.create({data:{id,configurationId:id,version:1}});
+   await db.registration.create({data:{id,participantId:id,carId:id,stageId,participantNumber:1,configurationVersionId:id,configurationSnapshot:{},source:'PRE_REGISTRATION'}});
+   await db.registrationNumber.create({data:{id,registrationId:id,stageId,number:1,isPrimary:true}});
+   await db.registrationClass.create({data:{id,registrationId:id,classId,numberId:id}});
+   await db.result.create({data:{id,registrationId:id,registrationClassId:id,value:150+i,unit:'DB',place:1}});
+   await db.record.create({data:{id,seriesCode:scopes[i],classId,stageId,seasonId:ids[i],participantId:id,carId:id,resultId:id,value:150+i,unit:'DB',achievedAt:new Date('2095-06-01'),isCurrent:true}});
+  }
   // Even erroneous future DB flags must not activate this phase.
   await db.competitionSeries.updateMany({where:{code:{in:['KZ','INT']}},data:{isEnabled:true}});
   const fixture=await Test.createTestingModule({
-   controllers:[SeasonsController,StagesController],
+   controllers:[SeasonsController,StagesController,ClassesController,ResultsController,RecordsController],
    providers:[
-    SeasonsService,StagesService,{provide:PrismaService,useValue:db},{provide:AuditService,useValue:audit},
-    ...[VenueStageService,VenueAutoSyncService,VenueReturnReviewService,VenueCertificateService].map(provide=>({provide,useValue:{}})),
+    SeasonsService,StagesService,ClassesService,ResultsService,RecordsService,{provide:PrismaService,useValue:db},{provide:AuditService,useValue:audit},
+    ...[VenueStageService,VenueAutoSyncService,VenueReturnReviewService,VenueCertificateService, ResultsRankingService, ResultDeletionService, BassRaceTextImportService].map(provide=>({provide,useValue:{}})),
    ],
   }).compile();
   app=fixture.createNestApplication(new ExpressAdapter());
@@ -50,7 +80,13 @@ suite('sport scope isolation using real PostgreSQL 18 and HTTP query parsing',()
  afterAll(async()=>{
   try{
    if(allowed){
+    await db.record.deleteMany({where:{id:{in:sportRows}}});
+    await db.registration.deleteMany({where:{id:{in:sportRows}}});
+    await db.car.deleteMany({where:{id:{in:sportRows}}});
+    await db.participant.deleteMany({where:{id:{in:sportRows}}});
     await db.stage.deleteMany({where:{seasonId:{in:ids}}});
+    await db.class.deleteMany({where:{id:{in:[classId,extraClassId]}}});
+    await db.direction.deleteMany({where:{id:directionId}});
     await db.season.deleteMany({where:{OR:[{id:{in:ids}},{year:2096,name:'Synthetic new RU'}]}});
     await db.competitionSeries.updateMany({where:{code:{in:['KZ','INT']}},data:{isEnabled:false}});
    }
@@ -125,4 +161,75 @@ suite('sport scope isolation using real PostgreSQL 18 and HTTP query parsing',()
   expect(await db.stage.findUnique({where:{id:stageIds[2]}})).toMatchObject({status:'PUBLISHED'});
   expect(await db.season.findUnique({where:{year:2097}})).toBeNull();
  });
+ it('shared class, results and record projections use series rather than host country',async()=>{
+  for(const i of [0,1]){
+   const classes=await request(app.getHttpServer()).get('/stages/'+stageIds[i]+'/classes').expect('Cache-Control','no-store').expect(200);
+   expect(classes.body.map((row:any)=>row.classId)).toEqual([classId]);
+   const protocol=await request(app.getHttpServer()).get('/results/stage/'+stageIds[i]).expect('Cache-Control','no-store').expect(200);
+   expect(protocol.body.map((row:any)=>row.id)).toEqual([sportRows[i]]);
+   expect(protocol.body[0].records.map((row:any)=>row.id)).toEqual([sportRows[i]]);
+   await request(app.getHttpServer()).get('/results/admin/stage/'+stageIds[i]).expect(200);
+   await request(app.getHttpServer()).get('/results/registration/'+sportRows[i]).expect(200);
+   await request(app.getHttpServer()).get('/results/registration-class/'+sportRows[i]).expect(200);
+   await request(app.getHttpServer()).get('/results/'+sportRows[i]).expect(200);
+  }
+  for(const i of [2,3]){
+   await request(app.getHttpServer()).get('/stages/'+stageIds[i]+'/classes').expect(404);
+   await request(app.getHttpServer()).patch('/stages/'+stageIds[i]+'/classes/'+classId).send({sortOrder:5}).expect(404);
+   await request(app.getHttpServer()).delete('/stages/'+stageIds[i]+'/classes/'+classId).expect(404);
+   await request(app.getHttpServer()).post('/stages/'+stageIds[i]+'/classes').send({classId:extraClassId}).expect(404);
+   await request(app.getHttpServer()).put('/stages/'+stageIds[i]+'/classes').send({classIds:[]}).expect(404);
+   await request(app.getHttpServer()).get('/results/stage/'+stageIds[i]).expect(404);
+   await request(app.getHttpServer()).get('/results/admin/stage/'+stageIds[i]).expect(404);
+   await request(app.getHttpServer()).get('/results/registration/'+sportRows[i]).expect(404);
+   await request(app.getHttpServer()).get('/results/registration-class/'+sportRows[i]).expect(404);
+   await request(app.getHttpServer()).get('/results/'+sportRows[i]).expect(404);
+   await request(app.getHttpServer()).get('/results/admin/'+sportRows[i]).expect(404);
+   await request(app.getHttpServer()).get('/records/'+sportRows[i]).expect(404);
+   expect(await db.stageClass.findUnique({where:{stageId_classId:{stageId:stageIds[i],classId}}})).toMatchObject({isActive:true,sortOrder:0});
+  }
+  await request(app.getHttpServer()).post('/stages/'+stageIds[1]+'/classes').send({classId:extraClassId,scope:'RU'}).expect(201);
+  await request(app.getHttpServer()).patch('/stages/'+stageIds[1]+'/classes/'+extraClassId+'?scope=RU').send({sortOrder:9}).expect(200);
+  await request(app.getHttpServer()).delete('/stages/'+stageIds[1]+'/classes/'+extraClassId).expect(200);
+  const board=await request(app.getHttpServer()).get('/results/season-board').expect(200);
+  expect(board.body).toMatchObject({year:2092,years:[2092,2091]});
+  const records=await request(app.getHttpServer()).get('/records/current').expect('Cache-Control','no-store').expect(200);
+  expect(records.body.map((row:any)=>row.id).sort()).toEqual(sportRows.slice(0,2).sort());
+  const bySeason=await request(app.getHttpServer()).get('/records/season/'+ids[1]).expect(200);
+  expect(bySeason.body.map((row:any)=>row.id)).toEqual([sportRows[1]]);
+  await request(app.getHttpServer()).get('/records/current?scope=KZ').expect(404);
+  // A contradictory denormalized link must not leak on either public projection.
+  await db.record.update({where:{id:sportRows[1]},data:{stageId:stageIds[2]}});
+  try {
+   await request(app.getHttpServer()).get('/records/'+sportRows[1]).expect(404);
+   const protocol=await request(app.getHttpServer()).get('/results/'+sportRows[1]).expect(200);
+   expect(protocol.body.records).toEqual([]);
+  } finally {await db.record.update({where:{id:sportRows[1]},data:{stageId:stageIds[1]}});}
+  // A legacy-corrupted secondary class relation must never expose another series.
+  const crossClass='scope-cross-registration-class';
+  await db.registrationClass.create({data:{id:crossClass,registrationId:sportRows[2],numberId:sportRows[2],classId:extraClassId}});
+  await db.result.update({where:{id:sportRows[1]},data:{registrationClassId:crossClass}});
+  try {
+   await request(app.getHttpServer()).get('/results/'+sportRows[1]).expect(404);
+   await request(app.getHttpServer()).get('/results/admin/'+sportRows[1]).expect(404);
+   await request(app.getHttpServer()).get('/records/'+sportRows[1]).expect(404);
+   const protocol=await request(app.getHttpServer()).get('/results/stage/'+stageIds[1]).expect(200);
+   expect(protocol.body).toEqual([]);
+  } finally {
+   await db.result.update({where:{id:sportRows[1]},data:{registrationClassId:sportRows[1]}});
+   await db.registrationClass.delete({where:{id:crossClass}});
+  }
+  await db.registrationClass.update({where:{id:sportRows[1]},data:{numberId:sportRows[2]}});
+  try {
+   await request(app.getHttpServer()).get('/results/'+sportRows[1]).expect(404);
+   await request(app.getHttpServer()).get('/records/'+sportRows[1]).expect(404);
+  } finally {await db.registrationClass.update({where:{id:sportRows[1]},data:{numberId:sportRows[1]}});}
+  await db.record.update({where:{id:sportRows[1]},data:{seriesCode:'KZ'}});
+  try {
+   await request(app.getHttpServer()).get('/records/'+sportRows[1]).expect(404);
+   const protocol=await request(app.getHttpServer()).get('/results/'+sportRows[1]).expect(200);
+   expect(protocol.body.records).toEqual([]);
+  } finally {await db.record.update({where:{id:sportRows[1]},data:{seriesCode:'RU'}});}
+ });
+
 });

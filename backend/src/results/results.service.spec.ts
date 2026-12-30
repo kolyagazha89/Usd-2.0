@@ -60,9 +60,10 @@ describe('ResultsService', () => {
 
     expect(prisma.result.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: {
+        registrationClass:{registration:{stage:{season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}}},number:{stage:{season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}},registration:{stage:{season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}}}}}, 
         registration: {
           stageId: 'stage-1',
-          stage: { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } },
+          stage: { season:{OR:[{seriesCode:'RU'},{seriesCode:null}]}, isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } },
         },
       },
       include: expect.any(Object),

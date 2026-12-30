@@ -11,6 +11,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 
 export class CreateDirectionDto {
@@ -96,17 +97,32 @@ export class UpdateClassDto {
 }
 
 export class AddStageClassDto {
+  @ValidateIf((_object,value)=>value!==undefined)
+  @IsString()
+  @MaxLength(32)
+  scope?: string;
+
   @IsUUID()
   classId!: string;
 }
 
 export class ReplaceStageClassesDto {
+  @ValidateIf((_object,value)=>value!==undefined)
+  @IsString()
+  @MaxLength(32)
+  scope?: string;
+
   @IsArray()
   @IsUUID('4', { each: true })
   classIds!: string[];
 }
 
 export class UpdateStageClassDto {
+  @ValidateIf((_object,value)=>value!==undefined)
+  @IsString()
+  @MaxLength(32)
+  scope?: string;
+
   @IsOptional()
   @IsInt()
   @Min(0)
