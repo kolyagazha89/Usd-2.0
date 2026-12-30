@@ -171,6 +171,7 @@ echo "$1" >> "$USD_TEST_WORK/releases.log"
 "$USD_TEST_WORK/status-helper" guard "$1"
 [[ "${USD_TEST_FAIL_RELEASE:-0}" != 1 ]]
 sed -i "s/^USD_IMAGE_TAG=.*/USD_IMAGE_TAG=$1/" "$USD_TEST_WORK/deploy.env"
+printf '%s\n' "$1" > "$USD_TEST_WORK/state/deployed-sha"
 SH
 cat > "$WORK/safe-schema-migration" <<'SH'
 #!/usr/bin/env bash
@@ -323,6 +324,8 @@ assert_reason BACKUP_STORAGE_UNAVAILABLE
 export USD_TEST_FAIL_MEDIA=1
 bash "$WORK/builder" > "$WORK/media-failure.log" 2>&1
 grep -q 'Second-disk media snapshot failed' "$WORK/media-failure.log"
+assert_reason BACKUP_ATTEMPT_CONSUMED
+python3 -c 'import json,sys;r=json.load(open(sys.argv[1]));assert r["phase"]=="blocked" and r["retryable"] is False,r' "$WORK/public-status/status.json"
 [[ ! -f "$WORK/releases.log" && ! -f "$WORK/state/failed-release-sha" ]]
 unset USD_TEST_FAIL_MEDIA
 media_before="$(wc -l < "$WORK/media.log")"
@@ -377,6 +380,27 @@ bash "$WORK/builder" > "$WORK/pruned-image.log"
 [[ "$(grep -c '^pull ' "$WORK/docker.log")" == "$((pull_lines + 2))" ]]
 unset USD_TEST_MISSING_IMAGE
 assert_reason ALREADY_CURRENT
+# A same-tag image is not a trusted deployed release when the schema pin or
+# durable release marker disagrees, even if public/container probes pass.
+printf '%040d\n' 1 > "$WORK/state/schema-pin"
+if bash "$WORK/builder" > "$WORK/current-wrong-schema.log" 2>&1; then exit 1; fi
+assert_reason CURRENT_RELEASE_INCONSISTENT
+printf '%s\n' "$SCHEMA" > "$WORK/state/schema-pin"
+rm "$WORK/state/deployed-sha"
+if bash "$WORK/builder" > "$WORK/current-missing-marker.log" 2>&1; then exit 1; fi
+assert_reason CURRENT_RELEASE_INCONSISTENT
+printf '%s\n' "$OLD" > "$WORK/state/deployed-sha"
+if bash "$WORK/builder" > "$WORK/current-wrong-marker.log" 2>&1; then exit 1; fi
+assert_reason CURRENT_RELEASE_INCONSISTENT
+printf '%s\n' "$NEW" > "$WORK/state/deployed-sha"
+chmod 666 "$WORK/state/deployed-sha"
+if bash "$WORK/builder" > "$WORK/current-untrusted-marker.log" 2>&1; then exit 1; fi
+assert_reason CURRENT_RELEASE_INCONSISTENT
+chmod 644 "$WORK/state/deployed-sha"
+printf '%s\n' "$NEW" > "$WORK/state/failed-release-sha"
+if bash "$WORK/builder" > "$WORK/current-quarantined.log" 2>&1; then exit 1; fi
+assert_reason QUARANTINED
+rm "$WORK/state/failed-release-sha"
 USD_TEST_FAIL_ID_INSPECT=1 bash "$WORK/builder" > "$WORK/failed-id-inspection.log" 2>&1 && exit 1
 assert_reason CURRENT_RELEASE_INCONSISTENT
 USD_TEST_RUNNING_SHA="$OLD" bash "$WORK/builder" > "$WORK/interrupted-release.log" 2>&1 && exit 1
@@ -390,18 +414,19 @@ export USD_TEST_BUSY_RELEASE=1
 lines="$(wc -l < "$WORK/releases.log")"
 bash "$WORK/builder" > "$WORK/lock-contention.log" 2>&1
 grep -q "automatic repeat is blocked" "$WORK/lock-contention.log"
+assert_reason BACKUP_ATTEMPT_CONSUMED
 [[ ! -f "$WORK/state/failed-release-sha" ]]
 [[ "$(wc -l < "$WORK/releases.log")" == "$lines" ]]
 unset USD_TEST_BUSY_RELEASE
 # The release helper returns 76 when no image/config switch occurred. A
-# failed backup or isolated restore must remain retryable (with the gates
-# checked again), rather than poisoning the current SHA forever.
+# failed backup or isolated restore may be explicitly reviewed for retry;
+# the automatic timer must not advertise retryability after consumption.
 reset_budget_fixture
 export USD_TEST_FAIL_PRE_SWITCH=1
 lines="$(wc -l < "$WORK/releases.log")"
 bash "$WORK/builder" > "$WORK/preswitch-retry.log" 2>&1
 grep -q 'USD_DEPLOY_RETRYABLE' "$WORK/preswitch-retry.log"
-assert_reason PRE_SWITCH_RETRY
+assert_reason BACKUP_ATTEMPT_CONSUMED
 [[ ! -f "$WORK/state/failed-release-sha" ]]
 [[ "$(wc -l < "$WORK/releases.log")" -eq "$((lines+1))" ]]
 unset USD_TEST_FAIL_PRE_SWITCH

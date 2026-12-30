@@ -11,6 +11,7 @@ import {marketPilotEnabled} from '../market/market-reservation.service';
 import {fullTeamManagement} from '../teams/team-management.service';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import * as crypto from 'crypto';
+import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { MediaTargetType } from './media-target-type';
 import { teamPostIdFromAssetKey, teamPhotoKeys } from '../teams/team-photo-keys';
@@ -367,24 +368,24 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  private async isPublishedRulesDocument(targetId: string) {
+  private async isPublishedRulesDocument(targetId: string, db: Prisma.TransactionClient = this.prisma) {
     if(isManagedEditorialPhoto(targetId)){
-      const row=await this.prisma.siteSettings.findUnique({where:{id:'default'},select:{news:true,navigation:true}});
+      const row=await db.siteSettings.findUnique({where:{id:'default'},select:{news:true,navigation:true}});
       return newsPhotoIsPublic(row?.news,targetId,featureEnabled('wiki',featureControlsFromNavigation(row?.navigation)));
     }
     if(isGaragePhotoTarget(targetId)){
-      if(!await siteFeatureEnabled(this.prisma,'communityFollows'))return false;
+      if(!await siteFeatureEnabled(db,'communityFollows'))return false;
       const id=garagePhotoEntryId(targetId);
       if(!id)return false;
       const [entry,settings]=await Promise.all([
-        this.prisma.garageJournalEntry.findFirst({where:{id,status:'PUBLISHED',publishedAt:{not:null}},select:{
+        db.garageJournalEntry.findFirst({where:{id,status:'PUBLISHED',publishedAt:{not:null}},select:{
           id:true,body:true,blocks:true,ownerParticipantId:true,submittedPublicationVersion:true,
           car:{select:{participantId:true,isActive:true,isPublic:true,participant:{select:{
             isPublic:true,publicationConsent:true,publicationConsentAt:true,publicationConsentVersion:true,
             publicationRestrictions:true,mergeAsSource:{select:{targetId:true}},
           }}}},
         }}),
-        this.prisma.siteSettings.findUnique({where:{id:'default'},select:{legal:true}}),
+        db.siteSettings.findUnique({where:{id:'default'},select:{legal:true}}),
       ]);
       const version=publicationVersion(settings?.legal);
       return Boolean(entry&&entry.ownerParticipantId===entry.car.participantId&&canPublishGarageJournal(entry.car,version)&&
@@ -393,17 +394,17 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (targetId.startsWith('team-post-')) {
-      if (!(await fullTeamManagement(this.prisma))) return false;
+      if (!(await fullTeamManagement(db))) return false;
       const postId = teamPostIdFromAssetKey(targetId);
       if (!postId) return false;
-      const post = await this.prisma.teamPost.findFirst({
+      const post = await db.teamPost.findFirst({
         where: { id: postId, status: 'PUBLISHED' },
         select: { images: true },
       });
       return post ? teamPhotoKeys(post.images).includes(targetId) : false;
     }
     if (targetId.startsWith('legal-document-')) {
-      const row = await this.prisma.siteSettings.findUnique({ where: { id: 'default' }, select: { legal: true } });
+      const row = await db.siteSettings.findUnique({ where: { id: 'default' }, select: { legal: true } });
       const legal = row?.legal as Record<string, any> | null;
       const attached = legal?.documents && typeof legal.documents === 'object'
         ? Object.values(legal.documents).some((document: any) => document?.targetId === targetId)
@@ -411,7 +412,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
       return legal?.legalApproved === true && attached;
     }
     if (!targetId.startsWith('rules-draft-')) return true;
-    const row = await this.prisma.siteSettings.findUnique({ where: { id: 'default' }, select: { registration: true } });
+    const row = await db.siteSettings.findUnique({ where: { id: 'default' }, select: { registration: true } });
     const registration = row?.registration as Record<string, any> | null;
     const rules = registration?.rulesDocument;
     return rules?.published?.targetId === targetId ||
@@ -501,6 +502,35 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     throw new ServiceUnavailableException('Временная ошибка чтения медиафайла');
   }
 
+  /** A probe does not need to allocate an image. Only fall back to the existing
+   * bounded GET if the storage metadata cannot describe the decoded body. */
+  private async readStoredMediaLength(key:string):Promise<number> {
+    for(let attempt=1;attempt<=2;attempt++){
+      try{
+        const response=await fetch(this.presignedUrl('HEAD',key,null,60),{method:'HEAD',signal:AbortSignal.timeout(7000)});
+        await response.body?.cancel();
+        if(!response.ok){
+          if(response.status===404)throw new NotFoundException('Медиафайл не найден в хранилище');
+          if(![429,500,502,503,504].includes(response.status))throw new ServiceUnavailableException('Хранилище вернуло ошибку чтения');
+          throw new Error('Transient storage HEAD failure');
+        }
+        const header=response.headers.get('content-length'),encoding=response.headers.get('content-encoding');
+        if(header===null || encoding && encoding.toLowerCase()!=='identity')return (await this.readStoredMedia(key)).length;
+        const length=Number(header);
+        if(!/^\d+$/.test(header)||!Number.isSafeInteger(length)||length<=0||length>MAX_IMAGE_BYTES)throw new BadRequestException('Некорректный размер медиафайла');
+        return length;
+      }catch(error){
+        if(error instanceof BadRequestException||error instanceof NotFoundException||error instanceof ServiceUnavailableException)throw error;
+        if(attempt===2){
+          this.logger.error('RustFS media HEAD failed after two bounded reads');
+          throw new ServiceUnavailableException('Временная ошибка чтения медиафайла');
+        }
+        this.logger.warn('Transient RustFS media HEAD failure; retrying once');
+      }
+    }
+    throw new ServiceUnavailableException('Временная ошибка чтения медиафайла');
+  }
+
   async getPrivateMediaFile(userId: string, role: string, targetType: MediaTargetType, targetId: string, canManageSiteAssets = false) {
     if (!Object.values(MediaTargetType).includes(targetType)) throw new BadRequestException('Неизвестный тип медиа');
     if (targetType === PROOF_TYPE) {
@@ -534,6 +564,18 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getPublicMediaFile(targetType: MediaTargetType, targetId: string) {
+    return this.readAuthorizedPublicMedia(targetType,targetId,key=>this.readStoredMedia(key));
+  }
+
+  async getPublicMediaMetadata(targetType: MediaTargetType,targetId: string) {
+    if(targetType!==MediaTargetType.PARTICIPANT_PHOTO&&targetType!==MediaTargetType.CAR_PHOTO)throw new ForbiddenException('Публичная проверка этого типа файлов запрещена');
+    const {body:length,contentType}=await this.readAuthorizedPublicMedia(targetType,targetId,key=>this.readStoredMediaLength(key));
+    return {length,contentType};
+  }
+
+  // GET and HEAD use the exact same visibility, selection and fresh authority
+  // check. No transaction is held across either kind of storage request.
+  private async readAuthorizedPublicMedia<T>(targetType: MediaTargetType,targetId:string,read:(key:string)=>Promise<T>) {
     if(targetType===MediaTargetType.SITE_ASSET&&isMarketPhotoTarget(targetId)){
       const id=marketPhotoProduct(targetId);
       if(!id)throw new NotFoundException('Фотография товара недоступна');
@@ -542,7 +584,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
       if(realStockEnabled()){
         const upload=await readCommercialPublicMarketPhoto(this.prisma,targetId);
         if(!upload)throw new NotFoundException('Фотография товара недоступна');
-        return {body:await this.readStoredMedia(upload.objectKey),contentType:upload.contentType};
+        return {body:await read(upload.objectKey),contentType:upload.contentType};
       }
       if(!await marketPilotEnabled(this.prisma)||(await getMarketStorefront(this.prisma)).storefrontPaused)throw new NotFoundException('Фотография товара недоступна');
       const activeSku={isActive:true,currency:'RUB'} as const;
@@ -557,26 +599,75 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
       const usable=(upload:NonNullable<typeof product>['coverUpload'])=>upload?.targetId===targetId&&upload.targetType===targetType&&upload.completedAt&&marketPhotoContentTypes.includes(upload.contentType);
       const upload=usable(product?.coverUpload??null)?product!.coverUpload:product?.colorMedia?.find(row=>colors.has(row.colorKey)&&usable(row.photoUpload))?.photoUpload;
       if(!upload)throw new NotFoundException('Фотография товара недоступна');
-      return {body:await this.readStoredMedia(upload.objectKey),contentType:upload.contentType};
+      return {body:await read(upload.objectKey),contentType:upload.contentType};
     }
+    if (targetType !== MediaTargetType.SITE_ASSET && targetType !== MediaTargetType.PARTICIPANT_PHOTO && targetType !== MediaTargetType.CAR_PHOTO)
+      throw new ForbiddenException('Публичная выдача этого типа файлов запрещена');
+    const revocable = targetType === MediaTargetType.PARTICIPANT_PHOTO || targetType === MediaTargetType.CAR_PHOTO ||
+      (targetType === MediaTargetType.SITE_ASSET && (targetId.startsWith('team-post-') || isGaragePhotoTarget(targetId) || isManagedEditorialPhoto(targetId)));
+    if (!revocable) {
+      await this.assertPublicMediaAuthority(this.prisma,targetType,targetId);
+      const upload=targetType===MediaTargetType.SITE_ASSET&&isGaragePhotoTarget(targetId)
+        ?await this.prisma.garageJournalPhotoUpload.findFirst({
+          where:{targetId,completedAt:{not:null},entryId:{not:null}},select:{objectKey:true,contentType:true},
+        })
+        :await this.prisma.mediaUpload.findFirst({
+        where: { targetType, targetId, completedAt: { not: null } },
+        orderBy: [{ completedAt: 'desc' }, { createdAt: 'desc' }],
+        select: { objectKey: true, contentType: true },
+      });
+      if (!upload) throw new BadRequestException('Файл не найден');
+      const body = await read(upload.objectKey);
+      return { body, contentType: upload.contentType };
+
+    }
+    const selected = await this.prisma.$transaction(async db => {
+      await this.assertPublicMediaAuthority(db,targetType,targetId);
+      return this.selectRevocablePublicUpload(db,targetType,targetId);
+    }, {isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+    if (!selected) throw new BadRequestException('Файл не найден');
+    // A failed read can itself disclose storage state. Hold its outcome until a
+    // fresh authorization snapshot confirms that the same upload remains public.
+    let outcome:{ok:true;body:T}|{ok:false;error:unknown};
+    try { outcome={ok:true,body:await read(selected.objectKey)}; }
+    catch(error) { outcome={ok:false,error}; }
+    // Recheck both even on storage failure; no transaction spans storage I/O.
+    await this.prisma.$transaction(async db => {
+      await this.assertPublicMediaAuthority(db,targetType,targetId);
+      const current = await this.selectRevocablePublicUpload(db,targetType,targetId);
+      if (!current || current.id !== selected.id || current.objectKey !== selected.objectKey || current.contentType !== selected.contentType)
+        throw new NotFoundException('Фотография не найдена');
+    }, {isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+    if(!outcome.ok)throw outcome.error;
+    return {body:outcome.body, contentType:selected.contentType};
+  }
+
+  private selectRevocablePublicUpload(db:Prisma.TransactionClient,targetType:typeof MediaTargetType.SITE_ASSET | typeof MediaTargetType.PARTICIPANT_PHOTO | typeof MediaTargetType.CAR_PHOTO,targetId:string) {
+    const select={id:true,objectKey:true,contentType:true} as const;
+    return targetType===MediaTargetType.SITE_ASSET && isGaragePhotoTarget(targetId)
+      ? db.garageJournalPhotoUpload.findFirst({where:{targetId,completedAt:{not:null},entryId:{not:null}},select})
+      : db.mediaUpload.findFirst({where:{targetType,targetId,completedAt:{not:null}},orderBy:[{completedAt:'desc'},{createdAt:'desc'}],select});
+  }
+
+  private async assertPublicMediaAuthority(db:Prisma.TransactionClient,targetType:MediaTargetType,targetId:string) {
     if (targetType === MediaTargetType.SITE_ASSET) {
-      if (!(await this.isPublishedRulesDocument(targetId))) {
+      if (!(await this.isPublishedRulesDocument(targetId, db))) {
         if(isGaragePhotoTarget(targetId)||isManagedEditorialPhoto(targetId))throw new NotFoundException('Фотография не найдена');
         throw new ForbiddenException('Регламент ещё не опубликован');
       }
     } else if (targetType === MediaTargetType.PARTICIPANT_PHOTO) {
-      const settings = await this.prisma.siteSettings.findUnique({
+      const settings = await db.siteSettings.findUnique({
         where: { id: 'default' }, select: { legal: true },
       });
       const version = publicationVersion(settings?.legal);
-      const participant = await this.prisma.participant.findFirst({
+      const participant = await db.participant.findFirst({
         where: { id: targetId, isPublic: true },
         select: { isPublic: true, publicationConsent: true, publicationConsentAt: true, publicationConsentVersion: true, publicationRestrictions: true },
       });
       if (!mayPublish(participant, 'profilePhoto', version) || !mayPublish(participant, 'identity', version)) {
         // Old merged IDs retain their image only while the canonical participant
         // explicitly authorizes this category on the current legal version.
-        const alias = await this.prisma.participantMergeRedirect.findUnique({
+        const alias = await db.participantMergeRedirect.findUnique({
           where: { sourceId: targetId },
           select: { target: { select: {
             isPublic: true, publicationConsent: true, publicationConsentAt: true, publicationConsentVersion: true, publicationRestrictions: true,
@@ -587,11 +678,11 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
         }
       }
     } else if (targetType === MediaTargetType.CAR_PHOTO) {
-      const settings = await this.prisma.siteSettings.findUnique({
+      const settings = await db.siteSettings.findUnique({
         where: { id: 'default' }, select: { legal: true },
       });
       const version = publicationVersion(settings?.legal);
-      const car = await this.prisma.car.findFirst({
+      const car = await db.car.findFirst({
         where: { id: targetId, isActive: true, isPublic: true, participant: { isPublic: true } },
         select: { participant: { select: {
           isPublic: true, publicationConsent: true, publicationConsentAt: true, publicationConsentVersion: true, publicationRestrictions: true,
@@ -604,18 +695,6 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     } else {
       throw new ForbiddenException('Публичная выдача этого типа файлов запрещена');
     }
-    const upload=targetType===MediaTargetType.SITE_ASSET&&isGaragePhotoTarget(targetId)
-      ?await this.prisma.garageJournalPhotoUpload.findFirst({
-        where:{targetId,completedAt:{not:null},entryId:{not:null}},select:{objectKey:true,contentType:true},
-      })
-      :await this.prisma.mediaUpload.findFirst({
-      where: { targetType, targetId, completedAt: { not: null } },
-      orderBy: [{ completedAt: 'desc' }, { createdAt: 'desc' }],
-      select: { objectKey: true, contentType: true },
-    });
-    if (!upload) throw new BadRequestException('Файл не найден');
-    const body = await this.readStoredMedia(upload.objectKey);
-    return { body, contentType: upload.contentType };
   }
 
   async getSignedViewUrl(userId: string, role: string, targetType: MediaTargetType, targetId: string, canManageSiteAssets = false) {

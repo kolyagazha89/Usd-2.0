@@ -185,6 +185,21 @@ OLD_TAG="$(sed -n -E 's/^USD_IMAGE_TAG=([a-f0-9]{40})$/\1/p' "$DEPLOY_ENV")"
 if [[ "$OLD_TAG" == "$SHA" ]]; then
   # .env can advance before containers during an interrupted release. Prove
   # actual identities and public revision instead of silently accepting it.
+  deployed="$STATE_DIR/deployed-sha"
+  if [[ "$schema_change" != 0 || ! -f "$deployed" || -L "$deployed" || "$(stat -c %u "$deployed" 2>/dev/null)" != 0 ]] ||
+     (( (8#$(stat -c %a "$deployed" 2>/dev/null || echo 777) & 022) != 0 )) ||
+     [[ "$(cat "$deployed")" != "$SHA" ]]; then
+    echo 'Current tag does not prove a trusted deployed revision and approved schema' >&2
+    finish CURRENT_RELEASE_INCONSISTENT; exit 1
+  fi
+  failed="$STATE_DIR/failed-release-sha"
+  if [[ -e "$failed" || -L "$failed" ]]; then
+    if [[ ! -f "$failed" || -L "$failed" || "$(stat -c %u "$failed" 2>/dev/null)" != 0 ]] ||
+       (( (8#$(stat -c %a "$failed" 2>/dev/null || echo 777) & 022) != 0 )) ||
+       [[ "$(cat "$failed")" == "$SHA" ]]; then
+      finish QUARANTINED; exit 1
+    fi
+  fi
   current_ok=1
   for service in api frontend; do
     ids="$(docker ps -q --filter label=com.docker.compose.project=usd-home --filter "label=com.docker.compose.service=$service")" || ids=''
@@ -379,15 +394,20 @@ else
 fi
 publish BACKING_UP
 /usr/local/libexec/usd-verify-second-disk-media-backup "media${SHA}$(date -u +%Y%m%dT%H%M%SZ)$$" ||
-  { echo "Second-disk media snapshot failed; release deferred" >&2; finish BACKUP_NOT_READY; exit 0; }
+  { echo "Second-disk media snapshot failed; release deferred" >&2; finish BACKUP_ATTEMPT_CONSUMED; exit 0; }
 # Recheck branch tip after backup policy verification.
 remote_main="$(git -C "$SOURCE_DIR" ls-remote --exit-code origin refs/heads/main)" || {
-  echo "Cannot recheck main after media backup; deferring release" >&2
-  finish SOURCE_UNAVAILABLE
+  echo "Cannot recheck main after media backup; reviewed retry required" >&2
+  finish BACKUP_ATTEMPT_CONSUMED
   exit 0
 }
 latest_main="$(awk '$2 == "refs/heads/main" {print $1}' <<< "$remote_main")"
-if [[ ! "$latest_main" =~ ^[0-9a-f]{40}$ || "$latest_main" != "$SHA" ]]; then
+if [[ ! "$latest_main" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "Main became unverifiable during media backup; reviewed retry required" >&2
+  finish BACKUP_ATTEMPT_CONSUMED
+  exit 0
+fi
+if [[ "$latest_main" != "$SHA" ]]; then
   echo "Main moved or became unverifiable during media backup; deferring stale release" >&2
   finish MAIN_ADVANCED
   exit 0
@@ -403,12 +423,14 @@ if [[ "$schema_change" == 1 ]]; then
   # deployed source and DB container ID. No live schema is changed until PASS.
   publish RESTORING_BACKUP
   USD_DEPLOY_LOCK_HELD=1 USD_LOCAL_SECOND_DISK_APPROVED=1 /usr/local/sbin/usd-release-approved "$SHA" --preflight-only ||
-    { echo "Automatic schema backup/restore preflight failed" >&2; finish RESTORE_REHEARSAL_FAILED; exit 1; }
+    { echo "Automatic schema backup/restore preflight failed" >&2; finish BACKUP_ATTEMPT_CONSUMED; exit 1; }
   # A newer main SHA after the slow backup/restore must not authorize
   # migrating a stale candidate. This is a read-only ref check.
   post_preflight_main="$(git -C "$SOURCE_DIR" ls-remote --exit-code origin refs/heads/main)" ||
-    { echo "Cannot recheck main after schema preflight; migration deferred" >&2; finish SOURCE_UNAVAILABLE; exit 0; }
+    { echo "Cannot recheck main after schema preflight; migration deferred" >&2; finish BACKUP_ATTEMPT_CONSUMED; exit 0; }
   post_preflight_sha="$(awk '$2 == "refs/heads/main" {print $1}' <<< "$post_preflight_main")"
+  [[ "$post_preflight_sha" =~ ^[a-f0-9]{40}$ ]] ||
+    { echo "Main became unverifiable after schema preflight; reviewed retry required" >&2; finish BACKUP_ATTEMPT_CONSUMED; exit 0; }
   [[ "$post_preflight_sha" == "$SHA" ]] ||
     { echo "Main advanced during schema preflight; migration deferred" >&2; finish MAIN_ADVANCED; exit 0; }
   # Never attempt database rollback: migrations are forward-only. An apply
@@ -461,16 +483,16 @@ else
   if [[ "$status" == 75 ]]; then
     echo "Release deferred after retained backup; automatic repeat is blocked by the durable attempt budget" >&2
     rm -f "$STATE_DIR/failed-release-sha"
-    finish RELEASE_BUSY
+    finish BACKUP_ATTEMPT_CONSUMED
     exit 0
   fi
   if [[ "$status" == 76 ]]; then
     # The root-owned release helper confirmed that its production .env
-    # was NEVER switched. Re-evaluate signatures, CI and all backup gates
-    # next timer tick. Post-switch failure remains quarantined below.
+    # was NEVER switched. A reviewed retry, not an automatic timer retry,
+    # may re-evaluate all gates. Post-switch failure remains quarantined below.
     echo "USD_DEPLOY_RETRYABLE: protected pre-switch failure; one explicitly reviewed owner-approved retry may be available" >&2
     rm -f "$STATE_DIR/failed-release-sha"
-    finish PRE_SWITCH_RETRY
+    finish BACKUP_ATTEMPT_CONSUMED
     exit 0
   fi
   if [[ ! -f "$STATE_DIR/failed-release-sha" || "$(cat "$STATE_DIR/failed-release-sha")" != "$SHA" ]]; then

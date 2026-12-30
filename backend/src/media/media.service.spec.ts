@@ -82,6 +82,100 @@ describe('MediaService media library', () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
+  it.each(['ready','revoked','replaced','deleted'])('HEAD revalidates the selected participant upload without a storage GET (%s)',async change=>{
+    const legal={legalApproved:true,legalVersion:'1',documents:{photoProfileConsent:{targetId:'legal-document-photoProfileConsent-test',url:'/doc'}}};
+    let allowed=true;
+    let selected:any={id:'old-upload',objectKey:'old-key',contentType:'image/png'};
+    prisma.siteSettings.findUnique.mockResolvedValue({legal});
+    prisma.participant.findFirst=jest.fn(async()=>({isPublic:allowed,publicationConsentAt:new Date(),publicationConsentVersion:'publication-v1@legal-document-photoProfileConsent-test',publicationConsent:{identity:true,profilePhoto:true}}));
+    prisma.mediaUpload.findFirst.mockImplementation(async()=>selected);
+    global.fetch=jest.fn(async()=>{
+      if(change==='revoked')allowed=false;
+      if(change==='replaced')selected={id:'new-upload',objectKey:'new-key',contentType:'image/png'};
+      if(change==='deleted')selected=null;
+      return new Response(null,{status:200,headers:{'content-length':String(10*1024*1024)}});
+    }) as typeof fetch;
+    const pending=service.getPublicMediaMetadata(MediaTargetType.PARTICIPANT_PHOTO,'person');
+    if(change==='ready')await expect(pending).resolves.toEqual({length:10*1024*1024,contentType:'image/png'});
+    else await expect(pending).rejects.toBeInstanceOf(change==='revoked'?ForbiddenException:NotFoundException);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(global.fetch).toHaveBeenCalledWith(expect.any(String),expect.objectContaining({method:'HEAD'}));
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+  });
+
+  const failedRevocableReads=(['HEAD','GET'] as const).flatMap(method=>
+    (['unchanged','revoked','replaced','deleted'] as const).flatMap(change=>
+      (['missing','oversize','unavailable'] as const).map(failure=>({method,change,failure}))));
+  it.each(failedRevocableReads)('rechecks authority even on $method storage failure ($change, $failure)',async ({method,change,failure})=>{
+    const legal={legalApproved:true,legalVersion:'1',documents:{photoProfileConsent:{targetId:'legal-document-photoProfileConsent-test',url:'/doc'}}};
+    let allowed=true;
+    let selected:any={id:'old-upload',objectKey:'old-key',contentType:'image/png'};
+    prisma.siteSettings.findUnique.mockResolvedValue({legal});
+    prisma.participant.findFirst=jest.fn(async()=>({isPublic:allowed,publicationConsentAt:new Date(),publicationConsentVersion:'publication-v1@legal-document-photoProfileConsent-test',publicationConsent:{identity:true,profilePhoto:true}}));
+    prisma.mediaUpload.findFirst.mockImplementation(async()=>selected);
+    global.fetch=jest.fn(async()=>{
+      if(change==='revoked')allowed=false;
+      if(change==='replaced')selected={id:'new-upload',objectKey:'new-key',contentType:'image/png'};
+      if(change==='deleted')selected=null;
+      return failure==='oversize'?new Response(null,{status:200,headers:{'content-length':'10485761'}}):new Response(null,{status:failure==='missing'?404:503});
+    }) as typeof fetch;
+    const pending=method==='HEAD'?service.getPublicMediaMetadata(MediaTargetType.PARTICIPANT_PHOTO,'person'):service.getPublicMediaFile(MediaTargetType.PARTICIPANT_PHOTO,'person');
+    const expected=change==='revoked'?{status:403,message:'Публичное фото участника недоступно'}:
+      change==='replaced'||change==='deleted'?{status:404,message:'Фотография не найдена'}:
+      failure==='missing'?{status:404,message:'Медиафайл не найден в хранилище'}:
+      failure==='oversize'?{status:400,message:'Некорректный размер медиафайла'}:
+      {status:503,message:'Временная ошибка чтения медиафайла'};
+    await expect(pending).rejects.toMatchObject(expected);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(global.fetch).toHaveBeenCalledTimes(failure==='unavailable'?2:1);
+    expect(global.fetch).toHaveBeenLastCalledWith(expect.any(String),expect.objectContaining({method}));
+  });
+
+  it('does not probe storage for a participant already private or an unsupported proof',async()=>{
+    prisma.siteSettings.findUnique.mockResolvedValue({legal:{}});
+    prisma.participant.findFirst=jest.fn().mockResolvedValue(null);
+    await expect(service.getPublicMediaMetadata(MediaTargetType.PARTICIPANT_PHOTO,'person')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.getPublicMediaMetadata(MediaTargetType.EXTERNAL_ACHIEVEMENT_PROOF,'proof')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(global.fetch).not.toHaveBeenCalled();expect(prisma.mediaUpload.findFirst).not.toHaveBeenCalled();
+  });
+
+  it.each([404,503])('HEAD respects bounded retry and missing status %s without any GET',async status=>{
+    prisma.siteSettings.findUnique.mockResolvedValue({legal:{legalApproved:true,legalVersion:'1',documents:{photoProfileConsent:{targetId:'legal-document-photoProfileConsent-car',url:'/doc'}}}});
+    prisma.car.findFirst=jest.fn().mockResolvedValue({participant:{isPublic:true,publicationConsentAt:new Date(),publicationConsentVersion:'publication-v1@legal-document-photoProfileConsent-car',publicationConsent:{identity:true,car:true,carPhoto:true}}});
+    prisma.mediaUpload.findFirst.mockResolvedValue({id:'car-upload',objectKey:'key',contentType:'image/png'});
+    global.fetch=jest.fn(async()=>new Response(null,{status})) as typeof fetch;
+    await expect(service.getPublicMediaMetadata(MediaTargetType.CAR_PHOTO,'car')).rejects.toMatchObject({status});
+    expect(global.fetch).toHaveBeenCalledTimes(status===404?1:2);
+    expect(global.fetch).toHaveBeenLastCalledWith(expect.any(String),expect.objectContaining({method:'HEAD'}));
+  });
+
+  it.each(['0','10485761','-1','NaN'])('rejects impossible HEAD metadata length %s without buffering',async length=>{
+    prisma.siteSettings.findUnique.mockResolvedValue({legal:{legalApproved:true,legalVersion:'1',documents:{photoProfileConsent:{targetId:'legal-document-photoProfileConsent-car',url:'/doc'}}}});
+    prisma.car.findFirst=jest.fn().mockResolvedValue({participant:{isPublic:true,publicationConsentAt:new Date(),publicationConsentVersion:'publication-v1@legal-document-photoProfileConsent-car',publicationConsent:{identity:true,car:true,carPhoto:true}}});
+    prisma.mediaUpload.findFirst.mockResolvedValue({id:'car-upload',objectKey:'key',contentType:'image/png'});
+    global.fetch=jest.fn(async()=>new Response(null,{status:200,headers:{'content-length':length}})) as typeof fetch;
+    await expect(service.getPublicMediaMetadata(MediaTargetType.CAR_PHOTO,'car')).rejects.toMatchObject({status:400});
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to bounded GET only when HEAD cannot establish the decoded length',async()=>{
+    prisma.siteSettings.findUnique.mockResolvedValue({legal:{legalApproved:true,legalVersion:'1',documents:{photoProfileConsent:{targetId:'legal-document-photoProfileConsent-car',url:'/doc'}}}});
+    prisma.car.findFirst=jest.fn().mockResolvedValue({participant:{isPublic:true,publicationConsentAt:new Date(),publicationConsentVersion:'publication-v1@legal-document-photoProfileConsent-car',publicationConsent:{identity:true,car:true,carPhoto:true}}});
+    prisma.mediaUpload.findFirst.mockResolvedValue({id:'car-upload',objectKey:'key',contentType:'image/png'});
+    global.fetch=jest.fn(async (_url:unknown,init?:RequestInit)=>init?.method==='HEAD'?new Response(null,{status:200}):new Response(Buffer.from('test'),{status:200})) as typeof fetch;
+    await expect(service.getPublicMediaMetadata(MediaTargetType.CAR_PHOTO,'car')).resolves.toEqual({length:4,contentType:'image/png'});
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(global.fetch).toHaveBeenLastCalledWith(expect.any(String),expect.objectContaining({method:'GET'}));
+  });
+
+  it('rejects unsupported public proof targets before any authority, upload or storage query', async () => {
+    await expect(service.getPublicMediaFile('EXTERNAL_ACHIEVEMENT_PROOF','proof-id')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.siteSettings.findUnique).not.toHaveBeenCalled();
+    expect(prisma.mediaUpload.findFirst).not.toHaveBeenCalled();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
   it('blocks direct access to a legal DOCX until it is attached and approved', async () => {
     const targetId = 'legal-document-privacyPolicy-random-id';
     prisma.siteSettings.findUnique.mockResolvedValue({
@@ -194,12 +288,41 @@ describe('MediaService media library', () => {
     });
   });
 
+  it.each(['revoked','replaced','deleted'])('never returns buffered public participant bytes after %s',async change=>{
+    const legal={legalApproved:true,legalVersion:'1',documents:{photoProfileConsent:{targetId:'legal-document-photoProfileConsent-test',url:'/doc'}}};
+    let allowed=true;
+    let selected:any={id:'old-upload',objectKey:'old-key',contentType:'image/png'};
+    prisma.siteSettings.findUnique.mockResolvedValue({legal});
+    prisma.participant.findFirst=jest.fn(async()=>({isPublic:allowed,publicationConsentAt:new Date(),publicationConsentVersion:'publication-v1@legal-document-photoProfileConsent-test',publicationConsent:{identity:true,profilePhoto:true}}));
+    prisma.mediaUpload.findFirst.mockImplementation(async()=>selected);
+    let resolveRead!: (value:Buffer)=>void;
+    let started!: ()=>void;
+    const reading=new Promise<void>(resolve=>{started=resolve});
+    (service as any).readStoredMedia=jest.fn(()=>new Promise<Buffer>(resolve=>{resolveRead=resolve;started()}));
+    const pending=service.getPublicMediaFile(MediaTargetType.PARTICIPANT_PHOTO,'person');
+    await reading;
+    if(change==='revoked') allowed=false;
+    if(change==='replaced') selected={id:'new-upload',objectKey:'new-key',contentType:'image/png'};
+    if(change==='deleted') selected=null;
+    resolveRead(Buffer.from('OLD BYTES'));
+    await expect(pending).rejects.toBeInstanceOf(change==='revoked'?ForbiddenException:NotFoundException);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+  });
+
   it('never exposes an alias photo if the canonical profile is private',async()=>{
     prisma.participantMergeRedirect={findUnique:jest.fn(async()=>({target:{isPublic:false}}))};
     prisma.participant.findFirst=jest.fn(async()=>null);
     await expect(service.getPublicMediaFile(MediaTargetType.PARTICIPANT_PHOTO,'old-profile'))
       .rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.mediaUpload.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('rechecks car consent after a buffered read',async()=>{
+    prisma.siteSettings.findUnique.mockResolvedValue({legal:{legalApproved:true,legalVersion:'1',documents:{photoProfileConsent:{targetId:'legal-document-photoProfileConsent-car',url:'/doc'}}}});
+    prisma.car.findFirst=jest.fn().mockResolvedValue({participant:{isPublic:true,publicationConsentAt:new Date(),publicationConsentVersion:'publication-v1@legal-document-photoProfileConsent-car',publicationConsent:{identity:true,car:true,carPhoto:true}}});
+    prisma.mediaUpload.findFirst.mockResolvedValue({id:'car-upload',objectKey:'private',contentType:'image/png'});
+    (service as any).readStoredMedia=jest.fn(async()=>{prisma.car.findFirst.mockResolvedValue(null);return Buffer.from('old');});
+    await expect(service.getPublicMediaFile(MediaTargetType.CAR_PHOTO,'car')).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('lets the canonical owner read (but not upload to) an old archived avatar reference',async()=>{
@@ -291,6 +414,15 @@ describe('MediaService media library', () => {
     prisma.participant.findFirst = jest.fn().mockResolvedValue(null);
     await expect(service.getPrivateMediaFile('other-user', 'PARTICIPANT', MediaTargetType.PARTICIPANT_PHOTO, 'participant-1'))
       .rejects.toBeInstanceOf(ForbiddenException);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('keeps foreign private participant and car photos blocked even with delegated media permission',async()=>{
+    prisma.participant.findFirst=jest.fn().mockResolvedValue(null);
+    prisma.car.findFirst=jest.fn().mockResolvedValue(null);
+    await expect(service.getPrivateMediaFile('staff','PARTICIPANT',MediaTargetType.PARTICIPANT_PHOTO,'foreign',true)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.getPrivateMediaFile('staff','PARTICIPANT',MediaTargetType.CAR_PHOTO,'foreign-car',true)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.mediaUpload.findFirst).not.toHaveBeenCalled();
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
@@ -459,6 +591,13 @@ describe('MediaService media library', () => {
     expect(prisma.teamPost.findFirst).toHaveBeenCalledWith({
       where:{id:postId,status:'PUBLISHED'},select:{images:true},
     });
+  });
+
+  it('rechecks team post reference after a buffered read',async()=>{
+    prisma.teamPost.findFirst.mockResolvedValue({images:[teamImage]});
+    prisma.mediaUpload.findFirst.mockResolvedValue({id:'team-upload',objectKey:'secret-object',contentType:'image/png'});
+    (service as any).readStoredMedia=jest.fn(async()=>{prisma.teamPost.findFirst.mockResolvedValue({images:[]});return Buffer.from('old')});
+    await expect(service.getPublicMediaFile(MediaTargetType.SITE_ASSET,teamImage)).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('protects attached team images in the media library even before publication',async()=>{

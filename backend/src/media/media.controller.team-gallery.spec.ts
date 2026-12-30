@@ -19,6 +19,20 @@ describe('team gallery HTTP cache boundary',()=>{
   expect(send).toHaveBeenCalledTimes(1);
  });
 
+ it.each([
+  [MediaTargetType.CAR_PHOTO,'car'],
+  [MediaTargetType.PARTICIPANT_PHOTO,'person'],
+  [MediaTargetType.SITE_ASSET,'team-post-image'],
+  [MediaTargetType.SITE_ASSET,'garage-journal-image'],
+ ] as const)('marks revocable denied responses no-store before media retrieval (%s)',async (type,target)=>{
+  const error=new Error('revoked');
+  const service:any={getPublicMediaFile:jest.fn<(...args:any[])=>Promise<any>>().mockRejectedValue(error)};
+  const response={setHeader:jest.fn(),send:jest.fn()};
+  await expect(new MediaController(service).publicFile(type,target,response as any)).rejects.toBe(error);
+  expect(response.setHeader).toHaveBeenCalledWith('Cache-Control','no-store');
+  expect(response.send).not.toHaveBeenCalled();
+ });
+
  it.each([MediaTargetType.CAR_PHOTO, MediaTargetType.PARTICIPANT_PHOTO])(
   'disables stale public caches for replaceable %s images',async(type)=>{
    const service:any={getPublicMediaFile:jest.fn<(...args:any[])=>Promise<any>>().mockResolvedValue({
