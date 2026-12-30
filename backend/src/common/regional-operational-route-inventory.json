@@ -6,10 +6,10 @@
     "registrations/registrations.service.ts": "1e92b23649ff9f291432497becf2fde25bb89324501530ac59234106553bc8da",
     "registrations/registrations.module.ts": "315664ce07f4276a74312576cdecd3559989b2333a3a3fd3bcc07f26001a6352",
     "inspections/inspections.controller.ts": "c69613c37e38428ed98c71cff3bfaa664d4c90933e398790b0d5753dc50f4477",
-    "inspections/inspections.service.ts": "eef8947f0995b48264887bd5265db98b2bd2fec035f7d1cccf657de3ab7f3e2b",
+    "inspections/inspections.service.ts": "92feff3aeb7dd7b479b747f16fd2a8c86119f9cd0dbfe319596b5112ffc3be5a",
     "inspections/inspections.module.ts": "41903ff2e8eb38fa1846336039d1156695017e0ad01f9c57843d81c0bc763234",
     "results/results.controller.ts": "c8eb40138f518e42ffa200a4b6b67a2dc45d7a25f99f6782ce72e3eb3ef93d50",
-    "results/results.service.ts": "dbad43ea1524ee000612f6acd12afd91d3f0e5ee3e3a86c7b752c3cdc5440b53",
+    "results/results.service.ts": "10af530f5986af361119a8b5492de9869726e196187ae5c8f5d3c35f0e6b0f60",
     "results/results.module.ts": "261abfb4a9d46f37306327639fbec42d207aa4fbdafc840b19a838ffd1d50adc",
     "auth/roles.guard.ts": "b21782a019e44cf37e4ae541f7df947a006b1395e822794f563335089a910216",
     "auth/jwt-auth.guard.ts": "60838276f9a35fa693f9075a26fc43defa7318a6d86878e81aa6b391fae5af8f",
@@ -23,11 +23,13 @@
     "registrations/registration-class-numbering.ts": "9daf796bbc123677efff7463c654d14d95c7ec8d65ed4b2a93aeb436e93fafb2",
     "registrations/equipment-admission.ts": "530353d40ae4103f829023eef06858837cd36547aa0777769101923f306e152c",
     "results/results-ranking.service.ts": "b5f81d6c3c1f350487b81aadffc5fdf546d098fe49d399e2c43bb6c554ab6120",
-    "results/bassrace-text-import.service.ts": "c583adaebe96bbe2be8dd32d1937c6a9c86526e503efaac751cfabf7b24af38b",
+    "results/bassrace-text-import.service.ts": "1f3c2f17ce8b1a1a4760097fbe0e19a241756eeb74924d77901dc90e10f9a21a",
     "results/result-deletion.service.ts": "bc624cb059d55c47bd9966d270f09c5093c569936adb20692a84aad02d09a897",
     "records/records.service.ts": "094f5d173e644b423d170f8b11140266940b10cfa5e70f249acdd2e2e0001ae1",
     "records/record-writer-scope.ts": "021c59703e2465eaaf074f091d29b6a138fa6ac5db95fd6418766ec9325043bd",
-    "mail/email-notifications.service.ts": "077823afb0dfb249a64bdd0f29a9499fb114198ae9571873052232733d0d655e"
+    "mail/email-notifications.service.ts": "077823afb0dfb249a64bdd0f29a9499fb114198ae9571873052232733d0d655e",
+    "common/inspection-concurrency.ts": "1cd71ebc9dbc9f74d46017faddd68295ee88f7c9ab3c4bbf973b6917f5ada6af",
+    "common/prisma-write-conflict.ts": "9bc3b5b8e8c871ee25d2f288baa1651026dba5b867b13a506fc24e00d444434b"
   },
   "routes": [
     {
@@ -46,8 +48,8 @@
       "decision": "HOLD",
       "target": "REGISTRATION",
       "operation": "inspections.create",
-      "scopeAndLocks": "RU registrationScope + venue check, Serializable create/status/team snapshot/audit. No shared registration advisory lock in this method.",
-      "blocker": "Need canonical registration and fresh managed judge grant in same transaction; align lock with result insertion, central admission, creator identity and notifications."
+      "scopeAndLocks": "RU registrationScope + venue check, Serializable create/status/team snapshot/audit. Current RU repair: now BassRace→stage→sorted registration advisory locks + actual RU registration row locks; vehicle/shared mutation exact row lock and bounded fresh READ COMMITTED state evidence before writing under Serializable; 409 on stale state.",
+      "blocker": "Need canonical registration and fresh managed judge grant in same transaction; preserve verified current RU lock protocol, central admission, creator identity and notifications."
     },
     {
       "controller": "InspectionsController",
@@ -65,7 +67,7 @@
       "decision": "HOLD",
       "target": "REGISTRATION_CLASS",
       "operation": "inspections.create",
-      "scopeAndLocks": "RU classScope + class linkage, preliminary identity then bassrace-import:stage → registration lock, class/number validation, venue and audit.",
+      "scopeAndLocks": "RU classScope + class linkage, preliminary identity then bassrace-import:stage → stage → registration lock, class/number validation, venue and audit. Current RU repair: actual registration/class/number/inspection row locks, exact fresh read under shared mutexes before writes, explicit retryable 409 for stale evidence or recognized lock timeout.",
       "blocker": "Canonical class lineage and fresh grant after locks, exact stage active policy and no global custom role reliance."
     },
     {
@@ -84,7 +86,7 @@
       "decision": "EXCLUDED",
       "target": "STAGE bulk",
       "operation": null,
-      "scopeAndLocks": "RU; pendingRegistrationRows filters stage and active list, processPending calls individual create transactions.",
+      "scopeAndLocks": "RU; pendingRegistrationRows filters stage and active list, processPending calls individual create transactions. Individual create now has the verified RU lock/fresh read protocol, but the bulk operation is still non-atomic.",
       "blocker": "Bulk partial commit and stale membership/revocation risk; template single-object inspection does not grant mass failure."
     },
     {
@@ -179,7 +181,7 @@
       "decision": "EXCLUDED",
       "target": "STAGE bulk",
       "operation": null,
-      "scopeAndLocks": "RU; pendingRegistrationRows stage and active filter then individual create transactions.",
+      "scopeAndLocks": "RU; pendingRegistrationRows stage and active filter then individual create transactions. Individual create now has the verified RU lock/fresh read protocol, but the bulk operation is still non-atomic.",
       "blocker": "Bulk pass requires separate reviewed authorization, bounded batches and grant revocation handling."
     },
     {
@@ -200,8 +202,8 @@
       "decision": "EXCLUDED",
       "target": "INSPECTION ID (vehicle/shared)",
       "operation": null,
-      "scopeAndLocks": "RU scopes, service ADMIN predicate/restore state and transaction/audit with result guards.",
-      "blocker": "Deletion is not in regional template; retain separate permanent ADMIN policy."
+      "scopeAndLocks": "RU scopes, ADMIN metadata with existing legacy custom-role delete permission path and transaction/audit with result guards. Current RU repair: now BassRace→stage→sorted registration advisory locks + actual RU registration row locks; vehicle/shared mutation exact row lock and bounded fresh READ COMMITTED state evidence before writing under Serializable; 409 on stale state.",
+      "blocker": "Deletion is not in regional template; retain existing legacy route policy separately, do not alias update. No authority change in this repair."
     },
     {
       "controller": "InspectionsController",
@@ -221,8 +223,8 @@
       "decision": "EXCLUDED",
       "target": "CLASS_INSPECTION ID",
       "operation": null,
-      "scopeAndLocks": "RU class scope; ADMIN predicate, bassrace-import then registration advisory locks and audit.",
-      "blocker": "Deletion remains permanent ADMIN only, no alias to update."
+      "scopeAndLocks": "RU class scope; ADMIN metadata with existing legacy custom-role delete permission path, BassRace then stage and registration advisory locks, result guard and audit. Current RU repair: actual registration/class/number/inspection row locks, exact fresh read under shared mutexes before writes, explicit retryable 409 for stale evidence or recognized lock timeout.",
+      "blocker": "Deletion is not in regional template; do not alias update. Permanent ADMIN-only behavior is not currently proven for this legacy controller because RolesGuard can accept a custom inspections.delete permission."
     },
     {
       "controller": "InspectionsController",
@@ -259,7 +261,7 @@
       "decision": "EXCLUDED",
       "target": "STAGE + REGISTRATION + offline operation UUID",
       "operation": null,
-      "scopeAndLocks": "RU, actor ID equality, 72h/future bound, exact stage binding, operation advisory lock, hash/audit idempotency and stale-state guards.",
+      "scopeAndLocks": "RU, actor ID equality, 72h/future bound, exact stage binding, operation advisory lock, hash/audit idempotency and stale-state guards. Current RU repair: now BassRace→stage→sorted registration advisory locks + actual RU registration row locks; vehicle/shared mutation exact row lock and bounded fresh READ COMMITTED state evidence before writing under Serializable; 409 on stale state.",
       "blocker": "Offline receipt and venue package authority require separate protocol and managed grant revalidation; operation UUID lock is not target lock."
     },
     {
@@ -278,8 +280,8 @@
       "decision": "HOLD",
       "target": "INSPECTION ID (vehicle/shared)",
       "operation": "inspections.update",
-      "scopeAndLocks": "RU vehicle/shared scope, creator-or-ADMIN checks before and inside transaction; status/result checks, audit. No registration advisory lock in either branch.",
-      "blocker": "Resolve real inspection target and enforce ownership+fresh judge grant in same transaction; synchronize result/inspection locks and preserve historical shared rules."
+      "scopeAndLocks": "RU vehicle/shared scope, creator-or-ADMIN checks before and inside transaction; status/result checks, audit. Current RU repair: now BassRace→stage→sorted registration advisory locks + actual RU registration row locks; vehicle/shared mutation exact row lock and bounded fresh READ COMMITTED state evidence before writing under Serializable; 409 on stale state.",
+      "blocker": "Resolve real inspection target and enforce ownership+fresh judge grant in same transaction; preserve verified RU result/inspection lock protocol, historical shared rules and regional ledger."
     },
     {
       "controller": "InspectionsController",
@@ -297,7 +299,7 @@
       "decision": "HOLD",
       "target": "CLASS_INSPECTION ID → REGISTRATION_CLASS",
       "operation": "inspections.update",
-      "scopeAndLocks": "RU class scope, exact class lineage, bassrace-import then registration advisory locks, creator-or-ADMIN check inside transaction and audit.",
+      "scopeAndLocks": "RU class scope, exact class lineage, bassrace-import then stage and registration advisory locks, creator-or-ADMIN check inside transaction and audit. Current RU repair: actual registration/class/number/inspection row locks, exact fresh read under shared mutexes before writes, explicit retryable 409 for stale evidence or recognized lock timeout.",
       "blocker": "Resolve inspection record to canonical class—not caller class/stage—and replace legacy custom-role actor predicate only with attested managed grant, preserving own-check edits."
     },
     {
@@ -646,7 +648,7 @@
       "decision": "EXCLUDED",
       "target": "STAGE import",
       "operation": null,
-      "scopeAndLocks": "RU controller scope, confirmation, dedicated BassRace import service, permanent ADMIN RolesGuard exception.",
+      "scopeAndLocks": "RU controller scope, confirmation, dedicated BassRace import service, permanent ADMIN RolesGuard exception. Current RU repair: BassRace→stage→sorted registration locks; exact independently fresh preview before any class/result writes; stale snapshot → 409.",
       "blocker": "Bulk import is explicitly ADMIN; initial result permission cannot imply import/commit."
     },
     {
@@ -665,7 +667,7 @@
       "decision": "HOLD",
       "target": "REGISTRATION_CLASS + exact REGISTRATION",
       "operation": "results.create",
-      "scopeAndLocks": "RU service and custom role/ADMIN gate; registration advisory lock then record pair hardcoded RU; Serializable create and audit; post-commit record/ranking/email and findOneAdmin.",
+      "scopeAndLocks": "RU service and custom role/ADMIN gate; registration advisory lock then record pair hardcoded RU; Serializable create and audit; post-commit record/ranking/email and findOneAdmin. Current RU repair: locks the record pair before exact governing PASSED shared/vehicle inspection and registration rows FOR SHARE; stale Serializable snapshot maps to 409 before insert/audit. BassRace class admission also locks exact class/number and any existing inspection then checks bounded fresh exact class state, including previously absent inspection.",
       "blocker": "Fresh managed grant and exact registration/class/number with stage admission/class/inspection checks; replace RU record lock, ranking and notifications/response; coordinate inspection locks and idempotent downstream effects."
     },
     {

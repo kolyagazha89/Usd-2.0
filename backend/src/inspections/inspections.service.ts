@@ -1,3 +1,4 @@
+import {assertSameInspectionEvidence,freshInspectionEvidence,inspectionConflict,inspectionTransactionConflict,lockInspectionMutation,lockInspectionClassTarget,lockClassInspectionRow,setInspectionLockTimeout} from '../common/inspection-concurrency';
 import {requireRussianSportScope,russianStageWhere} from '../common/sporting-scope';
 import {
   BadRequestException,
@@ -119,6 +120,25 @@ export class InspectionsService {
   private vehicleInspectionScope():Prisma.InspectionWhereInput{return {registration:this.registrationScope()}}
   private sharedInspectionScope():Prisma.ParticipantStageInspectionWhereInput{return {stage:this.stageScope()}}
   private classInspectionScope():Prisma.RegistrationClassInspectionWhereInput{return {registrationClass:this.classScope()}}
+
+  private async lockVehicleMutation(tx:Prisma.TransactionClient,registrationId:string,expectedStageId?:string){
+    const identity=await tx.registration.findUnique({where:{id:registrationId,AND:[this.registrationScope()]},select:{id:true,stageId:true}});
+    if(!identity){if(expectedStageId!==undefined)throw inspectionConflict();throw new NotFoundException('Регистрация не найдена');}
+    if(identity.id!==registrationId||expectedStageId!==undefined&&identity.stageId!==expectedStageId)throw inspectionConflict();
+    await lockInspectionMutation(tx,identity.stageId,[identity.id]);
+    return identity;
+  }
+  private async lockSharedMutation(tx:Prisma.TransactionClient,identity:{id:string;stageId:string;participantId:string;registrations:{id:string;stageId:string;participantId:string}[]}){
+    this.assertSharedInspectionLinks(identity);
+    const ids=identity.registrations.map(r=>r.id);
+    if(ids.some(id=>typeof id!=='string'||!id)||new Set(ids).size!==ids.length)throw inspectionConflict();
+    await lockInspectionMutation(tx,identity.stageId,ids);
+    const rows=await tx.$queryRaw<{id:string}[]>`SELECT i.id FROM "ParticipantStageInspection" i JOIN "Stage" st ON st.id=i."stageId" JOIN "Season" se ON se.id=st."seasonId" WHERE i.id=${identity.id} AND i."stageId"=${identity.stageId} AND i."participantId"=${identity.participantId} AND (se."seriesCode"='RU' OR se."seriesCode" IS NULL) FOR UPDATE OF i`;
+    if(rows.length!==1||rows[0].id!==identity.id)throw inspectionConflict();
+  }
+  private async assertFreshMutation<T>(observed:T,read:(tx:Prisma.TransactionClient)=>Promise<T>){
+    assertSameInspectionEvidence(observed,await freshInspectionEvidence(this.prisma,async current=>{await this.assertActiveVenue(current);return read(current);}));
+  }
 
   private async assertScopedStage(stageId:string) {
     await this.assertActiveVenue(this.prisma,stageId);
@@ -508,11 +528,7 @@ export class InspectionsService {
     tx: Prisma.TransactionClient,
     identity: { registrationId: string; registration: { stageId: string } },
   ) {
-    // Import takes the stage-specific BassRace lock; direct result creation
-    // takes the registration lock. Take them in this fixed order, before
-    // reading/writing the inspection or any associated result.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'bassrace-import:' + identity.registration.stageId}))`;
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${identity.registrationId}))`;
+    await lockInspectionMutation(tx,identity.registration.stageId,[identity.registrationId]);
   }
 
   private assertClassLockIdentity(
@@ -539,7 +555,7 @@ export class InspectionsService {
     const saved = await this.prisma.$transaction(async (tx) => {
       await this.assertActiveVenue(tx);
       await this.lockClassInspection(tx, identity);
-      const registrationClass = await tx.registrationClass.findUnique({
+      const readClass=(db:Prisma.TransactionClient)=>db.registrationClass.findUnique({
         where: { id: data.registrationClassId,AND:[this.classScope()] },
         include: {
           inspection: true,
@@ -549,9 +565,12 @@ export class InspectionsService {
           number:{select:{id:true,registrationId:true,stageId:true}},
         },
       });
+      const registrationClass=await readClass(tx);
       if (!registrationClass) throw new NotFoundException('Класс регистрации не найден');
       this.assertClassLockIdentity(registrationClass, identity);
       this.assertClassLink(registrationClass);
+      await lockInspectionClassTarget(tx,registrationClass.id,registrationClass.registrationId,registrationClass.registration.stageId,true);
+      await this.assertFreshMutation(registrationClass,readClass);
       if (!this.isBassRaceClass(registrationClass.class.name, registrationClass.class.direction?.name ?? '')) {
         throw new BadRequestException('Отдельная инспекция по классу используется для выступлений BassRace');
       }
@@ -586,7 +605,7 @@ export class InspectionsService {
         },
       });
       return created;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable,timeout:12000,maxWait:3000 }).catch(inspectionTransactionConflict);
     if (typeof this.emailNotifications?.inspectionChanged === 'function') await Promise.resolve(this.emailNotifications.inspectionChanged(saved.registrationClass.registration.id, saved.id, saved.status, saved.notes, saved.registrationClass.class.name, saved.updatedAt)).catch(() => undefined);
     return saved;
   }
@@ -606,13 +625,18 @@ export class InspectionsService {
     const { saved, previousStatus } = await this.prisma.$transaction(async (tx) => {
       await this.assertActiveVenue(tx);
       await this.lockClassInspection(tx, target.registrationClass);
-      const current = await tx.registrationClassInspection.findUnique({
+      const readClassInspection=(db:Prisma.TransactionClient)=>db.registrationClassInspection.findUnique({
         where: { id,AND:[this.classInspectionScope()] },
         include: { registrationClass: { include: { registration: { select: {id:true,stageId: true } },number:{select:{id:true,registrationId:true,stageId:true}}, results: { select: { id: true } } } } },
       });
+      const current=await readClassInspection(tx);
       if (!current) throw new NotFoundException('Проверка класса не найдена');
       this.assertClassLockIdentity(current.registrationClass, target.registrationClass);
       this.assertClassLink(current.registrationClass);
+      if(current.registrationClass.id!==current.registrationClassId)throw inspectionConflict();
+      await lockInspectionClassTarget(tx,current.registrationClassId,current.registrationClass.registrationId,current.registrationClass.registration.stageId,true);
+      await lockClassInspectionRow(tx,current.id,current.registrationClassId,true);
+      await this.assertFreshMutation(current,readClassInspection);
       this.assertCanEdit(current.createdByUserId ?? current.checkedByUserId, actor);
       const nextStatus = data.status ?? current.status;
       const nextNotes = data.notes === undefined ? current.notes : data.notes;
@@ -648,7 +672,7 @@ export class InspectionsService {
         },
       });
       return { saved: updated, previousStatus: current.status };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable,timeout:12000,maxWait:3000 }).catch(inspectionTransactionConflict);
     if (previousStatus !== saved.status) {
       await this.emailNotifications?.inspectionChanged(saved.registrationClass.registration.id, saved.id, saved.status, saved.notes, saved.registrationClass.class.name, saved.updatedAt).catch(() => undefined);
     }
@@ -666,13 +690,18 @@ export class InspectionsService {
     await this.prisma.$transaction(async (tx) => {
       await this.assertActiveVenue(tx);
       await this.lockClassInspection(tx, target.registrationClass);
-      const current = await tx.registrationClassInspection.findUnique({
+      const readClassInspection=(db:Prisma.TransactionClient)=>db.registrationClassInspection.findUnique({
         where: { id,AND:[this.classInspectionScope()] },
         include: { registrationClass: { include: { registration: { select: {id:true,stageId: true } },number:{select:{id:true,registrationId:true,stageId:true}}, results: { select: { id: true } } } } },
       });
+      const current=await readClassInspection(tx);
       if (!current) throw new NotFoundException('Проверка класса не найдена');
       this.assertClassLockIdentity(current.registrationClass, target.registrationClass);
       this.assertClassLink(current.registrationClass);
+      if(current.registrationClass.id!==current.registrationClassId)throw inspectionConflict();
+      await lockInspectionClassTarget(tx,current.registrationClassId,current.registrationClass.registrationId,current.registrationClass.registration.stageId,true);
+      await lockClassInspectionRow(tx,current.id,current.registrationClassId,true);
+      await this.assertFreshMutation(current,readClassInspection);
       if (current.registrationClass.results.length > 0) throw new ConflictException('Нельзя удалить инспекцию: по классу уже есть результат');
       await tx.registrationClassInspection.delete({ where: { id,AND:[this.classInspectionScope()] } });
       await tx.auditLog.create({
@@ -685,7 +714,7 @@ export class InspectionsService {
           metadata: { registrationClassId: current.registrationClassId, status: current.status, notes: current.notes },
         },
       });
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable,timeout:12000,maxWait:3000 }).catch(inspectionTransactionConflict);
     return { success: true, id };
   }
 
@@ -765,7 +794,8 @@ export class InspectionsService {
     this.validateNotes(data.status, data.notes);
     const saved = await this.prisma.$transaction(async (tx) => {
       await this.assertActiveVenue(tx);
-      const registration = await tx.registration.findUnique({
+      const lockIdentity=await this.lockVehicleMutation(tx,data.registrationId);
+      const readRegistration=(db:Prisma.TransactionClient)=>db.registration.findUnique({
         where: { id: data.registrationId,AND:[this.registrationScope()] },
         include: {
           stage: true,
@@ -775,6 +805,9 @@ export class InspectionsService {
           classes: { select: { results: { select: { id: true } } } },
         },
       });
+      const registration=await readRegistration(tx);
+      if(registration&&registration.stageId!==lockIdentity.stageId)throw inspectionConflict();
+      await this.assertFreshMutation(registration,readRegistration);
       if (!registration) throw new NotFoundException('Регистрация не найдена');
       if (registration.status !== 'ACTIVE') throw new ConflictException('Нельзя проверить неактивную регистрацию');
       if (registration.stage.isDeleted || registration.stage.status === 'CANCELLED') throw new ConflictException('Нельзя проверить регистрацию отменённого этапа');
@@ -806,7 +839,7 @@ export class InspectionsService {
         },
       });
       return created;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable,timeout:12000,maxWait:3000 }).catch(inspectionTransactionConflict);
     if (typeof this.emailNotifications?.inspectionChanged === 'function') await Promise.resolve(this.emailNotifications.inspectionChanged(saved.registrationId, saved.id, saved.status, saved.notes, null, saved.updatedAt)).catch(() => undefined);
     return this.scopedVehicleInspection(saved);
   }
@@ -855,9 +888,11 @@ export class InspectionsService {
 
     const result = await this.prisma.$transaction(async (tx) => {
       await this.assertActiveVenue(tx,data.stageId);
+      await setInspectionLockTimeout(tx);
       // Serialize concurrent retries for one immutable operation ID.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${data.operationId}))`;
-      const registration = await tx.registration.findUnique({
+      const lockIdentity=await this.lockVehicleMutation(tx,data.registrationId,data.stageId);
+      const readRegistration=(db:Prisma.TransactionClient)=>db.registration.findUnique({
         where: { id: data.registrationId,AND:[this.registrationScope()] },
         include: {
           stage: true, inspection: true, stageInspection: true,
@@ -865,6 +900,9 @@ export class InspectionsService {
           classes: { select: { results: { select: { id: true } } } },
         },
       });
+      const registration=await readRegistration(tx);
+      if(registration&&registration.stageId!==lockIdentity.stageId)throw inspectionConflict();
+      await this.assertFreshMutation(registration,readRegistration);
       if (!registration || registration.stageId !== data.stageId) {
         throw new ConflictException('Регистрация не принадлежит этапу из автономного пакета');
       }
@@ -938,7 +976,7 @@ export class InspectionsService {
         success: true, operationId: data.operationId, registrationId: data.registrationId,
         inspectionId: created.id, repeated: false,
       };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable,timeout:12000,maxWait:3000 }).catch(inspectionTransactionConflict);
     if (!result.repeated && typeof this.emailNotifications?.inspectionChanged === 'function') {
       await Promise.resolve(this.emailNotifications.inspectionChanged(
         data.registrationId, result.inspectionId, data.status, notes || null, null, new Date(),
@@ -966,15 +1004,23 @@ export class InspectionsService {
       if (nextStatus === 'FAILED' && (vehicleInspection.registration.results.length || vehicleInspection.registration.classes.some((item: any) => item.results.length))) {
         throw new ConflictException('Нельзя отказать в допуске: по этому автомобилю уже есть результат');
       }
+      const expectedRegistrationId=vehicleInspection.registrationId;
+      const expectedStageId=vehicleInspection.registration.stageId;
       const saved = await this.prisma.$transaction(async (tx) => {
       await this.assertActiveVenue(tx);
+        const lockIdentity=await this.lockVehicleMutation(tx,expectedRegistrationId,expectedStageId);
         // Read the result guard inside SERIALIZABLE isolation as well: a
         // measurement committed after the outer lookup must prevent revocation.
-        const vehicleInspection = await tx.inspection.findUnique({
+        const readInspection=(db:Prisma.TransactionClient)=>db.inspection.findUnique({
           where: { id,AND:[this.vehicleInspectionScope()] },
           include: { registration: { include: { results: { select: { id: true } }, classes: { select: { results: { select: { id: true } } } } } } },
         });
+        const vehicleInspection=await readInspection(tx);
         if (!vehicleInspection) throw new NotFoundException('Инспекция не найдена');
+        if(vehicleInspection.registrationId!==lockIdentity.id||vehicleInspection.registration.stageId!==lockIdentity.stageId)throw inspectionConflict();
+        const locked=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "Inspection" WHERE id=${id} AND "registrationId"=${lockIdentity.id} FOR UPDATE`;
+        if(locked.length!==1||locked[0].id!==id)throw inspectionConflict();
+        await this.assertFreshMutation(vehicleInspection,readInspection);
         this.assertCanEdit(vehicleInspection.createdByUserId ?? vehicleInspection.checkedByUserId, actor);
         const nextStatus = data.status ?? vehicleInspection.status;
         this.validateNotes(nextStatus, data.notes === undefined ? vehicleInspection.notes : data.notes);
@@ -1010,7 +1056,7 @@ export class InspectionsService {
           },
         });
         return updated;
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable,timeout:12000,maxWait:3000 }).catch(inspectionTransactionConflict);
     if (vehicleInspection.status !== saved.status) {
       await this.emailNotifications?.inspectionChanged(saved.registrationId, saved.id, saved.status, saved.notes, null, saved.updatedAt).catch(() => undefined);
     }
@@ -1023,7 +1069,7 @@ export class InspectionsService {
       include: {
         registrations: {
           select: {
-            stageId:true,participantId:true,
+            id:true,stageId:true,participantId:true,
             results: { select: { id: true } },
             classes: { select: { results: { select: { id: true } } } },
           },
@@ -1039,14 +1085,19 @@ export class InspectionsService {
     if (nextStatus === 'FAILED' && current.registrations.some((item: any) => item.results.length || item.classes.some((cls: any) => cls.results.length))) {
       throw new ConflictException('Нельзя отказать в допуске: у участника уже есть результат на этом этапе');
     }
+    const expectedShared=current;
     return this.prisma.$transaction(async (tx) => {
       await this.assertActiveVenue(tx);
-      const current = await tx.participantStageInspection.findUnique({
+      await this.lockSharedMutation(tx,expectedShared);
+      const readShared=(db:Prisma.TransactionClient)=>db.participantStageInspection.findUnique({
         where: { id,AND:[this.sharedInspectionScope()] },
-        include: { registrations: { select: { stageId:true,participantId:true,results: { select: { id: true } }, classes: { select: { results: { select: { id: true } } } } } } },
+        include: { registrations: { select: { id:true,stageId:true,participantId:true,results: { select: { id: true } }, classes: { select: { results: { select: { id: true } } } } } } },
       });
+      const current=await readShared(tx);
       if (!current) throw new NotFoundException('Инспекция не найдена');
       this.assertSharedInspectionLinks(current);
+      assertSameInspectionEvidence(expectedShared,current);
+      await this.assertFreshMutation(current,readShared);
       this.assertCanEdit(current.createdByUserId ?? current.checkedByUserId, actor);
       const nextStatus = data.status ?? current.status;
       this.validateNotes(nextStatus, data.notes === undefined ? current.notes : data.notes);
@@ -1067,7 +1118,7 @@ export class InspectionsService {
         data: { userId: actor.userId, action: 'PARTICIPANT_STAGE_INSPECTION_UPDATED', entity: 'ParticipantStageInspection', entityId: id, ipAddress: actor.ipAddress ?? null, metadata: { participantId: current.participantId ?? null, stageId: current.stageId ?? null, before: { status: current.status, notes: current.notes }, after: { status: updated.status, notes: updated.notes } } },
       });
       return this.scopedSharedInspection(updated);
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable,timeout:12000,maxWait:3000 }).catch(inspectionTransactionConflict);
   }
 
   async remove(id: string, actor: Actor, scope?:unknown) {
@@ -1089,13 +1140,21 @@ export class InspectionsService {
       if (vehicleInspection.registration.results.length || vehicleInspection.registration.classes.some((item: any) => item.results.length)) {
         throw new ConflictException('Нельзя удалить инспекцию: по этому автомобилю уже есть результат');
       }
+      const expectedRegistrationId=vehicleInspection.registrationId;
+      const expectedStageId=vehicleInspection.registration.stageId;
       await this.prisma.$transaction(async (tx) => {
       await this.assertActiveVenue(tx);
-        const vehicleInspection = await tx.inspection.findUnique({
+        const lockIdentity=await this.lockVehicleMutation(tx,expectedRegistrationId,expectedStageId);
+        const readInspection=(db:Prisma.TransactionClient)=>db.inspection.findUnique({
           where: { id,AND:[this.vehicleInspectionScope()] },
           include: { registration: { include: { results: { select: { id: true } }, classes: { select: { results: { select: { id: true } } } } } } },
         });
+        const vehicleInspection=await readInspection(tx);
         if (!vehicleInspection) throw new NotFoundException('Инспекция не найдена');
+        if(vehicleInspection.registrationId!==lockIdentity.id||vehicleInspection.registration.stageId!==lockIdentity.stageId)throw inspectionConflict();
+        const locked=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "Inspection" WHERE id=${id} AND "registrationId"=${lockIdentity.id} FOR UPDATE`;
+        if(locked.length!==1||locked[0].id!==id)throw inspectionConflict();
+        await this.assertFreshMutation(vehicleInspection,readInspection);
         if (vehicleInspection.registration.results.length || vehicleInspection.registration.classes.some((item: any) => item.results.length)) {
           throw new ConflictException('Нельзя удалить инспекцию: по этому автомобилю уже есть результат');
         }
@@ -1103,7 +1162,7 @@ export class InspectionsService {
         await tx.auditLog.create({
           data: { userId: actor.userId, action: 'VEHICLE_INSPECTION_DELETED', entity: 'Inspection', entityId: id, ipAddress: actor.ipAddress ?? null, metadata: { registrationId: vehicleInspection.registrationId, status: vehicleInspection.status, notes: vehicleInspection.notes } },
         });
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable,timeout:12000,maxWait:3000 }).catch(inspectionTransactionConflict);
       return { success: true, id };
     }
 
@@ -1112,7 +1171,7 @@ export class InspectionsService {
       include: {
         registrations: {
           select: {
-            stageId:true,participantId:true,
+            id:true,stageId:true,participantId:true,
             results: { select: { id: true } },
             classes: { select: { results: { select: { id: true } } } },
           },
@@ -1124,14 +1183,19 @@ export class InspectionsService {
     if (current.registrations.some((item: any) => item.results.length || item.classes.some((cls: any) => cls.results.length))) {
       throw new ConflictException('Нельзя удалить инспекцию: у участника уже есть результат на этом этапе');
     }
+    const expectedShared=current;
     return this.prisma.$transaction(async (tx) => {
       await this.assertActiveVenue(tx);
-      const current = await tx.participantStageInspection.findUnique({
+      await this.lockSharedMutation(tx,expectedShared);
+      const readShared=(db:Prisma.TransactionClient)=>db.participantStageInspection.findUnique({
         where: { id,AND:[this.sharedInspectionScope()] },
-        include: { registrations: { select: { stageId:true,participantId:true,results: { select: { id: true } }, classes: { select: { results: { select: { id: true } } } } } } },
+        include: { registrations: { select: { id:true,stageId:true,participantId:true,results: { select: { id: true } }, classes: { select: { results: { select: { id: true } } } } } } },
       });
+      const current=await readShared(tx);
       if (!current) throw new NotFoundException('Инспекция не найдена');
       this.assertSharedInspectionLinks(current);
+      assertSameInspectionEvidence(expectedShared,current);
+      await this.assertFreshMutation(current,readShared);
       if (current.registrations.some((item: any) => item.results.length || item.classes.some((cls: any) => cls.results.length))) {
         throw new ConflictException('Нельзя удалить инспекцию: у участника уже есть результат на этом этапе');
       }
@@ -1140,7 +1204,7 @@ export class InspectionsService {
         data: { userId: actor.userId, action: 'PARTICIPANT_STAGE_INSPECTION_DELETED', entity: 'ParticipantStageInspection', entityId: id, ipAddress: actor.ipAddress ?? null, metadata: { participantId: current.participantId, stageId: current.stageId, status: current.status, notes: current.notes } },
       });
       return { success: true, id };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable,timeout:12000,maxWait:3000 }).catch(inspectionTransactionConflict);
   }
 
   private assertCanEdit(ownerId: string | null, actor: Actor) {

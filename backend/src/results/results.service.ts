@@ -1,3 +1,4 @@
+import {inspectionTransactionConflict,lockPassedResultInspection,lockInspectionClassTarget,lockClassInspectionRow,freshInspectionEvidence,assertSameInspectionEvidence,setInspectionLockTimeout} from '../common/inspection-concurrency';
 import { isBassRaceClass } from '../common/bassrace-class';
 import { publishSportLinks } from '../participants/public-sport-links';
 import {
@@ -351,7 +352,7 @@ export class ResultsService {
             direction: true,
           },
         },
-        inspection: { select: { status: true } },
+        inspection: { select: { id:true,status: true } },
         number:{select:{id:true,registrationId:true,stageId:true}},
       },
     });
@@ -682,6 +683,7 @@ export class ResultsService {
 
     const result = await this.prisma.$transaction(
       async (tx) => {
+        await setInspectionLockTimeout(tx);
         // Serialized with registration draft confirmation, so a result can
         // never slip in between the pending check and the final snapshot.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${data.registrationId}))`;
@@ -697,6 +699,17 @@ export class ResultsService {
         );
 
         await this.recordsService.lockRecordPair(tx,'RU',registrationClass.classId);
+        // Destructive record paths acquire the record pair before locking rows.
+        await lockPassedResultInspection(tx,registration.id,registration.stageId,Boolean(registration.stageInspection));
+        if(isBassRaceClass(registrationClass.class)){
+          await lockInspectionClassTarget(tx,registrationClass.id,registration.id,registration.stageId,false);
+          if(registrationClass.inspection)await lockClassInspectionRow(tx,registrationClass.inspection.id,registrationClass.id,false);
+          // A class inspection may have been absent from the outer snapshot.
+          // Under the existing registration mutex, prove current state too.
+          const fresh=await freshInspectionEvidence(this.prisma,current=>this.getRegistrationClassContext(current,data.registrationId,data.registrationClassId));
+          assertSameInspectionEvidence(registrationClass,fresh);
+        }
+
         const existing = await tx.result.findFirst({
           where: {
             registrationClassId: data.registrationClassId,
@@ -749,8 +762,8 @@ export class ResultsService {
           classId: registrationClass.classId,
         };
       },
-      { isolationLevel: 'Serializable' },
-    );
+      { isolationLevel: 'Serializable',timeout:12000,maxWait:3000 },
+    ).catch(inspectionTransactionConflict);
 
     await this.recordsService.createFromResultIfEligible(result.result.id);
     await this.rankingService.recalculateByStageClass(

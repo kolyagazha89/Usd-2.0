@@ -55,6 +55,15 @@ describe('BassRace ADMIN paste import', () => {
     expect(db.auditLog.create).toHaveBeenCalledTimes(1);
   });
 
+  it('rejects a stale BassRace preview under held sorted registration locks before any result write',async()=>{
+    const preview=await service.preview(stage.id,source);
+    const freshRows=structuredClone(rows);freshRows[0].stageInspection={status:'FAILED'};
+    const fresh={...db,registration:{...db.registration,findMany:jest.fn().mockResolvedValue(freshRows)}};
+    db.$transaction.mockImplementation(async (run:any,options:any)=>run(options.isolationLevel==='ReadCommitted'?fresh:db));
+    await expect(service.commit(stage.id,source,preview.previewHash,admin)).rejects.toMatchObject({status:409});
+    expect(db.result.create).not.toHaveBeenCalled();expect(db.auditLog.create).not.toHaveBeenCalled();
+    expect(db.$executeRaw.mock.calls.filter((call:any[])=>call[1]!==undefined).slice(0,2).map((call:any[])=>call[1])).toEqual(['bassrace-import:'+stage.id,stage.id]);
+  });
   it('retains exact results-only import on a fee-backed completed stage',async()=>{
     db.entryFeeParticipationCycle.findFirst.mockResolvedValue({id:'paid-cycle'});
     const preview=await service.preview(stage.id,source);

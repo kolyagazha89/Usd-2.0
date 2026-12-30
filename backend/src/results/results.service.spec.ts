@@ -172,6 +172,7 @@ describe('ResultsService', () => {
   function setupCreateTx(overrides: any = {}) {
     const tx: any = {
       $executeRaw: jest.fn(),
+      $queryRaw: jest.fn(async(sql:TemplateStringsArray,id:string)=>[{id:sql.join('').includes('SELECT rc.id')||sql.join('').includes('RegistrationClassInspection')?id:'inspection-1',status:'PASSED'}]),
       registration: {
         findUnique: jest.fn().mockResolvedValue({
           id: 'registration-1',
@@ -267,12 +268,19 @@ describe('ResultsService', () => {
       registrationId: 'registration-1', registrationClassId: 'registration-class-1',
       value: 150.8, confirmed: true,
     }, judgeRequest);
-    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(2);
     expect(tx.result.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ registrationId: 'registration-1', value: 150.8 }),
     }));
   });
 
+  it('locks the exact governing admission row and rejects a stale Serializable snapshot before score or audit',async()=>{
+    const tx=setupCreateTx();tx.$queryRaw.mockRejectedValueOnce({code:'P2010',meta:{code:'40001'}});
+    await expect(service.create({registrationId:'registration-1',registrationClassId:'registration-class-1',value:150,confirmed:true},judgeRequest)).rejects.toMatchObject({status:409,response:{code:'INSPECTION_STATE_CHANGED'}});
+    expect(tx.$queryRaw.mock.calls[0][0].join('')).toContain('FOR SHARE OF r,i');
+    expect(records.lockRecordPair.mock.invocationCallOrder[0]).toBeLessThan(tx.$queryRaw.mock.invocationCallOrder[0]);
+    expect(tx.result.create).not.toHaveBeenCalled();expect(tx.auditLog.create).not.toHaveBeenCalled();
+  });
   it('rejects a result when inspection is FAILED', async () => {
     setupCreateTx({
       registration: {
@@ -338,11 +346,11 @@ describe('ResultsService', () => {
     tx.registrationClass.findUnique.mockResolvedValue(bass);
     await expect(service.create({registrationId:'registration-1',registrationClassId:'registration-class-1',value:129,confirmed:true},judgeRequest))
       .rejects.toThrow('Инспекция класса BassRace не пройдена');
-    expect(tx.registrationClass.findUnique).toHaveBeenCalledWith(expect.objectContaining({include:expect.objectContaining({inspection:{select:{status:true}}})}));
+    expect(tx.registrationClass.findUnique).toHaveBeenCalledWith(expect.objectContaining({include:expect.objectContaining({inspection:{select:{id:true,status:true}}})}));
     expect(tx.result.create).not.toHaveBeenCalled();
     expect(tx.auditLog.create).not.toHaveBeenCalled();
     // Existing imported or general-only inspections remain admissible.
-    for (const inspection of [null,{status:'PASSED'}]) {
+    for (const inspection of [null,{id:'class-inspection',status:'PASSED'}]) {
       tx.registrationClass.findUnique.mockResolvedValue({...bass,inspection});
       prisma.result.findUnique.mockResolvedValue({id:'result-1'});
       await expect(service.create({registrationId:'registration-1',registrationClassId:'registration-class-1',value:129,confirmed:true},judgeRequest)).resolves.toBeDefined();

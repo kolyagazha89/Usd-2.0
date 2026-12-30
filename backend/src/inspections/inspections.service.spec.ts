@@ -32,6 +32,7 @@ describe('InspectionsService', () => {
     createdByUserId: 'judge-1',
     checkedByUserId: 'judge-1',
     registration: {
+      id:registration.id,stageId:registration.stageId,participantId:registration.participantId,
       results: [],
       classes: [],
     },
@@ -43,6 +44,7 @@ describe('InspectionsService', () => {
   beforeEach(() => {
     tx = {
       $executeRaw: jest.fn(),
+      $queryRaw: jest.fn(async (_sql:TemplateStringsArray,id:string)=>[{id}]),
       registrationNumber: {
         findFirst: jest.fn().mockResolvedValue({ number: 6 }),
         findMany: jest.fn().mockResolvedValue([]),
@@ -126,6 +128,44 @@ describe('InspectionsService', () => {
     }
   });
 
+  it('takes BassRace then stage then exact registration lock before fresh read and mutation',async()=>{
+    await service.create({registrationId:registration.id,status:'FAILED',notes:'No'} ,actor);
+    expect(tx.$executeRaw.mock.calls.filter((call:any[])=>call[1]!==undefined).slice(0,3).map((call:any[])=>call[1])).toEqual(['bassrace-import:stage-1','stage-1',registration.id]);
+    expect(tx.$queryRaw.mock.calls[0][0].join('')).toContain('FOR UPDATE OF r');
+    expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function),{isolationLevel:'ReadCommitted',timeout:5000,maxWait:3000});
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.inspection.create.mock.invocationCallOrder[0]);
+  });
+  it('denies a result committed while the Serializable transaction waited; no write, no automatic retry',async()=>{
+    const stale={...registration,results:[]};
+    tx.registration.findUnique.mockResolvedValue(stale);
+    const fresh={...tx,registration:{...tx.registration,findUnique:jest.fn().mockResolvedValue({...registration,results:[{id:'committed-result'}]})}};
+    prisma.$transaction.mockImplementation(async (run:any,options:any)=>run(options.isolationLevel==='ReadCommitted'?fresh:tx));
+    await expect(service.create({registrationId:registration.id,status:'FAILED',notes:'No'},actor)).rejects.toMatchObject({status:409,response:{code:'INSPECTION_STATE_CHANGED'}});
+    expect(tx.inspection.create).not.toHaveBeenCalled();expect(tx.auditLog.create).not.toHaveBeenCalled();
+  });
+  it('locks shared membership in exact sorted order and denies an attached member not visible in the old snapshot',async()=>{
+    prisma.inspection.findUnique.mockResolvedValue(null);
+    const first={...existing,registrations:[{...registration,id:'z'},{...registration,id:'a'}]};
+    prisma.participantStageInspection.findUnique.mockResolvedValue(first);
+    tx.participantStageInspection.findUnique.mockResolvedValue(first);
+    const fresh={...tx,participantStageInspection:{...tx.participantStageInspection,findUnique:jest.fn().mockResolvedValue({...first,registrations:[...first.registrations,{...registration,id:'newly-attached'}]})}};
+    prisma.$transaction.mockImplementation(async (run:any,options:any)=>run(options.isolationLevel==='ReadCommitted'?fresh:tx));
+    await expect(service.update('inspection-1',{status:'FAILED',notes:'No'},actor)).rejects.toMatchObject({status:409});
+    expect(tx.$executeRaw.mock.calls.filter((call:any[])=>call[1]!==undefined).slice(0,4).map((call:any[])=>call[1])).toEqual(['bassrace-import:stage-1','stage-1','a','z']);
+    expect(tx.participantStageInspection.update).not.toHaveBeenCalled();expect(tx.auditLog.create).not.toHaveBeenCalled();
+  });
+  it('maps exact lock timeout but not an ambiguous interactive-transaction error',async()=>{
+    tx.$executeRaw.mockRejectedValueOnce({code:'P2010',meta:{code:'55P03'}});
+    await expect(service.create({registrationId:registration.id,status:'FAILED',notes:'No'},actor)).rejects.toMatchObject({status:409,response:{retryable:true}});
+    const unknown={code:'P2028'};tx.$executeRaw.mockRejectedValueOnce(unknown);
+    await expect(service.create({registrationId:registration.id,status:'FAILED',notes:'No'},actor)).rejects.toBe(unknown);
+    expect(tx.inspection.create).not.toHaveBeenCalled();
+  });
+  it('maps serialization conflict to a single explicit retryable 409 without silently retrying',async()=>{
+    tx.$queryRaw.mockRejectedValueOnce({code:'P2010',meta:{code:'40001'}});
+    await expect(service.create({registrationId:registration.id,status:'FAILED',notes:'No'},actor)).rejects.toMatchObject({status:409,response:{code:'INSPECTION_STATE_CHANGED'}});
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);expect(tx.inspection.create).not.toHaveBeenCalled();
+  });
   it('requires a comment when a check fails', async () => {
     await expect(service.create(
       { registrationId: 'registration-1', status: 'FAILED' },
@@ -388,7 +428,7 @@ describe('InspectionsService', () => {
 
 
   describe('BassRace class inspection and concurrent result commits', () => {
-    const identity = { registrationId: 'registration-1', numberId:'number-1',number:{id:'number-1',...numberOwner},registration: { id:'registration-1',stageId: 'stage-1' } };
+    const identity = { id:'registration-class-1', registrationId: 'registration-1', numberId:'number-1',number:{id:'number-1',...numberOwner},registration: { id:'registration-1',stageId: 'stage-1' } };
     const current = {
       id: 'class-inspection', registrationClassId: 'registration-class-1',
       status: 'PASSED', notes: null, createdByUserId: actor.userId, checkedByUserId: actor.userId,
@@ -421,7 +461,7 @@ describe('InspectionsService', () => {
           ? service.removeClassInspection(current.id, admin)
           : service.createClassInspection({ registrationClassId: current.registrationClassId, status: 'FAILED', notes: 'Ошибка' }, actor);
       await expect(operation).rejects.toBeInstanceOf(ConflictException);
-      expect(locks).toEqual(['bassrace-import:stage-1', 'registration-1']);
+      expect(locks.filter(key=>key!==undefined).slice(0,3)).toEqual(['bassrace-import:stage-1','stage-1','registration-1']);
       expect(tx.registrationClassInspection.update).not.toHaveBeenCalled();
       expect(tx.registrationClassInspection.delete).not.toHaveBeenCalled();
       expect(tx.auditLog.create).not.toHaveBeenCalled();
@@ -695,7 +735,7 @@ describe('InspectionsService', () => {
       expect(result).toMatchObject({
         success:true, operationId, inspectionId:'inspection-new', repeated:false,
       });
-      expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+      expect(tx.$executeRaw.mock.calls.filter((call:any[])=>call[1]!==undefined).slice(0,4).map((call:any[])=>call[1])).toEqual([operationId,'bassrace-import:stage-1','stage-1',registration.id]);
       expect(tx.inspection.create).toHaveBeenCalledTimes(1);
       expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({
