@@ -78,6 +78,7 @@ describe('admin permanent deletion boundary', () => {
     const stop = new Error('test stops at first mutation');
     const tx = {
       $executeRaw: async () => {},
+      entryFeeParticipationCycle:{findFirst:async()=>null},
       record: { deleteMany: async () => { order.push('first delete'); throw stop; } },
     };
     const db = { $transaction: async (fn: any) => fn(tx) };
@@ -86,7 +87,9 @@ describe('admin permanent deletion boundary', () => {
         order.push(stageId + ':' + classId);
       },
     };
-    const service = new AdminDeletionService(db as any, {} as any, ranking as any, {} as any);
+    const records={assertRussianDestructivePlan:async()=>['class-a','class-z'],
+      lockRecordPair:async(_tx:unknown,series:string,classId:string)=>{order.push(series+':'+classId)}};
+    const service = new AdminDeletionService(db as any, records as any, ranking as any, {} as any);
     // Isolate the ordering boundary from collection and avoid any destructive writes.
     (service as any).collect = async () => ({
       label: 'Participant', fingerprint: 'fresh',
@@ -101,7 +104,7 @@ describe('admin permanent deletion boundary', () => {
     (service as any).assertFreshCommercialHistory = async () => {};
     await expect(service.remove('participant', 'id', { confirmation: 'Participant', fingerprint: 'fresh' }, request('ADMIN')))
       .rejects.toBe(stop);
-    expect(order).toEqual(['stage-a:class-a', 'stage-z:class-z', 'first delete']);
+    expect(order).toEqual(['stage-a:class-a', 'stage-z:class-z','RU:class-a','RU:class-z', 'first delete']);
   });
 
   it('keeps pending file cleanup durable and retries only failed object keys', async () => {
@@ -140,4 +143,33 @@ describe('admin permanent deletion boundary', () => {
       objectKeys: ['file2'],
     });
   });
+});
+
+describe('permanent user deletion authority coordination',()=>{
+ const emailVerifiedAt=new Date('2026-12-30T12:00:00Z');
+ const authority=(id:string)=>({id,role:'ADMIN',sportAuthorityMode:'LEGACY_RU',isActive:true,emailVerifiedAt});
+ const request={user:{sub:'actor',role:'ADMIN'}} as AuthenticatedRequest;
+ function fixture(freshActor=authority('actor'),freshTarget=authority('target'),count=2,freshDraft:unknown=null,freshHolds:unknown[]=[],freshReadAuthorities:unknown[]=[],freshJudgeInspection:unknown[]=[],freshPartnerProposals:unknown[]=[]){
+  const order:string[]=[];const stop=new Error('stop before real mutation');let writes=0;
+  const outer={
+   $executeRaw:async()=>{},$queryRaw:async(sql:TemplateStringsArray,...values:unknown[])=>{const query=sql.join('?');if(query.includes('USD_LEGACY_AUTHORITY_V1')){order.push('authority-gate');return [{locked:''}];}if(query.includes('ORDER BY id')){order.push('users-lock');return values.map(id=>({id}));}if(query.includes('usd.regional_staff_hold_erase_user')){order.push('erase-marker');return [];}if(query.includes('usd.regional_staff_read_erase_user')){order.push('read-erase-marker');return [];}if(query.includes('usd.regional_judge_inspection_erase_user')){order.push('judge-erase-marker');return [];}if(query.includes('usd.partner_event_draft_erase_user')){order.push('partner-erase-marker');return [];}if(query.includes('usd.partner_event_draft_review_erase_user')){order.push('review-erase-marker');return [];}throw Error(query);},
+   user:{findUnique:async({where}:any)=>{order.push('outer-actor-read');return authority(where.id)}},
+   record:{deleteMany:async()=>{writes++;order.push('first-write');throw stop;}},
+  };
+  const fresh={$executeRaw:async()=>{},$queryRaw:async(sql:TemplateStringsArray)=>{if(sql.join('?').includes('RegionalStaffActivationHold')){order.push('fresh-holds');return freshHolds;}if(sql.join('?').includes('RegionalStaffReadAuthority')){order.push('fresh-read-authorities');return freshReadAuthorities;}if(sql.join('?').includes('RegionalJudgeInspectionAuthority')){order.push('fresh-judge-inspection');return freshJudgeInspection;}if(sql.join('?').includes('PartnerEventDraftProposal')){order.push('fresh-partner-proposals');return freshPartnerProposals;}if(sql.join('?').includes('PartnerEventDraftReview')){order.push('fresh-partner-reviews');return [];}expect(sql.join('?')).toMatch(/PartnerEventDraft(?:Authority|Operation)/);return [];},regionalStaffAssignmentDraft:{findUnique:async()=>freshDraft},user:{findUnique:async({where}:any)=>{order.push('fresh-'+where.id);return where.id==='actor'?freshActor:freshTarget;},count:async()=>{order.push('fresh-count');return count;}}};
+  const db={$transaction:async(fn:any,options:any)=>{if(options.isolationLevel==='Serializable'){order.push('outer');return fn(outer);}expect(options.isolationLevel).toBe('ReadCommitted');order.push('fresh-read-committed');return fn(fresh);}};
+  const records={assertRussianDestructivePlan:async()=>[],lockRecordPair:async()=>{}};
+  const service=new AdminDeletionService(db as any,records as any,{} as any,{} as any);
+  (service as any).collect=async()=>{order.push('collect');return {label:'target',fingerprint:'fresh',registrations:[],results:[],classes:[],cars:[],records:[],regionalStaffDraft:null,regionalStaffHolds:[],regionalStaffReadAuthorities:[],regionalJudgeInspection:[],partnerEventDrafts:{authorities:[],proposals:[],operations:[],reviews:[]}};};
+  (service as any).assertFreshCommercialHistory=async()=>{};
+  return {service,order,writes:()=>writes,stop};
+ }
+ it('refuses actor revoked while SERIALIZABLE acquisition waited, before any write',async()=>{const f=fixture({...authority('actor'),isActive:false});await expect(f.service.remove('user','target',{confirmation:'target',fingerprint:'fresh'},request)).rejects.toMatchObject({status:403});expect(f.order).toEqual(['outer','authority-gate','collect','users-lock','outer-actor-read','fresh-read-committed','fresh-actor']);expect(f.writes()).toBe(0);});
+ it('does not trust stale last-admin count from the outer snapshot',async()=>{const f=fixture(authority('actor'),authority('target'),1);await expect(f.service.remove('user','target',{confirmation:'target',fingerprint:'fresh'},request)).rejects.toMatchObject({status:409});expect(f.order.slice(-3)).toEqual(['fresh-actor','fresh-target','fresh-count']);expect(f.writes()).toBe(0);});
+ it('refuses a regional staff draft not present in the confirmed outer snapshot',async()=>{const f=fixture(authority('actor'),authority('target'),2,{role:'PARTNER',countryCode:'RU',seriesCode:'RU',stageId:null,revision:'2c113372-b1b7-4ab9-839c-c0859cfcde08'});await expect(f.service.remove('user','target',{confirmation:'target',fingerprint:'fresh'},request)).rejects.toMatchObject({status:409});expect(f.writes()).toBe(0);});
+ it('refuses a hold receipt not present in the confirmed outer snapshot',async()=>{const f=fixture(authority('actor'),authority('target'),2,null,[{operationId:'fixture',userId:'target',actorId:'actor',generation:1,receiptDigest:'a'.repeat(64)}]);await expect(f.service.remove('user','target',{confirmation:'target',fingerprint:'fresh'},request)).rejects.toMatchObject({status:409});expect(f.order.at(-1)).toBe('fresh-holds');expect(f.writes()).toBe(0);});
+ it('refuses a read authority receipt not present in the confirmed outer snapshot',async()=>{const f=fixture(authority('actor'),authority('target'),2,null,[],[{operationId:'fixture',userId:'target',actorId:'actor',generation:1,receiptDigest:'a'.repeat(64)}]);await expect(f.service.remove('user','target',{confirmation:'target',fingerprint:'fresh'},request)).rejects.toMatchObject({status:409});expect(f.order.at(-1)).toBe('fresh-read-authorities');expect(f.writes()).toBe(0);});
+ it('refuses a judge operation authority receipt not present in the confirmed outer snapshot',async()=>{const f=fixture(authority('actor'),authority('target'),2,null,[],[],[{operationId:'fixture',userId:'target',actorId:'actor',generation:1,receiptDigest:'a'.repeat(64)}]);await expect(f.service.remove('user','target',{confirmation:'target',fingerprint:'fresh'},request)).rejects.toMatchObject({status:409});expect(f.order.at(-1)).toBe('fresh-judge-inspection');expect(f.writes()).toBe(0);});
+ it('refuses partner proposal receipt changed since confirmation',async()=>{const f=fixture(authority('actor'),authority('target'),2,null,[],[],[],[{id:'proposal',ownerId:'target',revision:'r',generation:1,receiptDigest:'a'.repeat(64)}]);await expect(f.service.remove('user','target',{confirmation:'target',fingerprint:'fresh'},request)).rejects.toMatchObject({status:409});expect(f.order.at(-1)).toBe('fresh-partner-reviews');expect(f.writes()).toBe(0);});
+ it('retains existing serializable delete and only reaches mutation after fresh check',async()=>{const f=fixture();await expect(f.service.remove('user','target',{confirmation:'target',fingerprint:'fresh'},request)).rejects.toBe(f.stop);expect(f.order.slice(-14)).toEqual(['fresh-actor','fresh-target','fresh-count','fresh-holds','fresh-read-authorities','fresh-judge-inspection','fresh-partner-proposals','fresh-partner-reviews','erase-marker','read-erase-marker','judge-erase-marker','partner-erase-marker','review-erase-marker','first-write']);expect(f.order[1]).toBe('authority-gate');});
 });

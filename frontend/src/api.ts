@@ -25,7 +25,7 @@ function purgeLegacyRefreshToken(){try{window.localStorage.removeItem('usd_refre
 
 export type Role = 'ADMIN' | 'PARTICIPANT';
 export type CustomRoleInfo = { id:string; key:string; name:string; permissions:Record<string,string[]> };
-export type User = { id:string; email:string; name?:string|null; role:Role; emailVerifiedAt?:string|null; participantId?:string|null; customRoleId?:string|null; customRole?:CustomRoleInfo|null };
+export type User = { id:string; email:string; sportAuthorityMode?:'LEGACY_RU'|'SCOPED'; name?:string|null; role:Role; emailVerifiedAt?:string|null; participantId?:string|null; customRoleId?:string|null; customRole?:CustomRoleInfo|null };
 export type AuthResponse = { success?:boolean; accessToken:string; user:User };
 export type DashboardStage = {
   id:string;stageNumber:number;calendarNumber?:number|null;stageKind?:string;
@@ -208,9 +208,13 @@ export async function apiPostOnce<T=unknown>(path:string,body:unknown){return re
 /** Test-only provider intent: unlike general POST, a lost response must never be resubmitted by this client. */
 export async function apiPostTestPostIssue<T>(path:string,body:unknown){return request<T>(path,{method:'POST',body:JSON.stringify(body)},false);}
 export async function apiPatch<T=any>(path:string,body:any){return request<T>(path,{method:'PATCH',body:JSON.stringify(body)});}
+/** CAS edit: never automatically replay a mutation after authentication failure. */
+export async function apiPatchOnce<T=unknown>(path:string,body:unknown){return request<T>(path,{method:'PATCH',body:JSON.stringify(body)},false);}
 // Explicit notification navigation needs an immediately admitted receipt; never replay it after route/session changes.
 export async function markAdminInboxReadOnce(id:string){return request<{success:boolean}>('/admin/inbox/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({status:'READ'})},false);}
 export async function apiPut<T=any>(path:string,body:any){return request<T>(path,{method:'PUT',body:JSON.stringify(body)});}
+/** Explicit CAS writes require a fresh read before repeating even an auth rejection. */
+export async function apiPutOnce<T=unknown>(path:string,body:unknown){return request<T>(path,{method:'PUT',body:JSON.stringify(body)},false);}
 export async function apiDelete<T=any>(path:string){return request<T>(path,{method:'DELETE'});}
 
 export function releasePrivateMediaUrl(url:string){releaseTrustedMediaUrl(url);}

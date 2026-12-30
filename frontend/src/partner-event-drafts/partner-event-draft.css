@@ -1,0 +1,45 @@
+.partner-draft-content{min-width:0}
+.partner-draft-intro .eyebrow{display:flex;align-items:center;gap:7px}
+.partner-draft-intro h1{font-size:clamp(25px,3vw,39px)!important;margin:5px 0!important;line-height:1.12;overflow-wrap:anywhere}
+.partner-draft-intro p{line-height:1.45;margin:0}
+.partner-draft-intro .partner-draft-scope{font-weight:650;color:var(--ui-accent-text,#fa526f)}
+.partner-draft-list{display:grid;gap:12px}
+.partner-draft-list>.participant-section-head{align-items:center;flex-wrap:wrap}
+.partner-draft-list>.participant-section-head h2{margin:0 0 4px;font-size:clamp(20px,2.4vw,27px)}
+.partner-draft-list>.participant-section-head p{margin:0;font-size:13px;color:var(--ui-muted,#a6afbb)}
+.partner-draft-form{display:grid;gap:13px;padding:16px;border:1px solid rgba(126,135,150,.36);border-radius:11px;background:rgba(125,132,147,.06)}
+.partner-draft-form-heading{display:flex;align-items:center;gap:9px}
+.partner-draft-form-heading svg{color:var(--ui-accent-text,#fa526f);flex:none}
+.partner-draft-form-heading h3{margin:0;font-size:18px}
+.partner-draft-form fieldset{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;border:0;padding:0;margin:0;min-width:0}
+.partner-draft-form label{display:grid;gap:6px;min-width:0;font-size:13px;font-weight:650}
+.partner-draft-form :is(input,select),.partner-draft-fixed{width:100%;min-width:0;min-height:44px;padding:9px 11px;border:1px solid rgba(125,132,147,.4);border-radius:8px;font:inherit;background:var(--ui-panel,#18202a);color:var(--ui-text,#f5f7f8);color-scheme:dark;box-sizing:border-box}
+.partner-draft-fixed{display:flex;align-items:center;overflow-wrap:anywhere;color:var(--ui-muted,#a6afbb)}
+.partner-draft-actions{display:flex;gap:9px;flex-wrap:wrap}
+.partner-draft-rows{display:grid;gap:0;min-width:0}
+.partner-draft-row{display:grid;grid-template-columns:minmax(105px,155px) minmax(0,1fr) max-content;gap:13px;align-items:start;min-width:0;padding:14px 0;border-top:1px solid rgba(125,132,147,.28);overflow-wrap:anywhere}
+.partner-draft-date,.partner-draft-row-main>span:not(.partner-draft-badge){display:flex;align-items:center;gap:6px;font-size:13px;line-height:1.4;color:var(--ui-muted,#a6afbb)}
+.partner-draft-date svg,.partner-draft-row-main svg{flex:none}
+.partner-draft-row-main{display:grid;gap:5px;min-width:0}
+.partner-draft-row-main h3{font-size:17px;line-height:1.25;margin:1px 0}
+.partner-draft-badge{justify-self:start;max-width:100%;font-size:10px;font-weight:700;letter-spacing:.03em;padding:4px 7px;border:1px solid rgba(125,132,147,.4);border-radius:6px;color:var(--ui-muted,#a6afbb)}
+.partner-draft-message{margin:0;padding:10px 12px;border-left:3px solid var(--ui-accent-text,#fa526f);background:rgba(125,132,147,.08);font-size:13px;line-height:1.5}
+.partner-draft-empty{display:grid;justify-items:center;gap:7px;text-align:center;padding:20px;border:1px dashed rgba(125,132,147,.4);border-radius:10px;color:var(--ui-muted,#a6afbb)}
+.partner-draft-empty strong{color:var(--ui-text,#f5f7f8);font-size:16px}.partner-draft-empty p{margin:0;font-size:13px;line-height:1.5}
+@media(max-width:600px){
+ .partner-draft-intro h1{font-size:26px!important}.partner-draft-intro>.participant-section-head{align-items:flex-start!important}
+ .partner-draft-form{padding:12px}.partner-draft-form fieldset{grid-template-columns:1fr}
+ .partner-draft-form .partner-draft-actions>button{flex:1;min-width:0;white-space:normal}
+ .partner-draft-row{grid-template-columns:minmax(0,1fr);gap:7px;padding:12px 0}.partner-draft-row>button{justify-self:start}
+ .partner-draft-list>.participant-section-head>.primary-button{white-space:normal;max-width:100%}
+}
+
+/* Match regional calendar surfaces: proposal rows are part of the list panel,
+   not a second black card, and section headings share the compact rhythm. */
+body .partner-draft-workspace.usd-member .partner-draft-row{background:transparent!important}
+body .partner-draft-workspace.usd-member .partner-draft-intro .participant-section-head .eyebrow{display:flex;margin-bottom:6px}
+body .partner-draft-workspace.usd-member .partner-draft-intro .participant-section-head{align-items:flex-start}
+@media(max-width:600px){
+ body .partner-draft-workspace.usd-member .partner-draft-intro .participant-section-head{gap:10px}
+ body .partner-draft-workspace.usd-member .partner-draft-list>.participant-section-head>.primary-button{width:100%;justify-content:center}
+}

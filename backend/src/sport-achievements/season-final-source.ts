@@ -3,7 +3,7 @@ import {verifiedSportResult} from './sport-publication';
 
 /** Official stored places already contain the discipline's tie-breaks.
  * Identity publication is applied after validity, to avoid promoting anyone. */
-export function seasonFinalSource(year:number|null,classId:string|null,directionId:string|null) {
+export function seasonFinalSource(year:number|null,classId:string|null,directionId:string|null,seasonId:string|null=null) {
  return Prisma.sql`
   WITH season_finals AS (
    SELECT g.*,s.year,
@@ -13,14 +13,18 @@ export function seasonFinalSource(year:number|null,classId:string|null,direction
    JOIN "SeasonActiveFinal" pointer ON pointer."seasonId"=g."seasonId" AND pointer."stageId"=g.id
    JOIN "StageMetadata" meta ON meta."stageId"=g.id AND meta.kind='FINAL'
    WHERE g.status='COMPLETED' AND NOT g."isDeleted"
+    AND (s."seriesCode" = 'RU' OR s."seriesCode" IS NULL)
     AND g."resultsPublishedAt" IS NOT NULL
     ${year!==null?Prisma.sql`AND s.year=${year}`:Prisma.empty}
+    ${seasonId!==null?Prisma.sql`AND s.id=${seasonId}`:Prisma.empty}
   ), official_placements AS (
    SELECT g."seasonId",g.id AS "sourceStageId",g.name AS "sourceStageName",g.year,ec."classId",
-     p.id AS "participantId",m.place,m.value,m.unit, ${verifiedSportResult()} AS eligible
+     p.id AS "participantId",m.place,m.value,m.unit, (n.id IS NOT NULL AND ${verifiedSportResult()}) AS eligible
    FROM season_finals g
    JOIN "Registration" e ON e."stageId"=g.id
    JOIN "RegistrationClass" ec ON ec."registrationId"=e.id
+   -- Preserve malformed placements for conflict/completeness checks; never award them.
+   LEFT JOIN "RegistrationNumber" n ON n.id=ec."numberId" AND n."registrationId"=e.id AND n."stageId"=g.id
    JOIN "Result" m ON m."registrationId"=e.id AND m."registrationClassId"=ec.id
    LEFT JOIN "ParticipantMergeRedirect" alias ON alias."sourceId"=e."participantId"
    JOIN "Participant" p ON p.id=coalesce(alias."targetId",e."participantId")

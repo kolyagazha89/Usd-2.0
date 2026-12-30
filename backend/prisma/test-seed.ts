@@ -3,6 +3,7 @@ import 'dotenv/config';
 import * as bcrypt from 'bcrypt';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client';
+import {ensureRussianSeasonByYear} from '../src/common/season-year-scope';
 
 const adapter = new PrismaPg({
   connectionString: process.env.DATABASE_URL!,
@@ -219,11 +220,9 @@ async function main() {
   }
 
   // 2. Season.
-  const season = await prisma.season.upsert({
-    where: { year: 2026 },
-    update: { name: 'USD 2026', status: 'ACTIVE', isActive: true, description: 'Тестовый сезон USD 2.0 — постоянные dev/test данные.' },
-    create: { name: 'USD 2026', year: 2026, status: 'ACTIVE', isActive: true, description: 'Тестовый сезон USD 2.0 — постоянные dev/test данные.' },
-  });
+  const values={name:'USD 2026',status:'ACTIVE' as const,isActive:true,description:'Тестовый сезон USD 2.0 — постоянные dev/test данные.'};
+  const existingSeason=await ensureRussianSeasonByYear(prisma,{year:2026,...values});
+  const season=await prisma.season.update({where:{id:existingSeason.id},data:values});
 
   // 3. Stages: completed, nearest/upcoming, future.
   const stageSpecs = [

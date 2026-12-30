@@ -35,6 +35,7 @@ export function verifiedSeasonParticipation() {
     SELECT 1 FROM "Registration" e
     JOIN "Stage" g ON g.id=e."stageId" AND g."seasonId"=sc."seasonId"
     JOIN "RegistrationClass" ec ON ec."registrationId"=e.id AND ec."classId"=sc."classId"
+    JOIN "RegistrationNumber" n ON n.id=ec."numberId" AND n."registrationId"=e.id AND n."stageId"=g.id
     JOIN "Result" m ON m."registrationId"=e.id AND m."registrationClassId"=ec.id
     WHERE e."participantId"=p.id AND ${verifiedSportResult()}
   ) AND NOT EXISTS (SELECT 1 FROM "ParticipantMergeRedirect" x WHERE x."sourceId"=p.id)`;

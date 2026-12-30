@@ -50,6 +50,11 @@ jobs:
           python3 deploy/home-pc/test-second-disk-media-backup.py -v
           sudo python3 -B deploy/home-pc/test-local-media-retention.py -v
           python3 deploy/home-pc/test-safe-schema-migration.py -v
+          python3 -B deploy/home-pc/test-country-bundle-preflight.py -v
+          python3 -B deploy/home-pc/test-country-active-read-bundle-preflight.py -v
+          python3 -B deploy/home-pc/test-country-judge-inspection-bundle-preflight.py -v
+          python3 -B deploy/home-pc/test-country-partner-proposal-bundle-preflight.py -v
+          python3 -B deploy/home-pc/test-country-partner-central-review-bundle-preflight.py -v
           python3 -I -B deploy/home-pc/test-rehearse-schema-data-check.py -v
           python3 deploy/home-pc/test-schema-mutation-intent.py -v
           python3 -B scripts/test-studio-reviewed-restore.py -v
@@ -298,6 +303,11 @@ jobs:
         run: |
           set -euo pipefail
           python3 deploy/home-pc/test-safe-schema-migration.py -v
+          python3 -B deploy/home-pc/test-country-bundle-preflight.py -v
+          python3 -B deploy/home-pc/test-country-active-read-bundle-preflight.py -v
+          python3 -B deploy/home-pc/test-country-judge-inspection-bundle-preflight.py -v
+          python3 -B deploy/home-pc/test-country-partner-proposal-bundle-preflight.py -v
+          python3 -B deploy/home-pc/test-country-partner-central-review-bundle-preflight.py -v
           python3 -I -B deploy/home-pc/test-rehearse-schema-data-check.py -v
           python3 deploy/home-pc/test-schema-mutation-intent.py -v
           python3 -m py_compile deploy/home-pc/safe-schema-migration.py

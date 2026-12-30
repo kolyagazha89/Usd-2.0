@@ -1,3 +1,4 @@
+import { sportScopeFromQuery } from '../common/sporting-scope';
 import { Body, Controller, Get, Header, Param, Post, Query, Req } from '@nestjs/common';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { Public } from '../auth/public.decorator';
@@ -32,25 +33,27 @@ export class SeasonClassificationsController {
   @Get(':id/history')
   @Roles('ADMIN')
   @Header('Cache-Control', 'no-store')
-  history(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
-    return this.service.history(req.user, id);
+  history(@Req() req: AuthenticatedRequest, @Param('id') id: string,
+    @Query() sportQuery: Record<string, unknown> = {},
+  ) {
+    return this.service.history(req.user, id,sportScopeFromQuery(sportQuery));
   }
 
   @Post('preview')
   @Roles('ADMIN')
-  preview(@Req() req: AuthenticatedRequest, @Body() body: Record<string, unknown>) {
-    return this.service.preview(req.user, body);
+  preview(@Req() req: AuthenticatedRequest, @Body() body: Record<string, unknown>, @Query() sportQuery: Record<string, unknown> = {}) {
+    return this.service.preview(req.user, body,sportScopeFromQuery(sportQuery));
   }
 
   @Post(':id/publish')
   @Roles('ADMIN')
-  publish(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: Record<string, unknown>) {
-    return this.service.publish(req.user, id, body);
+  publish(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: Record<string, unknown>, @Query() sportQuery: Record<string, unknown> = {}) {
+    return this.service.publish(req.user, id, body,sportScopeFromQuery(sportQuery));
   }
 
   @Post(':id/withdraw')
   @Roles('ADMIN')
-  withdraw(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: Record<string, unknown>) {
-    return this.service.withdraw(req.user, id, body);
+  withdraw(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: Record<string, unknown>, @Query() sportQuery: Record<string, unknown> = {}) {
+    return this.service.withdraw(req.user, id, body,sportScopeFromQuery(sportQuery));
   }
 }

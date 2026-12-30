@@ -9,6 +9,12 @@ import {getBrowserLaunchOptions} from './browser-qa-config.mjs';
 import {isCandidateApiRequest} from './candidate-browser-qa-config.mjs';
 
 const revision=value=>String(value).padStart(64,'0');
+// WebKit can quantize performance.timeOrigin differently across observations.
+// A non-persisted, immutable per-document ID proves the exact same document
+// (and therefore the same private-data MutationObserver), not clock proximity.
+const installDocumentSentinel=context=>context.addInitScript(()=>Object.defineProperty(window,'__usdQaDocumentIdentity',{value:crypto.randomUUID(),writable:false,configurable:false}));
+async function documentIdentity(page){const id=await page.evaluate(()=>window.__usdQaDocumentIdentity);assert.match(id,/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i,'document sentinel was initialized');return id;}
+
 const tool=createRequire(join(process.env.USD_BROWSER_TOOLING,'package.json'));
 const {chromium,webkit}=tool('playwright');
 const dist=resolve('frontend/dist');
@@ -106,6 +112,7 @@ try{
    return json([]);
   });
   await configure(context,true);await configure(guest,false);
+  await installDocumentSentinel(context);await installDocumentSentinel(guest);
   const page=await context.newPage();page.setDefaultTimeout(13_000);
   await page.addInitScript(()=>{window.visibilityCalls=[];window.addEventListener('usd:studio-visibility-changed',e=>window.visibilityCalls.push(e.detail))});
   await page.goto(origin+cabinet);
@@ -117,7 +124,8 @@ try{
   const spa=async(path)=>visitor.evaluate(next=>{history.pushState({},'',next);dispatchEvent(new PopStateEvent('popstate'))},path);
   await visitor.goto(origin+catalog);
   await visitor.getByRole('heading',{name:row.name,exact:true}).waitFor();
-  const visitStart=await visitor.evaluate(()=>performance.timeOrigin);
+  const visitStart=await documentIdentity(visitor);
+  assert.notEqual(visitStart,await documentIdentity(page),'independent owner and visitor have distinct document IDs');
   await spa(catalog+'&studio='+studio);
   const ownerLink=visitor.getByRole('region',{name:'Владелец студии'}).getByRole('link',{name:'Владелец Тестовый'});
   await ownerLink.waitFor();assert.equal(await ownerLink.getAttribute('href'),'/participants/fixture-participant');
@@ -173,7 +181,7 @@ try{
   await visitor.getByRole('alert').filter({hasText:'Не удалось проверить публикацию студий.'}).waitFor();
   assert.equal(await visitor.getByRole('heading',{name:'Система для Toyota',exact:true}).count(),0,'backend errors cannot revive a cached work');
   assert.equal(await visitor.evaluate(()=>window.guestLeakedStudio),false,'fresh entry never painted a revoked row, work or title');
-  assert.equal(await visitor.evaluate(()=>performance.timeOrigin),visitStart,'a different account stayed in its own warm SPA');
+  assert.equal(await documentIdentity(visitor),visitStart,'a different account stayed in its own warm SPA');
   guestMode='current';
   await visitor.getByRole('button',{name:'Повторить загрузку',exact:true}).click();
   await visitor.getByText('Работа недоступна',{exact:true}).waitFor();
@@ -197,7 +205,7 @@ try{
   await page.getByRole('status').filter({hasText:'Профиль студии сохранён.'}).waitFor();
   assert.equal(profileWrites[0].revision,revision(101),'successive hide, order and archive safely advance the unchanged preview draft base');
   if(process.env.USD_VISIBILITY_PROOF_DIR){await mkdir(process.env.USD_VISIBILITY_PROOF_DIR,{recursive:true});await control.screenshot({path:join(process.env.USD_VISIBILITY_PROOF_DIR,engine+'-'+width+'.png')})}
-  const elapsed=await page.evaluate(()=>performance.timeOrigin);
+  const warmOwnerDocument=await documentIdentity(page);
   catalogMode='stale';
   const warmRead=page.waitForResponse(result=>isCandidateApiRequest(result.url())&&new URL(result.url()).pathname==='/site-settings/public');
   await page.getByRole('link',{name:'Каталог студий автозвука'}).click();
@@ -207,7 +215,7 @@ try{
   assert.ok(catalogReads>readsBefore);assert.equal(await page.getByRole('heading',{name:row.name,exact:true}).count(),0);
   await page.evaluate(path=>{history.pushState({},'',path);dispatchEvent(new PopStateEvent('popstate'))},publicWork);
   await page.getByText('Работа недоступна',{exact:true}).waitFor();
-  assert.equal(await page.evaluate(()=>performance.timeOrigin),elapsed,'reader stayed in the same warm document');
+  assert.equal(await documentIdentity(page),warmOwnerDocument,'reader stayed in the same warm document');
   // The same account can restore from a different browser. A's previously hidden
   // floor must not override a fresher authoritative publication or accept an
   // older response delivered after it.
@@ -353,7 +361,7 @@ try{
   await profileSection.getByRole('button',{name:'Открыть текущий профиль',exact:true}).click();
   assert.equal(await draft.inputValue(),'Серверная версия');
   assert.equal(await profileSection.getByRole('button',{name:'Сохранить профиль',exact:true}).isDisabled(),true);
-  row={...row,isActive:true,canManageStudioVisibility:false};await page.reload();
+  row={...row,isActive:true,canManageStudioVisibility:false};const beforeReload=await documentIdentity(page);await page.reload();assert.notEqual(await documentIdentity(page),beforeReload,'explicit reload must replace the document sentinel');
   await page.getByText(/Карточка скрыта в кабинете/).waitFor();
   assert.equal(await control.count(),0,'writer off must not offer a control');
   assert.equal(await page.getByRole('link',{name:'Открыть публичную страницу'}).count(),0);
@@ -375,14 +383,14 @@ try{
   assert.equal(await page.getByText('Приватная работа первого владельца',{exact:true}).count(),0);
   assert.equal(await page.evaluate(async url=>{try{await fetch(url);return true}catch{return false}},blob),false,'private media Blob is revoked when the session expires');
   await page.evaluate(()=>{window.previousStudioVisible=false;const watch=()=>{if(/Первая приватная студия|Приватная работа первого владельца|Неотправленный текст первого владельца/.test(document.body.innerText)||document.querySelector('img[alt="Текущий логотип студии"]')||Array.from(document.querySelectorAll('textarea,input')).some(el=>el.value.includes('первого владельца')))window.previousStudioVisible=true};new MutationObserver(watch).observe(document.documentElement,{subtree:true,childList:true,attributes:true,characterData:true});watch()});
-  const documentBeforeLogin=await page.evaluate(()=>performance.timeOrigin);
+  const documentBeforeLogin=await documentIdentity(page);
   await page.getByRole('link',{name:'Войти в USD',exact:true}).click();
   await page.getByLabel('Email',{exact:true}).fill(other.email);
   await page.getByLabel('Пароль',{exact:true}).fill('synthetic-password');
   await page.getByRole('button',{name:'Войти',exact:true}).click();
   await page.getByRole('heading',{name:'Вторая приватная студия',exact:true}).waitFor();
   assert.equal(await draft.inputValue(),'Профиль второго владельца');
-  assert.equal(await page.evaluate(()=>performance.timeOrigin),documentBeforeLogin,'account changes without reloading the document');
+  assert.equal(await documentIdentity(page),documentBeforeLogin,'account changes without reloading the document');
   assert.equal(await page.evaluate(()=>window.previousStudioVisible),false,'previous private cabinet, draft and media never reappear after changing account');
   console.log(engine,width,'owner hide/show; preview draft survives order/archive; stale-write guard; profile conflict preserves text and latest untouched services; incomplete/lost profile receipt verified without repeating a mutation; warm owner→expired→other account discards private data and revokes authenticated media; independent warm guest fails closed; remote restore wins over hide only with a newer version; late response and errors cannot revive a cached row; admin precedence; writer OFF');
   await context.close();

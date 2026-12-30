@@ -1,3 +1,4 @@
+import {assertFreshFeeIdentityMergeAllowed,lockEntryFeeIdentityWrite} from '../entry-fees/entry-fee-identity-lock';
 import { createHash } from 'crypto';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -167,6 +168,7 @@ export async function consolidateApprovedHistoricalIdentities(
     const allIds = group.people.map(p => p.id);
     try {
       const merged = await prisma.$transaction(async tx => {
+        await lockEntryFeeIdentityWrite(tx);
         await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('USD_IMPORT_IDENTITIES'))::text`;
         const current = await tx.participant.findMany({
           where: { id: { in: allIds } },
@@ -219,6 +221,7 @@ export async function consolidateApprovedHistoricalIdentities(
         const target = (expectedId ? sorted.find(p => p.legacyId === expectedId) : null) ?? sorted[0];
         const otherIds = ids.filter(id => id !== target.id);
         if (!otherIds.length) return 0;
+        await assertFreshFeeIdentityMergeAllowed(prisma,tx,{participantIds:ids});
         // Move the direct participant references; all registration/result
         // IDs remain identical, so their historical snapshot does not change.
         await tx.car.updateMany({ where: { participantId: { in: otherIds } }, data: { participantId: target.id } });

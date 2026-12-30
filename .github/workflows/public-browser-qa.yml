@@ -50,11 +50,31 @@ jobs:
       - name: Validate all browser QA shards and coverage are preserved
         if: matrix.suite == 'core-desktop'
         run: node --test scripts/public-browser-qa-matrix.test.mjs
+      - name: Verify sporting-series navigation and disabled-context authority on both engines
+        if: matrix.suite == 'core-desktop'
+        env:
+          USD_QA_WIDTHS: '320,375,390,430,768,1024,1440,1920'
+          USD_QA_GUARD: '1'
+        run: |
+          for engine in chromium webkit; do
+            USD_BROWSER_ENGINE="$engine" USD_QA_OUT="candidate-browser-qa/sport-context-$engine" node scripts/sporting-context-preview-browser-qa.mjs
+          done
       - name: Verify built route boundaries and public entry budgets
         if: matrix.suite == 'core-desktop'
         run: |
           node --test scripts/built-route-css.test.mjs
           node scripts/public-entry-budget.mjs
+      - name: Verify default-off regional public route isolation on both engines
+        if: matrix.suite == 'core-desktop'
+        env:
+          USD_QA_WIDTHS: '390'
+          USD_CALENDAR_UI_GATE_EXPECTED: 'OFF'
+          USD_PERFORMANCE_UI_GATE_EXPECTED: 'OFF'
+        run: |
+          for engine in chromium webkit; do
+            USD_BROWSER_ENGINE="$engine" USD_QA_OUT="candidate-browser-qa/regional-calendar-off-$engine" node scripts/public-calendar-v1-browser-qa.mjs
+            USD_BROWSER_ENGINE="$engine" USD_QA_OUT="candidate-browser-qa/regional-performance-off-$engine" node scripts/public-performance-v1-browser-qa.mjs
+          done
       - name: Verify planned maintenance and live recovery across both engines
         if: matrix.suite == 'core-desktop'
         run: node scripts/maintenance-browser-qa.mjs
@@ -218,6 +238,54 @@ jobs:
         run: |
           USD_CANDIDATE_QA_WIDTHS=320,390,1440 USD_EDITORIAL_QA_OUTPUT=candidate-browser-qa/news-chromium node scripts/news-editor-browser-qa.mjs
           USD_NEWS_BROWSER=webkit USD_CANDIDATE_QA_WIDTHS=375 USD_EDITORIAL_QA_OUTPUT=candidate-browser-qa/news-webkit node scripts/news-editor-browser-qa.mjs
+      - name: Verify country drafts and versioned participation tariff administration on both engines
+        if: matrix.suite == 'visuals'
+        env:
+          USD_QA_WIDTHS: '375,390,430,768,1024,1440,1920'
+          USD_QA_OUT: candidate-browser-qa/country-tariff-admin
+        run: |
+          USD_BROWSER_ENGINE=chromium node scripts/country-tariff-admin-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/country-tariff-admin-browser-qa.mjs
+      - name: Verify scoped stage catalog and international host/final preflight on both engines
+        if: matrix.suite == 'visuals'
+        env:
+          USD_QA_WIDTHS: '375,390,430,768,1024,1440,1920'
+          USD_QA_OUT: candidate-browser-qa/scoped-stage-catalog
+        run: |
+          USD_BROWSER_ENGINE=chromium node scripts/scoped-stage-catalog-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/scoped-stage-catalog-browser-qa.mjs
+      - name: Verify regional partner and judge draft assignment on both engines
+        if: matrix.suite == 'visuals'
+        env:
+          USD_QA_WIDTHS: '375,390,430,768,1024,1440,1920'
+          USD_QA_OUT: candidate-browser-qa/regional-staff-draft
+        run: |
+          USD_BROWSER_ENGINE=chromium node scripts/regional-staff-draft-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/regional-staff-draft-browser-qa.mjs
+      - name: Verify onsite quote and separate inspection payment confirmation on both engines
+        if: matrix.suite == 'visuals'
+        env:
+          USD_QA_WIDTHS: '375,390,430,1440'
+          USD_QA_OUT: candidate-browser-qa/inspection-entry-fee
+        run: |
+          USD_BROWSER_ENGINE=chromium node scripts/inspection-entry-fee-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/inspection-entry-fee-browser-qa.mjs
+      - name: Verify explicit stage host setup and stale CAS recovery on both engines
+        if: matrix.suite == 'visuals'
+        env:
+          USD_QA_WIDTHS: '375,390,430,1440'
+          USD_QA_OUT: candidate-browser-qa/stage-host-country
+        run: |
+          USD_BROWSER_ENGINE=chromium node scripts/stage-host-country-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/stage-host-country-browser-qa.mjs
+      - name: Verify explicit stage local schedule, countdown, calendar and SEO on both engines
+        if: matrix.suite == 'visuals'
+        env:
+          USD_QA_WIDTHS: '375,390,1440'
+          USD_QA_OUT: candidate-browser-qa/public-stage-schedule
+        run: |
+          USD_BROWSER_ENGINE=chromium node scripts/public-stage-schedule-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/public-stage-schedule-browser-qa.mjs
       - name: Verify the stages editor, seasonal calendar and official finals
         if: matrix.suite == 'visuals'
         run: node scripts/qa-season-finals.mjs
@@ -229,6 +297,22 @@ jobs:
         env:
           # Full original 1440,1024,390,320 candidate matrix preserved.
           USD_CANDIDATE_QA_WIDTHS: ${{ matrix.suite == 'core-mobile' && '390,320' || '1440,1024' }}
+      - name: Verify exact season title identity, legacy and cross-season pagination on both engines
+        if: matrix.suite == 'core-mobile'
+        env:
+          USD_QA_WIDTHS: '390,1440'
+          USD_QA_OUT: candidate-browser-qa/season-title-identity
+        run: |
+          USD_BROWSER_ENGINE=chromium node scripts/season-title-identity-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/season-title-identity-browser-qa.mjs
+      - name: Verify exact participant fee quote, tariff changes and confirmation on both engines
+        if: matrix.suite == 'core-mobile'
+        env:
+          USD_QA_WIDTHS: '375,390,430,1440'
+          USD_QA_OUT: candidate-browser-qa/participant-entry-fee
+        run: |
+          USD_BROWSER_ENGINE=chromium node scripts/participant-entry-fee-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/participant-entry-fee-browser-qa.mjs
       - name: Verify mobile install suggestion, explicit prompt and private cooldown
         if: matrix.suite == 'core-mobile'
         env:
@@ -319,7 +403,8 @@ jobs:
     # The pinned image bundles Chromium and its OS libraries; apt mirrors are not required.
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
-    timeout-minutes: 15
+    # Full accessibility journey exceeded 15 minutes on the 92754393 run. Keep all checks.
+    timeout-minutes: 25
     env:
       USD_BROWSER_TOOLING: /tmp/usd-browser-tooling
       USD_CANDIDATE_QA_WIDTHS: '768,1920'
@@ -424,6 +509,223 @@ jobs:
             candidate-market-post-issue-*/
             candidate-market-split-settlement-*/
             candidate-navigation-cms/
+          retention-days: 7
+
+  candidate-regional-public:
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+    timeout-minutes: 20
+    env:
+      USD_BROWSER_TOOLING: /tmp/usd-browser-tooling
+      USD_QA_WIDTHS: '375,390,430,768,1024,1440,1920'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install isolated browser tooling
+        run: npm install --prefix "$USD_BROWSER_TOOLING" --no-save --no-package-lock playwright@1.64.1
+      - name: Build synthetic candidate with both isolated public read UI flags
+        env:
+          VITE_USD_PUBLIC_CALENDAR_RELEASE: ISOLATED_PUBLIC_CALENDAR_READ_V1
+          VITE_USD_PUBLIC_PERFORMANCE_RELEASE: ISOLATED_PUBLIC_CONSENTED_PERFORMANCE_READ_V1
+        run: |
+          npm ci --ignore-scripts --prefix frontend
+          npm run build --prefix frontend
+          node scripts/public-entry-budget.mjs
+      - name: Verify exact fixture-backed series, season and stage selection on both engines
+        run: |
+          for engine in chromium webkit; do
+            USD_BROWSER_ENGINE="$engine" USD_QA_OUT="candidate-regional/calendar-$engine" node scripts/public-calendar-v1-browser-qa.mjs
+            USD_BROWSER_ENGINE="$engine" USD_QA_OUT="candidate-regional/performance-$engine" node scripts/public-performance-v1-browser-qa.mjs
+          done
+      - name: Save synthetic regional candidate screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-regional-public
+          path: candidate-regional/
+          if-no-files-found: warn
+          retention-days: 7
+
+  candidate-regional-staff-calendar:
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+    timeout-minutes: 25
+    env:
+      USD_BROWSER_TOOLING: /tmp/usd-browser-tooling
+      USD_QA_WIDTHS: '375,390,430,768,1024,1440,1920'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install isolated tooling and normal default-off candidate
+        run: |
+          npm install --prefix "$USD_BROWSER_TOOLING" --no-save --no-package-lock playwright@1.64.1
+          npm ci --ignore-scripts --prefix frontend
+          npm run build --prefix frontend
+          node scripts/public-entry-budget.mjs
+      - name: Verify disabled UI and historical revocation on both engines
+        run: |
+          for engine in chromium webkit; do
+            USD_BROWSER_ENGINE="$engine" USD_QA_OUT="candidate-regional-staff/off-$engine" node scripts/regional-calendar-authority-browser-qa.mjs
+          done
+      - name: Build separately gated synthetic candidate
+        env:
+          VITE_USD_REGIONAL_STAFF_ACTIVE_READ_RELEASE: active-readonly-v1
+        run: |
+          npm run build --prefix frontend
+          node scripts/public-entry-budget.mjs
+      - name: Verify actual scoped calendar UI, authority transitions and isolated recipient on both engines
+        env:
+          USD_QA_REGIONAL_READ_UI: '1'
+        run: |
+          for engine in chromium webkit; do
+            USD_BROWSER_ENGINE="$engine" USD_QA_OUT="candidate-regional-staff/on-$engine" node scripts/regional-calendar-authority-browser-qa.mjs
+          done
+      - name: Save synthetic regional staff acceptance screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-regional-staff-calendar
+          path: candidate-regional-staff/
+          if-no-files-found: warn
+          retention-days: 7
+
+  # Separate candidate only. Neither these synthetic browser gates nor the
+  # fixture grants are production settings. Retain the calendar-only job above.
+  candidate-regional-role-authorities:
+    name: candidate-regional-role-authorities (${{ matrix.engine }}, ${{ matrix.mode }})
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+        mode: [normal, gated]
+    env:
+      USD_BROWSER_TOOLING: /tmp/usd-browser-tooling
+      USD_BROWSER_ENGINE: ${{ matrix.engine }}
+      USD_QA_WIDTHS: '375,390,430,768,1024,1440,1920'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install isolated browser and candidate dependencies
+        run: |
+          npm install --prefix "$USD_BROWSER_TOOLING" --no-save --no-package-lock playwright@1.64.1
+          npm ci --ignore-scripts --prefix frontend
+      - name: Build exact normal candidate with every experimental role flag off
+        if: matrix.mode == 'normal'
+        run: |
+          env -u VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE -u VITE_USD_REGIONAL_STAFF_ACTIVE_READ_RELEASE -u VITE_USD_REGIONAL_JUDGE_INSPECTION_CREATE_RELEASE -u VITE_USD_PARTNER_EVENT_DRAFT_RELEASE -u VITE_USD_PUBLIC_CALENDAR_RELEASE -u VITE_USD_PUBLIC_PERFORMANCE_RELEASE npm run build --prefix frontend
+          node scripts/public-entry-budget.mjs
+      - name: Build separately gated synthetic candidate with independent role flags
+        if: matrix.mode == 'gated'
+        env:
+          VITE_USD_REGIONAL_STAFF_ACTIVE_READ_RELEASE: active-readonly-v1
+          VITE_USD_REGIONAL_JUDGE_INSPECTION_CREATE_RELEASE: vehicle-inspection-create-v1
+          VITE_USD_PARTNER_EVENT_DRAFT_RELEASE: partner-event-draft-v1
+        run: |
+          env -u VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE -u VITE_USD_PUBLIC_CALENDAR_RELEASE -u VITE_USD_PUBLIC_PERFORMANCE_RELEASE npm run build --prefix frontend
+          node scripts/public-entry-budget.mjs
+      - name: Verify independent judge admin grant and terminal revoke
+        env:
+          USD_QA_JUDGE_INSPECTION_UI: ${{ matrix.mode == 'gated' && '1' || '0' }}
+          USD_QA_OUT: candidate-role-authorities/judge-admin
+        run: node scripts/regional-judge-inspection-authority-browser-qa.mjs
+      - name: Verify exact judge recipient, sticker lookup, create and denial
+        env:
+          USD_QA_JUDGE_INSPECTION_UI: ${{ matrix.mode == 'gated' && '1' || '0' }}
+          USD_QA_OUT: candidate-role-authorities/judge-recipient
+        run: node scripts/regional-judge-inspection-recipient-browser-qa.mjs
+      - name: Verify partner grant, revoke, own proposals and no stage creation
+        env:
+          USD_QA_PARTNER_EVENT_DRAFT_UI: ${{ matrix.mode == 'gated' && '1' || '0' }}
+          USD_QA_OUT: candidate-role-authorities/partner
+        run: node scripts/partner-event-draft-browser-qa.mjs
+      - name: Verify calendar remains independently authorized in combined candidate
+        env:
+          USD_QA_REGIONAL_READ_UI: ${{ matrix.mode == 'gated' && '1' || '0' }}
+          USD_QA_OUT: candidate-role-authorities/calendar
+        run: node scripts/regional-calendar-authority-browser-qa.mjs
+      - name: Verify unchanged regional staff draft and HOLD behavior
+        if: matrix.mode == 'normal'
+        env:
+          USD_QA_OUT: candidate-role-authorities/old-draft
+        run: node scripts/regional-staff-draft-browser-qa.mjs
+      - name: Save synthetic independent role acceptance screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-regional-role-authorities-${{ matrix.engine }}-${{ matrix.mode }}-${{ github.run_attempt }}
+          path: candidate-role-authorities/
+          if-no-files-found: warn
+          retention-days: 7
+
+  candidate-partner-central-review:
+    name: candidate-partner-central-review (${{ matrix.engine }}, ${{ matrix.mode }})
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+        mode: [normal, gated]
+    env:
+      USD_BROWSER_TOOLING: /tmp/usd-browser-tooling
+      USD_BROWSER_ENGINE: ${{ matrix.engine }}
+      USD_QA_WIDTHS: '375,390,430,768,1024,1440,1920'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install isolated browser and candidate dependencies
+        run: |
+          npm install --prefix "$USD_BROWSER_TOOLING" --no-save --no-package-lock playwright@1.64.1
+          npm ci --ignore-scripts --prefix frontend
+      - name: Build exact normal candidate with every experimental role flag off
+        if: matrix.mode == 'normal'
+        run: |
+          env -u VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE -u VITE_USD_REGIONAL_STAFF_ACTIVE_READ_RELEASE -u VITE_USD_REGIONAL_JUDGE_INSPECTION_CREATE_RELEASE -u VITE_USD_PARTNER_EVENT_DRAFT_RELEASE -u VITE_USD_PUBLIC_CALENDAR_RELEASE -u VITE_USD_PUBLIC_PERFORMANCE_RELEASE npm run build --prefix frontend
+          node scripts/public-entry-budget.mjs
+      - name: Build separately gated synthetic review candidate
+        if: matrix.mode == 'gated'
+        env:
+          VITE_USD_REGIONAL_STAFF_ACTIVE_READ_RELEASE: active-readonly-v1
+          VITE_USD_REGIONAL_JUDGE_INSPECTION_CREATE_RELEASE: vehicle-inspection-create-v1
+          VITE_USD_PARTNER_EVENT_DRAFT_RELEASE: partner-event-draft-v1
+          VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE: proposal-central-review-v1
+        run: |
+          env -u VITE_USD_PUBLIC_CALENDAR_RELEASE -u VITE_USD_PUBLIC_PERFORMANCE_RELEASE npm run build --prefix frontend
+          node scripts/public-entry-budget.mjs
+      - name: Verify central queue, contract refusal and terminal decision without publication
+        env:
+          USD_QA_PARTNER_PROPOSAL_REVIEW_UI: ${{ matrix.mode == 'gated' && '1' || '0' }}
+          USD_QA_OUT: candidate-partner-review/central
+        run: node scripts/partner-proposal-review-browser-qa.mjs
+      - name: Verify partner recipient terminal projection and exact own proposal behavior
+        env:
+          USD_QA_PARTNER_EVENT_DRAFT_UI: ${{ matrix.mode == 'gated' && '1' || '0' }}
+          USD_QA_PARTNER_PROPOSAL_REVIEW_UI: ${{ matrix.mode == 'gated' && '1' || '0' }}
+          USD_QA_OUT: candidate-partner-review/recipient
+        run: node scripts/partner-event-draft-browser-qa.mjs
+      - name: Save synthetic proposal review acceptance screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-partner-review-${{ matrix.engine }}-${{ matrix.mode }}-${{ github.run_attempt }}
+          path: candidate-partner-review/
+          if-no-files-found: warn
           retention-days: 7
 
   candidate-market-commercial:

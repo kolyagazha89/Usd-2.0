@@ -48,3 +48,18 @@ test('intake relay permits only the synthetic profile, vehicle and exact consent
  assert.equal(route('POST','/__staging_api/registrations',{...body,source:'PRE_REGISTRATION'}),null);
  assert.equal(route('POST','/__staging_api/inspections',{registrationId:'',status:'PASSED'}),null);
 });
+
+test('fee quote relay is exact synthetic intake scope; never a general gateway',()=>{
+ const fixture={participantId:'fixture-person',carId:'fixture-car'};
+ const body={stageId:inspectionStage,...fixture,classIds:[inspectionClass]};
+ const path='/__staging_api/registrations/on-site/fee-quote';
+ const scoped=(method,url,payload,allowed=fixture)=>inspectionBrowserRoute(method,new URL(url,origin),'',payload,'',allowed);
+ assert.equal(scoped('POST',path,body),'/registrations/on-site/fee-quote');
+ assert.equal(scoped('GET',path,body),null);
+ assert.equal(scoped('POST',path+'?stageId='+inspectionStage,body),null);
+ assert.equal(scoped('POST','https://other.invalid'+path,body),null);
+ for(const invalid of [{...body,stageId:'other'},{...body,carId:'other'},{...body,participantId:'other'},{...body,classIds:[replacementClass]},{...body,classIds:[inspectionClass,inspectionClass]},{...body,classIds:[]},{...body,feeQuoteDigest:'unexpected'},{...body,source:'ON_SITE'},null,[]])assert.equal(scoped('POST',path,invalid),null);
+ assert.equal(scoped('POST',path,body,null),null);
+ assert.equal(scoped('POST',path,body,{...fixture,carId:'invalid/id'}),null);
+ assert.equal(scoped('POST','/__staging_api/registrations/me/fee-quote',body),null);
+});

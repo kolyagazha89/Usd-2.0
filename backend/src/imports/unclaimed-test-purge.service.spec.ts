@@ -46,7 +46,7 @@ function fixture() {
     $queryRaw: jest.fn(async () => []),
   };
   db.$transaction = jest.fn(async (cb: (tx: any) => Promise<unknown>) => cb(db));
-  const records: any = { recalculateCurrentRecord: jest.fn(async () => []) };
+  const records: any = { recalculateCurrentRecord: jest.fn(async () => []),assertRussianDestructivePlan:jest.fn(async()=>['class-1']),lockRecordPair:jest.fn(async()=>undefined) };
   const service = new UnclaimedTestPurgeService(
     db as PrismaService, records as RecordsService,
   );
@@ -118,7 +118,7 @@ describe('UnclaimedTestPurgeService', () => {
     expect(db.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ action: 'TEST_UNCLAIMED_PROFILES_PURGE' }),
     }));
-    expect(records.recalculateCurrentRecord).toHaveBeenCalledWith('class-1');
+    expect(records.recalculateCurrentRecord).toHaveBeenCalledWith('RU','class-1');
   });
 
   it('blocks record references to existing results or other participants without deletion', async () => {

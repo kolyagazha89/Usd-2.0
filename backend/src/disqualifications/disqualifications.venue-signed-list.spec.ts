@@ -7,9 +7,10 @@ const participantId='e510f672-79f7-44eb-8173-2a8ff94b1c0e';
 const banId='a510f672-79f7-44eb-8173-2a8ff94b1c0e';
 const record={id:banId,participantId,scope:'FORMAT',stageId:null,seasonId:null};
 const make=(records:unknown)=>({
- stage:{findUnique:async()=>({id:stageId,seasonId,name:'Тестовый этап',stageNumber:1,city:'Тюмень'})},
+ $queryRaw:async()=>[{stageId}],
+ stage:{findUnique:async()=>({id:stageId,seasonId,name:'Тестовый этап',stageNumber:1,city:'Тюмень',season:{id:seasonId,name:'Season',year:2026,seriesCode:null}})},
  participant:{findMany:async()=>[{id:participantId,firstName:'Анна',lastName:'Тестовая',middleName:null,team:null}]},
- result:{findUnique:async()=>({id:'a610f672-79f7-44eb-8173-2a8ff94b1c0e',registration:{participantId,stageId,stage:{seasonId}}})},
+ result:{findUnique:async()=>({id:'a610f672-79f7-44eb-8173-2a8ff94b1c0e',registrationId:'registration',registrationClassId:'registration-class',registration:{id:'registration',participantId,stageId,stage:{id:stageId,seasonId,season:{id:seasonId,seriesCode:null}}},registrationClass:{id:'registration-class',registrationId:'registration',numberId:'number',number:{id:'number',registrationId:'registration',stageId}}})},
  siteSettings:{findUnique:async()=>({registration:{
   venueDisqualificationSnapshot:{stageId,generatedAt:new Date().toISOString(),records},
  }})},

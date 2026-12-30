@@ -1,0 +1,43 @@
+.regional-inspection-workspace{display:grid;gap:18px;min-width:0}
+.regional-inspection-heading{display:flex;align-items:center;gap:13px;min-width:0}
+.regional-inspection-heading>div{min-width:0}
+.regional-inspection-heading h2{margin:4px 0;font-size:clamp(23px,3vw,30px);line-height:1.15}
+.regional-inspection-heading p,.regional-inspection-explainer{margin:0;color:var(--text-secondary,#a9b5c6);line-height:1.55;overflow-wrap:anywhere}
+.regional-inspection-icon{display:inline-grid;place-items:center;flex:0 0 52px;height:52px;color:#75d8f6;background:rgba(75,175,218,.1);border:1px solid rgba(75,175,218,.25);border-radius:14px}
+.regional-inspection-search{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:12px;align-items:end}
+.regional-inspection-search label,.regional-inspection-notes{display:grid;gap:7px;min-width:0;font-weight:600}
+.regional-inspection-input{display:flex;align-items:center;gap:10px;min-width:0;padding:0 12px;border:1px solid var(--border,#344252);border-radius:10px;background:var(--input-bg,#111923);color:#94a9bb;transition:border-color .15s,box-shadow .15s}
+.regional-inspection-input:focus-within{border-color:#75d8f6;box-shadow:0 0 0 3px rgba(117,216,246,.13)}
+.regional-inspection-input input{width:100%;min-width:0;min-height:44px;background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important;color:inherit;font-size:16px!important;font-weight:700;outline:none}
+.regional-inspection-search button{min-height:46px;white-space:normal}
+.regional-inspection-target{display:grid;gap:16px;padding:18px;border:1px solid var(--border,#344252);border-radius:14px;background:rgba(255,255,255,.025);min-width:0}
+.regional-inspection-vehicle{display:flex;gap:12px;align-items:center;min-width:0}
+.regional-inspection-vehicle>span{display:grid;place-items:center;width:44px;height:44px;flex:0 0 44px;background:rgba(75,175,218,.1);border-radius:12px;color:#75d8f6}
+.regional-inspection-vehicle h3{margin:4px 0 0;font-size:clamp(20px,3vw,25px);overflow-wrap:anywhere}
+.regional-inspection-vehicle small{color:#90a9bc;font-size:11px;font-weight:700;letter-spacing:.045em}
+.regional-inspection-target fieldset{margin:0;padding:0;border:0;min-width:0;display:grid;gap:14px}
+.regional-inspection-target legend{font-weight:700;margin-bottom:8px}
+.regional-inspection-decisions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.regional-inspection-decisions label{display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;padding:10px 12px;min-width:0;border:1px solid var(--border,#445364);border-radius:12px;cursor:pointer;font-weight:650;transition:background .15s,border-color .15s;color:var(--text-primary,#e7eef8)}
+.regional-inspection-decisions label:focus-within{outline:2px solid #75d8f6;outline-offset:2px}
+.regional-inspection-decisions label:has(input:disabled){cursor:default}
+.regional-inspection-decisions input{accent-color:#75d8f6;width:17px;height:17px;flex:0 0 17px;margin:0}
+.regional-inspection-decisions svg{flex:0 0 22px}
+.regional-inspection-decisions .is-passed{border-color:#60d7a3;background:rgba(45,180,123,.12);color:#8ce5b9}
+.regional-inspection-decisions .is-failed{border-color:#ff8f91;background:rgba(235,77,85,.12);color:#ffb1b1}
+.regional-inspection-notes textarea{width:100%;min-height:84px;resize:vertical;font-size:16px!important;line-height:1.5}
+.regional-inspection-notes small{justify-self:end;color:var(--text-secondary,#a9b5c6);font-weight:400}
+.regional-inspection-target>button{justify-self:start}
+.regional-inspection-confirm,.regional-inspection-message,.regional-inspection-receipt{display:grid;gap:9px;padding:14px 16px;border:1px solid var(--border,#344252);border-radius:12px;background:rgba(255,255,255,.025);min-width:0}
+.regional-inspection-confirm{border-color:#be9353;background:rgba(190,147,83,.08)}
+.regional-inspection-confirm>div{display:flex;flex-wrap:wrap;gap:8px}
+.regional-inspection-message p,.regional-inspection-confirm p,.regional-inspection-receipt p{margin:0;line-height:1.5;overflow-wrap:anywhere}
+.regional-inspection-message.is-error{border-color:#d97b81;background:rgba(217,123,129,.08);color:#ffd2d4}
+.regional-inspection-message>button,.regional-inspection-receipt>button{justify-self:start;white-space:normal}
+.regional-inspection-result{display:flex;align-items:center;gap:8px;font-weight:700}
+.regional-inspection-result.is-passed{color:#8ce5b9}
+.regional-inspection-result.is-failed{color:#ffb1b1}
+.regional-inspection-receipt{border-color:#4b856c}
+.regional-inspection-progress{color:#9cb7ca;margin:0}
+@media(max-width:600px){.regional-inspection-workspace{gap:14px}.regional-inspection-search{grid-template-columns:1fr}.regional-inspection-search button,.regional-inspection-confirm button,.regional-inspection-target>button{width:100%;justify-content:center}.regional-inspection-confirm>div{display:grid;grid-template-columns:1fr}.regional-inspection-target{padding:14px}.regional-inspection-icon{flex-basis:44px;height:44px}.regional-inspection-decisions label{justify-content:flex-start;padding:10px 8px;gap:6px}.regional-inspection-decisions svg{width:18px;flex-basis:18px}}
+@media(prefers-reduced-motion:reduce){.regional-inspection-workspace *{transition:none!important}}

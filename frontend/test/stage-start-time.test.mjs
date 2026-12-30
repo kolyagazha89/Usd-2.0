@@ -34,8 +34,8 @@ test('homepage selects next stage on Moscow calendar day, independent of visitor
 test('homepage counter uses per-stage Moscow start and clearly labels its timezone',async()=>{
  const source=await readFile(new URL('../src/public/PremiumHome.tsx',import.meta.url),'utf8');
  assert.match(source,/stageStartTimestamp\(/);
- assert.match(source,/stageStartLabel\(/);
- assert.match(source,/startTimeMsk=\{next\.startTimeMsk\}/);
+ assert.match(source,/stageEventDateTime\(next\)/);
+ assert.match(source,/<Countdown stage=\{next\}/);
 });
 
 test('stage editor exposes an editable start time defaulting to 10:00 MSK',async()=>{

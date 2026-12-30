@@ -210,6 +210,8 @@ try{
      {stageId:stage.id,classId:definition.id,class:definition,...(extraCar?{registrationEquipmentZone:'SUB'}:{})},
      ...(extraCar?[{stageId:stage.id,classId:front.id,class:front,registrationEquipmentZone:'FRONT'}]:[]),
     ]);
+    if(path==='/registrations/on-site/fee-quote'&&method==='POST'&&!lan)return json({status:'DISABLED'});
+    if(path==='/entry-fees/inspection/access'&&method==='GET'&&!lan)return json({enabled:false});
     if(path==='/registrations/on-site/available-cars'&&method==='POST'){
      const body=request.postDataJSON();
      assert.equal(inspectViewOnly||noGarage||lan||!scopeAllowed||!marketOn||['spectator','market-only','wrong-stage','old-registration'].includes(name),false,

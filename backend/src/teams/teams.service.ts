@@ -1,3 +1,4 @@
+import { russianResultWhere } from '../common/sporting-scope';
 import {
   BadRequestException,
   ConflictException,
@@ -606,6 +607,7 @@ export class TeamsService {
     const limit = 500;
     const results = await this.prisma.result.findMany({
       where: {
+        AND:[russianResultWhere()],
         registration: {
           participantId: { in: memberIds },
           status: 'ACTIVE',
@@ -643,6 +645,7 @@ export class TeamsService {
     if (!team) throw new NotFoundException('Команда не найдена');
     const results = await this.prisma.result.findMany({
       where: {
+        AND:[russianResultWhere()],
         registration: {
           teamIdAtInspection: team.id,
           teamAffiliationCapturedAt: { not: null },
@@ -698,6 +701,7 @@ export class TeamsService {
     const limit=1500;
     const rows=await this.prisma.result.findMany({
       where:{
+       AND:[russianResultWhere()],
        ...(direction?{registrationClass:{class:{direction:{name:direction}}}}:{}),
        registration:{
         teamIdAtInspection:{not:null},

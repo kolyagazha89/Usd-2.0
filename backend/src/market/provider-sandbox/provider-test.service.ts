@@ -5,13 +5,13 @@ import {randomUUID} from 'node:crypto';
 import {PrismaService} from '../../prisma/prisma.service';
 import {Prisma,type MarketProviderTestAttempt} from '../../generated/prisma/client';
 import {marketPilotEnabled,requireMarketPilot} from '../market-reservation.service';
-import {providerTestEnabled,testReturnOrigin} from './provider-test.policy';
+import {providerTestEnabled,providerTestReceivingMatches,testReturnOrigin} from './provider-test.policy';
 import {getMarketStorefront,lockMarketStorefront,requireMarketStorefrontOpen} from '../market-storefront-policy';
 import {snapshot,requestFor,verifyRead,providerId,type Quote} from './contract.mjs';
 import {testShop,fiscalLines,confirmationLink,type TestConfig} from './sandbox-provider.mjs';
 
 type Attempt=MarketProviderTestAttempt;
-const quoteSource={id:true,state:true,currency:true,totalMinor:true,warehouseId:true,warehouse:{select:{isActive:true}},checkout:{include:{events:{select:{id:true},take:1}}},lines:{select:{quantity:true,priceMinor:true,subtotalMinor:true,inventory:{select:{skuId:true}}}}} as const;
+const quoteSource={id:true,state:true,currency:true,totalMinor:true,warehouseId:true,receivingMethod:true,receivingStageId:true,warehouse:{select:{isActive:true}},checkout:{include:{events:{select:{id:true},take:1}}},lines:{select:{quantity:true,priceMinor:true,subtotalMinor:true,inventory:{select:{skuId:true}}}}} as const;
 function orderQuote(order:Prisma.MarketOrderGetPayload<{select:typeof quoteSource}>,expiryMs:bigint){
  if(order.lines.some(l=>l.priceMinor*l.quantity!==l.subtotalMinor)||!order.checkout)throw conflict('Состав заказа изменился');
  return snapshot({...order,expiresAt:Number(expiryMs),lines:order.lines.map(l=>({skuId:l.inventory.skuId,qty:l.quantity,unitMinor:l.priceMinor}))},order.checkout);
@@ -32,7 +32,7 @@ export class MarketProviderTestService{
   guard();return this.db.$transaction(async tx=>{
    const o=await tx.marketOrder.findFirst({where:{id:orderId,userId:ownerId},select:{...quoteSource,providerTestAttempt:{select:{ownerId:true}}}});
    if(!o)throw hidden();if(o.providerTestAttempt?.ownerId===ownerId)return {available:false,existing:true};
-   const no={available:false,existing:false};if(!o.checkout||o.checkout.events.length||o.state!=='HELD'||!o.warehouse.isActive||!await marketPilotEnabled(tx))return no;
+   const no={available:false,existing:false};if(!o.checkout||!providerTestReceivingMatches(o,o.checkout)||o.checkout.events.length||o.state!=='HELD'||!o.warehouse.isActive||!await marketPilotEnabled(tx))return no;
    const storefront=await getMarketStorefront(tx);if(storefront.storefrontPaused||storefront.paymentProvider!=='YOOKASSA')return no;
    const [c]=await tx.$queryRaw<{eligible:boolean;expiryMs:bigint}[]>`SELECT "expiresAt">clock_timestamp() AS eligible,(extract(epoch from "expiresAt")*1000)::bigint AS "expiryMs" FROM "MarketOrder" WHERE id=${orderId}`;
    if(!c?.eligible)return no;
@@ -49,8 +49,9 @@ export class MarketProviderTestService{
  async start(ownerId:string,orderId:string,version:number,requestKey:string){
   guard();const cfg=config();
   // Don't talk to the provider when the requested order isn't the caller's. New requests are revalidated under the order lock.
-  const pre=await this.db.marketOrder.findFirst({where:{id:orderId,userId:ownerId},select:{id:true,checkout:{select:{method:true}}}});if(!pre)throw hidden();
+  const pre=await this.db.marketOrder.findFirst({where:{id:orderId,userId:ownerId},select:{id:true,receivingMethod:true,receivingStageId:true,checkout:{select:{method:true,eventId:true}}}});if(!pre)throw hidden();
   const prior=await this.db.marketProviderTestAttempt.findUnique({where:{orderId}});if(prior){if(prior.ownerId!==ownerId)throw hidden();if(prior.requestKey!==requestKey||prior.quoteVersion!==version)throw conflict('Для заказа уже есть попытка оплаты');return view(prior);}
+  if(!providerTestReceivingMatches(pre,pre.checkout))throw conflict('Способ получения не соответствует резерву. Выберите его заново.');
   if(pre.checkout?.method==='EVENT'||pre.checkout?.method==='COURIER'){
    const check=await this.availability(ownerId,orderId);
    if(!check.available&&!check.existing)throw conflict('Способ получения недоступен. Проверьте этап или расчёт доставки.');
@@ -64,6 +65,7 @@ export class MarketProviderTestService{
    if(!order)throw hidden();const old=await tx.marketProviderTestAttempt.findUnique({where:{orderId}});
    if(old){if(old.requestKey!==requestKey||old.quoteVersion!==version||old.ownerId!==ownerId)throw conflict('Для заказа уже есть попытка оплаты');return {a:old,dispatch:false};}
    const plan=order.checkout;if(!plan||plan.version!==version||plan.events.length||order.state!=='HELD'||!order.warehouse.isActive)throw conflict('Подтвердите действующий неоплаченный резерв и способ получения');
+   if(!providerTestReceivingMatches(order,plan))throw conflict('Способ получения не соответствует резерву. Выберите его заново.');
    if(plan.method==='EVENT'&&(await sandboxPickupEvent(tx,storefront,order.warehouseId,'provider-write'))?.id!==plan.eventId)throw conflict('Тестовая выдача на этапе недоступна. Выберите другой способ.');
    const requiresCdek=plan.method==='COURIER'&&(plan.destination==='CDEK'||process.env.USD_CDEK_ORDER_PREVIEW==='true');
    const accepted=requiresCdek?await acceptedCdekForCheckout(tx,ownerId,orderId,plan,process.env,true):null;

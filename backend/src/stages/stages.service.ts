@@ -1,5 +1,8 @@
+import {findRussianSeasonByYear} from '../common/season-year-scope';
 import { PushService } from '../push/push.service';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
+import {requireSportStageAuthority} from '../common/sport-authority-db';
+import { requireRussianSportScope, russianSeasonWhere, russianStageWhere } from '../common/sporting-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../generated/prisma/client';
 import { AuditService } from '../common/audit/audit.service';
@@ -9,6 +12,8 @@ import type { CreateStageDto, UpdateStageDto } from './dto/stage.dto';
 import { EmailNotificationsService } from '../mail/email-notifications.service';
 import { criticalStageChanges, criticalStageSnapshot, CRITICAL_STAGE_LABELS, type CriticalStageSnapshot } from './stage-critical-notice';
 
+import {resolveStageSchedule,type StageScheduleInput} from './stage-schedule';
+import {assertLegacyScheduleWritable,legacyScheduleWhere,legacyScheduleWrite} from './stage-legacy-schedule-guard';
 import { calendarNumbers, numberedStages, stageNumberSelect } from './stage-calendar-number';
 import {isBassRace,lockStageSeason,pendingBassRaceProgramme,publicStageKind,stageDetailRelations,stageKindOf,stageKindSelection,syncStageFinal} from './stage-final-state';
 
@@ -22,28 +27,30 @@ export class StagesService {
     @Optional() private readonly pushNotifications?: PushService,
   ) {}
 
-  private addCalendarNumbers<T extends {id:string;seasonId:string;date:Date;stageNumber:number;status:string;metadata?:{kind:string}|null;isDeleted?:boolean}>(stages:T[]){
+  private addCalendarNumbers<T extends {id:string;seasonId:string;date:Date;stageNumber:number;status:string;metadata?:{kind:string}|null;isDeleted?:boolean}&StageScheduleInput>(stages:T[]){
     const numbers=calendarNumbers(stages);
-    return stages.map(stage=>({...publicStageKind(stage),calendarNumber:numbers.get(stage.id)??null}));
+    return stages.map(stage=>({...publicStageKind(stage),calendarNumber:numbers.get(stage.id)??null,schedule:resolveStageSchedule(stage)}));
   }
 
-  private async calendarNumberFor(stage:{id:string;seasonId:string;status:string;metadata?:{kind:string}|null}){
+  private async calendarNumberFor(stage:{id:string;seasonId:string;status:string;metadata?:{kind:string}|null},db:PrismaService|Prisma.TransactionClient=this.prisma){
     if (!['PUBLISHED','COMPLETED'].includes(stage.status)||stageKindOf(stage)==='WINTER_CUP') return null;
-    const siblings=await this.prisma.stage.findMany({where:{...numberedStages,seasonId:stage.seasonId},select:stageNumberSelect});
+    const siblings=await db.stage.findMany({where:{...numberedStages,seasonId:stage.seasonId},select:stageNumberSelect});
     return calendarNumbers(siblings).get(stage.id)??null;
   }
 
-  async findAll() {
+  async findAll(scope?: unknown) {
+    requireRussianSportScope(scope);
     return this.addCalendarNumbers(await this.prisma.stage.findMany({
-      where: { isDeleted: false },
+      where: { ...russianStageWhere(), isDeleted: false },
       orderBy: [{ date: 'desc' }, { stageNumber: 'asc' }],
       include: { season: true,metadata:stageKindSelection },
     }));
   }
 
-  async findPublished() {
+  async findPublished(scope?: unknown) {
+    requireRussianSportScope(scope);
     const stages = await this.prisma.stage.findMany({
-      where: { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] } },
+      where: { ...russianStageWhere(), isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] } },
       orderBy: [{ date: 'desc' }, { stageNumber: 'asc' }],
       include: { season: true,metadata:stageKindSelection },
     });
@@ -54,16 +61,22 @@ export class StagesService {
 
   /** Bounded public calendar view. The existing array endpoint remains compatible
    * for registrations, results and older offline installations. */
-  async findPublishedCalendar(query: {season?: string; status?: string; q?: string; cursor?: string; ids?: string; day?: string}) {
-    const base: Prisma.StageWhereInput = { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] } };
-    const seasons = (await this.prisma.season.findMany({
-      where: { stages: { some: base } }, orderBy: { year: 'desc' }, select: { year: true },
-    })).map(season => season.year);
-    const season = typeof query.season === 'string' ? query.season : 'LATEST';
-    const selected = season === 'LATEST' ? seasons[0] : /^\d{4}$/.test(season) ? Number(season) : undefined;
-    if (season !== 'ALL' && (selected === undefined || !seasons.includes(selected))) return {data: [], nextCursor: null, seasons};
-    const seasonFilter = selected === undefined ? {} : {season:{year:selected}};
-    const where: Prisma.StageWhereInput = {...base, ...seasonFilter};
+  async findPublishedCalendar(query: {scope?:unknown;seasonId?:unknown;season?:unknown;status?:string;q?:string;cursor?:string;ids?:string;day?:string}) {
+    requireRussianSportScope(query.scope);
+    if(query.season!==undefined&&typeof query.season!=='string')throw new BadRequestException('Укажите сезон только один раз');
+    const exactId=query.seasonId;
+    if(exactId!==undefined&&(typeof exactId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(exactId)))throw new BadRequestException('Некорректный идентификатор сезона');
+    const base:Prisma.StageWhereInput={isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}};
+    const available=await this.prisma.season.findMany({where:{...russianSeasonWhere(),stages:{some:base}},orderBy:{year:'desc'},select:{id:true,year:true}});
+    const seasons=available.map(row=>row.year);
+    const season=typeof query.season==='string'?query.season:'LATEST';
+    const exact=exactId===undefined?undefined:available.find(row=>row.id===exactId);
+    if(exactId!==undefined&&!exact)return {data:[],nextCursor:null,seasons};
+    if(exact&&query.season!==undefined&&!['LATEST','ALL',String(exact.year)].includes(season))throw new BadRequestException('Идентификатор и год сезона не совпадают');
+    const selected=exact?.year??(season==='LATEST'?seasons[0]:/^\d{4}$/.test(season)?Number(season):undefined);
+    if(!exact&&season!=='ALL'&&(selected===undefined||!seasons.includes(selected)))return {data:[],nextCursor:null,seasons};
+    const seasonFilter:Prisma.StageWhereInput={season:{...russianSeasonWhere(),...(exact?{id:exact.id}:selected===undefined?{}:{year:selected})}};
+    const where:Prisma.StageWhereInput={...base,...seasonFilter};
     // The rank must not change when a search narrows the calendar.
     const numbers = calendarNumbers(await this.prisma.stage.findMany({
       where:{...numberedStages,...seasonFilter},select:stageNumberSelect,
@@ -85,11 +98,13 @@ export class StagesService {
     const pageSize = 12;
     const batchSize = terms.length ? 48 : pageSize+1;
     const select = {
-      id:true, stageNumber:true, metadata:stageKindSelection, name:true, city:true, date:true, description:true, venue:true, address:true,
-      status:true, registrationOpen:true, resultsPublishedAt:true, season:{select:{year:true}},
+      id:true, stageNumber:true, metadata:stageKindSelection, name:true, city:true, date:true, startTimeMsk:true,hostCountryCode:true,eventTimeZone:true,startsAt:true,description:true, venue:true, address:true,
+      status:true, registrationOpen:true, resultsPublishedAt:true, season:{select:{year:true,seriesCode:true}},
     } satisfies Prisma.StageSelect;
     const visible: Prisma.StageGetPayload<{select: typeof select}>[] = [];
     let cursor = typeof query.cursor === 'string' && /^[a-z0-9-]{1,64}$/i.test(query.cursor) ? query.cursor : undefined;
+    if(query.cursor!==undefined&&(!cursor||!await this.prisma.stage.findFirst({where:{AND:[where,{id:cursor}]},select:{id:true}})))
+      throw new BadRequestException({code:'SPORT_CURSOR_INVALID',message:'Страница календаря устарела. Обновите список'});
     do {
       const rows = await this.prisma.stage.findMany({
         where, orderBy: [{date:'desc'},{stageNumber:'asc'},{id:'asc'}], take:batchSize,
@@ -103,12 +118,13 @@ export class StagesService {
       cursor = rows.length === batchSize ? rows.at(-1)?.id : undefined;
     } while (cursor && visible.length <= pageSize);
     const data = visible.slice(0,pageSize);
-    return {data:data.map(stage=>({...publicStageKind(stage),calendarNumber:numbers.get(stage.id)??null})), nextCursor: visible.length > pageSize ? data.at(-1)?.id ?? null : null, seasons};
+    return {data:data.map(stage=>({...publicStageKind(stage),calendarNumber:numbers.get(stage.id)??null,schedule:resolveStageSchedule(stage)})), nextCursor: visible.length > pageSize ? data.at(-1)?.id ?? null : null, seasons};
   }
 
-  async findPublishedOne(id: string) {
+  async findPublishedOne(id: string, scope?: unknown) {
+    requireRussianSportScope(scope);
     const stage = await this.prisma.stage.findFirst({
-      where: { id, isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] } },
+      where: { id, ...russianStageWhere(), isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] } },
       include: {
         season: true,
         metadata:stageKindSelection,
@@ -122,7 +138,7 @@ export class StagesService {
     if (!stage) throw new NotFoundException('Этап не найден или не опубликован');
     const { criticalNoticeBaseline: _noticeBaseline, criticalNoticeRevision: _noticeRevision,
       criticalNoticeState: _noticeState, criticalNoticeSentAt: _noticeSentAt, ...publicStage } = stage;
-    return {...publicStageKind(publicStage),calendarNumber:await this.calendarNumberFor(stage)};
+    return {...publicStageKind(publicStage),calendarNumber:await this.calendarNumberFor(stage),schedule:resolveStageSchedule(stage)};
   }
 
   async setResultsPublication(
@@ -130,7 +146,9 @@ export class StagesService {
     published: boolean,
     confirmed: boolean,
     request: AuthenticatedRequest,
+    scope?: unknown,
   ) {
+    requireRussianSportScope(scope);
     if (confirmed !== true) {
       throw new BadRequestException('Подтвердите изменение публикации результатов');
     }
@@ -139,7 +157,7 @@ export class StagesService {
       metadata:{select:{kind:true,publishedBassRaceClasses:true,programPublishedAt:true}},
       activeSeasonFinal:{select:{seasonId:true}},
     } satisfies Prisma.StageSelect;
-    const where={id,isDeleted:false};
+    const where={id,isDeleted:false,...russianStageWhere()};
     const stage=await this.prisma.stage.findFirst({where,select});
     if(!stage)throw new NotFoundException('Этап не найден');
     type PublicationStage=Prisma.StageGetPayload<{select:typeof select}>;
@@ -160,7 +178,7 @@ export class StagesService {
       }else if(!published&&current.metadata?.publishedBassRaceClasses!=null){
         await tx.stageMetadata.update({where:{stageId:id},data:{publishedBassRaceClasses:Prisma.DbNull,programPublishedAt:null}});
       }
-      const updated=await tx.stage.update({where:{id},data:{resultsPublishedAt:publishedAt},
+      const updated=await tx.stage.update({where:{id,AND:[russianStageWhere()]},data:{resultsPublishedAt:publishedAt},
         select:{id:true,status:true,resultsPublishedAt:true}});
       return {updated,programme};
     };
@@ -190,24 +208,42 @@ export class StagesService {
     return { success: true, stage: updated };
   }
 
-  async findOne(id: string) {
-    const stage = await this.prisma.stage.findFirst({where:{id,isDeleted:false},include:stageDetailRelations});
+  async findOne(id: string, scope?: unknown) {
+    requireRussianSportScope(scope);
+    return this.readStageDetail(this.prisma,id);
+  }
+
+  /** First explicit scoped read. The grant, actual target and returned stage
+   * come from one PostgreSQL snapshot; no global role fallback or all-stage list.
+   * Existing LAN path policy remains in force and no assignments are enabled. */
+  async findScopedOne(id:string,actorId:string,scope?:unknown){
+    requireRussianSportScope(scope);
+    if(process.env.USD_VENUE_LAN_MODE==='true')throw new NotFoundException('Спортивный объект недоступен');
+    return this.prisma.$transaction(async tx=>{
+      await requireSportStageAuthority(tx,actorId,id,'stages.view');
+      return this.readStageDetail(tx,id);
+    },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+  }
+
+  private async readStageDetail(db:PrismaService|Prisma.TransactionClient,id:string){
+    const stage = await db.stage.findFirst({where:{id,isDeleted:false,...russianStageWhere()},include:stageDetailRelations});
     if (!stage) throw new NotFoundException('Этап не найден');
     const pending=pendingBassRaceProgramme(stage);
     const {activeSeasonFinal:_pointer,...detail}=stage;
     return {
-      ...publicStageKind(detail),calendarNumber:await this.calendarNumberFor(stage),
+      ...publicStageKind(detail),calendarNumber:await this.calendarNumberFor(stage,db),schedule:resolveStageSchedule(stage),
       ...(pending?{pendingBassRaceProgramme:{classes:pending.classes,revision:pending.revision}}:{}),
     };
   }
 
   /** For historical finals only: no Stage update, publication toggle or mail queue. */
-  async confirmFinalProgramme(id:string,revision:string,request:AuthenticatedRequest){
-    const ref=await this.prisma.stage.findFirst({where:{id,isDeleted:false},select:{seasonId:true}});
+  async confirmFinalProgramme(id:string,revision:string,request:AuthenticatedRequest, scope?: unknown){
+    requireRussianSportScope(scope);
+    const ref=await this.prisma.stage.findFirst({where:{id,isDeleted:false,...russianStageWhere()},select:{seasonId:true}});
     if(!ref)throw new NotFoundException('Этап не найден');
     return this.prisma.$transaction(async tx=>{
       await lockStageSeason(tx,ref.seasonId);
-      const stage=await tx.stage.findFirst({where:{id,seasonId:ref.seasonId,isDeleted:false},include:stageDetailRelations});
+      const stage=await tx.stage.findFirst({where:{id,seasonId:ref.seasonId,isDeleted:false,...russianStageWhere()},include:stageDetailRelations});
       const programme=stage&&pendingBassRaceProgramme(stage);
       if(!stage?.resultsPublishedAt||!programme||programme.revision!==revision)
         throw new ConflictException('Протокол или классы изменились. Обновите этап и проверьте состав ещё раз.');
@@ -245,21 +281,23 @@ export class StagesService {
 
   private async resolveSeason(dto: CreateStageDto) {
     if (dto.seasonId) {
-      const season = await this.prisma.season.findUnique({ where: { id: dto.seasonId } });
+      const season = await this.prisma.season.findUnique({ where: { id: dto.seasonId, AND: [russianSeasonWhere()] } });
       if (!season) throw new NotFoundException('Сезон не найден');
+      if(dto.seasonYear!==undefined&&dto.seasonYear!==season.year)throw new BadRequestException('Идентификатор и год сезона не совпадают');
       return season;
     }
 
     if (!dto.seasonYear) throw new BadRequestException('Необходимо указать seasonId или seasonYear');
 
-    const season = await this.prisma.season.findUnique({ where: { year: dto.seasonYear } });
+    const season = await findRussianSeasonByYear(this.prisma,dto.seasonYear);
     if (!season) {
       throw new NotFoundException('Сезон не найден. Сначала создайте сезон через /seasons');
     }
     return season;
   }
 
-  async create(dto: CreateStageDto, request: AuthenticatedRequest) {
+  async create(dto: CreateStageDto, request: AuthenticatedRequest, scope?: unknown) {
+    requireRussianSportScope(scope,dto.scope);
     const date = this.parseDate(dto.date, 'Некорректная дата этапа');
     const season = await this.resolveSeason(dto);
 
@@ -285,6 +323,7 @@ export class StagesService {
     if (existing && !existing.isDeleted) {
       throw new BadRequestException(`Этап №${dto.stageNumber} уже существует в сезоне ${season.year}`);
     }
+    if(existing)assertLegacyScheduleWritable(existing);
 
     let templateClasses: { classId: string; sortOrder: number; participantLimit: number | null; customName: string | null; description: string | null }[] | undefined;
     if (dto.templateStageId) {
@@ -292,7 +331,7 @@ export class StagesService {
         throw new BadRequestException('Шаблон создаёт только черновик с закрытой регистрацией без старых сроков');
       }
       const source = await this.prisma.stage.findFirst({
-        where: { id: dto.templateStageId, isDeleted: false },
+        where: { id: dto.templateStageId, isDeleted: false, ...russianStageWhere() },
         select: { stageClasses: {
           where: { isActive: true, class: { isActive: true, direction: { isActive: true } } },
           select: { classId: true, sortOrder: true, participantLimit: true, customName: true, description: true },
@@ -337,7 +376,7 @@ export class StagesService {
     const save=(tx:Pick<Prisma.TransactionClient,'stage'>,number:number)=>{
       const payload={...data,stageNumber:number};
       return existing
-        ? tx.stage.update({where:{id:existing.id},data:payload,include:{season:true}})
+        ? legacyScheduleWrite(()=>tx.stage.update({where:{id:existing.id, AND:[russianStageWhere()],...legacyScheduleWhere},data:payload,include:{season:true}}))
         : tx.stage.create({data:payload,include:{season:true}});
     };
     const stage=await this.stageWrite(async()=>{
@@ -420,8 +459,9 @@ export class StagesService {
   }
 
   /** ADMIN-only operational notice preview: no email addresses or message content. */
-  async criticalNoticeStatus(id: string) {
-    const stage = await this.prisma.stage.findFirst({ where: { id, isDeleted: false } });
+  async criticalNoticeStatus(id: string, scope?: unknown) {
+    requireRussianSportScope(scope);
+    const stage = await this.prisma.stage.findFirst({ where: { id, isDeleted: false, ...russianStageWhere() } });
     if (!stage) throw new NotFoundException('Этап не найден');
     const current = criticalStageSnapshot(stage);
     const baseline = stage.criticalNoticeBaseline
@@ -453,7 +493,8 @@ export class StagesService {
 
   /** Manual two-step confirmation, version check and atomic claim prevent
    * duplicate button presses or edits during a send. */
-  async sendCriticalNotice(id: string, revision: number, confirmed: boolean, request: AuthenticatedRequest) {
+  async sendCriticalNotice(id: string, revision: number, confirmed: boolean, request: AuthenticatedRequest, scope?: unknown) {
+    requireRussianSportScope(scope);
     if (!confirmed) throw new BadRequestException('Подтвердите рассылку зарегистрированным участникам');
     if (!Number.isSafeInteger(revision) || revision < 1) throw new BadRequestException('Некорректная версия изменений');
     const preview = await this.criticalNoticeStatus(id);
@@ -464,7 +505,7 @@ export class StagesService {
       throw new ServiceUnavailableException(preview.mailNote || 'Рассылка служебных писем не настроена');
     }
     const claimed = await this.prisma.stage.updateMany({
-      where: { id, criticalNoticeRevision: revision, isDeleted: false,
+      where: { id, criticalNoticeRevision: revision, isDeleted: false, ...russianStageWhere(),
         OR: [{ criticalNoticeState: 'PENDING' },
           { criticalNoticeState: 'SENDING', updatedAt: { lt: new Date(Date.now() - 30 * 60 * 1000) } }] },
       data: { criticalNoticeState: 'SENDING', updatedAt: new Date() },
@@ -472,7 +513,7 @@ export class StagesService {
     if (claimed.count !== 1) throw new ConflictException('Рассылка уже выполняется или данные этапа изменились');
     let completed = false;
     try {
-      const stage = await this.prisma.stage.findFirst({ where: { id, isDeleted: false } });
+      const stage = await this.prisma.stage.findFirst({ where: { id, isDeleted: false, ...russianStageWhere() } });
       if (!stage || stage.criticalNoticeRevision !== revision) throw new ConflictException('Изменились данные этапа');
       const baseline = stage.criticalNoticeBaseline as CriticalStageSnapshot | null;
       const current = criticalStageSnapshot(stage);
@@ -480,14 +521,14 @@ export class StagesService {
       const summary = await this.emailNotifications.sendCriticalStageNotice(stage, changes, revision,
         async () => {
           const state = await this.prisma.stage.findFirst({
-            where: { id, isDeleted: false },
+            where: { id, isDeleted: false, ...russianStageWhere() },
             select: { criticalNoticeRevision: true, criticalNoticeState: true },
           });
           return state?.criticalNoticeRevision === revision && state.criticalNoticeState === 'SENDING';
         }, baseline ?? undefined);
       completed = summary.total > 0 && summary.accepted === summary.total && !summary.interrupted;
       const settled = await this.prisma.stage.updateMany({
-        where: { id, criticalNoticeRevision: revision, criticalNoticeState: 'SENDING' },
+        where: { id, criticalNoticeRevision: revision, criticalNoticeState: 'SENDING', ...russianStageWhere() },
         data: completed ? {
           criticalNoticeState: 'IDLE',
           criticalNoticeBaseline: current as any,
@@ -507,16 +548,20 @@ export class StagesService {
       return { ...summary, completed, deliveryConfirmed: false };
     } catch (error) {
       await this.prisma.stage.updateMany({
-        where: { id, criticalNoticeRevision: revision, criticalNoticeState: 'SENDING' },
+        where: { id, criticalNoticeRevision: revision, criticalNoticeState: 'SENDING', ...russianStageWhere() },
         data: { criticalNoticeState: 'PENDING' },
       });
       throw error;
     }
   }
 
-  async update(id: string, dto: UpdateStageDto, request: AuthenticatedRequest) {
-    const stage = await this.prisma.stage.findFirst({ where: { id, isDeleted: false },include:{metadata:stageKindSelection} });
+  async update(id: string, dto: UpdateStageDto, request: AuthenticatedRequest, scope?: unknown) {
+    requireRussianSportScope(scope,dto.scope);
+    const stage = await this.prisma.stage.findFirst({ where: { id, isDeleted: false, ...russianStageWhere() },include:{metadata:stageKindSelection} });
     if (!stage) throw new NotFoundException('Этап не найден');
+
+    const editsLegacyClock=[dto.date,dto.startTimeMsk,dto.registrationStartsAt,dto.registrationEndsAt].some(value=>value!==undefined);
+    if(editsLegacyClock)assertLegacyScheduleWritable(stage);
 
     const hasOperationalFields = ['stageNumber', 'stageKind', 'date', 'startTimeMsk', 'latitude', 'longitude', 'status', 'registrationOpen', 'registrationStartsAt', 'registrationEndsAt']
       .some((key) => Object.prototype.hasOwnProperty.call(dto, key));
@@ -542,7 +587,7 @@ export class StagesService {
       throw new BadRequestException('Технический номер этапа не меняется. Номер в календаре пересчитывается автоматически.');
     }
 
-    const season = await this.prisma.season.findUnique({ where: { id: stage.seasonId } });
+    const season = await this.prisma.season.findUnique({ where: { id: stage.seasonId, AND: [russianSeasonWhere()] } });
     if (!season) throw new NotFoundException('Сезон не найден');
 
     if (dto.status === 'PUBLISHED' && season.status !== 'ACTIVE') {
@@ -602,7 +647,10 @@ export class StagesService {
     }
 
     Object.assign(data, await this.criticalNoticeMutation(stage, { ...stage, ...data }));
-    const save=(tx:Pick<Prisma.TransactionClient,'stage'>)=>tx.stage.update({where:{id},data,include:{season:true}});
+    const save=(tx:Pick<Prisma.TransactionClient,'stage'>)=>{
+      const write=()=>tx.stage.update({where:{id,AND:[russianStageWhere()],...(editsLegacyClock?legacyScheduleWhere:{})},data,include:{season:true}});
+      return editsLegacyClock?legacyScheduleWrite(write):write();
+    };
     const updated=await this.stageWrite(async()=>{
       if(!dto.stageKind&&!stage.metadata)return {...await save(this.prisma),stageKind:'REGULAR' as const};
       return this.prisma.$transaction(async tx=>{
@@ -645,13 +693,14 @@ export class StagesService {
     return updated;
   }
 
-  async remove(id: string, request: AuthenticatedRequest) {
-    const stage = await this.prisma.stage.findFirst({ where: { id, isDeleted: false },include:{metadata:stageKindSelection} });
+  async remove(id: string, request: AuthenticatedRequest, scope?: unknown) {
+    requireRussianSportScope(scope);
+    const stage = await this.prisma.stage.findFirst({ where: { id, isDeleted: false, ...russianStageWhere() },include:{metadata:stageKindSelection} });
     if (!stage) throw new NotFoundException('Этап не найден');
 
     const data={status:'CANCELLED' as const,registrationOpen:false,isDeleted:false,
       ...await this.criticalNoticeMutation(stage,{...stage,status:'CANCELLED'})};
-    const save=(tx:Pick<Prisma.TransactionClient,'stage'>)=>tx.stage.update({where:{id},data,include:{season:true}});
+    const save=(tx:Pick<Prisma.TransactionClient,'stage'>)=>tx.stage.update({where:{id,AND:[russianStageWhere()]},data,include:{season:true}});
     const updated = stage.metadata ? await this.prisma.$transaction(async tx=>{
       await lockStageSeason(tx,stage.seasonId);
       const saved=await save(tx);

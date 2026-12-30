@@ -1,3 +1,8 @@
+import {isSportingRoute,readSportingSelection} from './public/sporting-context';
+import {invalidRegionalReaderMarkerRoute} from './public/regional-reader-route-guard';
+import {publicCalendarEnabled,readPublicCalendarRoute,publicCalendarHref,type CalendarRoute} from './public/public-calendar-v1-model';
+import {isVenueLan} from './venue-runtime';
+import {publicPerformanceEnabled,readPublicPerformanceRoute,type PerformanceRoute} from './public/public-performance-v1-model';
 import {stageCalendarCaption} from './public/stage-calendar-number';
 import CollapsibleFilters from './CollapsibleFilters';
 import {legalDocumentParagraphs} from './public/legal-document-text';
@@ -32,6 +37,9 @@ import {usePublicResource} from './public/use-public-resource';
 import {usePublicLive} from './public/use-public-live';
 import {useHomeLivePhase,useHomeLiveMetadataRefresh} from './public/use-home-live-phase';
 
+const PublicPerformanceV1=lazy(()=>import('./public/PublicPerformanceV1'));
+const PublicCalendarV1=lazy(()=>import('./public/PublicCalendarV1'));
+const SportingScopeUnavailableContent=lazy(()=>import('./public/SportingScopeUnavailableContent'));
 const HallOfFame=lazy(()=>import('./public/HallOfFame'));
 const PublicScoreboard=lazy(()=>import('./public/PublicScoreboard'));
 const ResultsStagePicker=lazy(()=>import('./public/PublicScoreboard').then(module=>({default:module.ResultsStagePicker})));
@@ -47,7 +55,58 @@ const PublicEventCenter=lazy(()=>import('./public/PublicEventCenter'));
 const EMPTY_SETTINGS = {};
 const EMPTY_ROWS: any[] = [];
 
-export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>void;user?:User|null}){
+type PublicSiteProps={path:string;go:(p:string)=>void;user?:User|null};
+// The full sporting reader remains OFF. A separately built calendar-only
+// route may mount only before the legacy RU reader, never as its fallback.
+const regionalCalendarUiEnabled=()=>publicCalendarEnabled(import.meta.env?.VITE_USD_PUBLIC_CALENDAR_RELEASE,isVenueLan());
+export default function PublicSite(props:PublicSiteProps){
+ if(invalidRegionalReaderMarkerRoute(props.path))return <UnavailableRegionalPerformance invalid/>;
+ const performance=readPublicPerformanceRoute(props.path,regionalCalendarUiEnabled()&&publicPerformanceEnabled(import.meta.env?.VITE_USD_PUBLIC_PERFORMANCE_RELEASE,isVenueLan()));
+ if(performance?.state==='invalid'||performance?.state==='unsupported')return <UnavailableRegionalPerformance invalid={performance.state==='invalid'}/>;
+ if(performance?.state==='ready')return <RegionalPerformanceRoute {...props} route={performance}/>;
+ const calendar=readPublicCalendarRoute(props.path,regionalCalendarUiEnabled());
+ if(calendar?.state==='invalid'||calendar?.state==='unsupported')return <UnavailableSportingScope {...props} invalid={calendar.state==='invalid'}/>;
+ if(calendar?.state==='ready')return <RegionalCalendarRoute {...props} route={calendar}/>;
+ const selection=isSportingRoute(props.path)?readSportingSelection(props.path,null):null;
+ if(selection?.state==='unsupported'||selection?.state==='invalid')return <UnavailableSportingScope {...props} invalid={selection.state==='invalid'}/>;
+ return <PublicSiteContent {...props}/>;
+}
+function useIsolatedSportMetadata(title:string,description:string){
+ useEffect(()=>{
+  // PublicMetadata does not own cleanup on unmount. An SPA transition from a
+  // published stage must not leave the previous series' share card or JSON-LD.
+  document.title=title;
+  const set=(name:string,content:string,attribute:'name'|'property'='name')=>{let node=document.querySelector<HTMLMetaElement>(`meta[${attribute}="${name}"]`);if(!node){node=document.createElement('meta');node.setAttribute(attribute,name);document.head.append(node)}node.content=content};
+  set('robots','noindex,nofollow');set('description',description);set('keywords','');
+  set('og:title',title,'property');set('og:description',description,'property');set('og:type','website','property');
+  set('twitter:title',title);set('twitter:description',description);set('twitter:card','summary');
+  for(const name of ['og:url','og:image','og:image:type','og:image:width','og:image:height','og:image:alt'])document.querySelector(`meta[property="${name}"]`)?.remove();
+  document.querySelector('meta[name="twitter:image"]')?.remove();
+  document.querySelector('link[rel="canonical"]')?.remove();
+  document.getElementById('usd-public-structured-data')?.remove();
+  // Do not restore stale metadata on cleanup: the next mounted normal
+  // PublicMetadata rebuilds canonical, OG, Twitter and JSON-LD for its route.
+ },[title,description]);
+}
+function UnavailableRegionalPerformance({invalid}:{invalid:boolean}){
+ useIsolatedSportMetadata(invalid?'USD · Неверная спортивная серия':'USD · Спортивная серия недоступна','Отдельный региональный календарь или витрина спортивных результатов недоступны. Данные другой страны не подставляются.');
+ return <div className="usd usd-live"><main id="public-content" className="u-container" tabIndex={-1}><section className="p-empty" role="status"><h1>{invalid?'Неверная спортивная серия':'Спортивная серия пока недоступна'}</h1><p>{invalid?'Проверьте ссылку на региональный календарь или витрину результатов. Данные другой страны не подставляются.':'Региональный раздел пока не включён. Данные другой страны не подставляются.'}</p><a className="u-btn u-quiet" href="/stages">К календарю России</a></section></main></div>;
+}
+function RegionalPerformanceRoute(props:PublicSiteProps&{route:Extract<PerformanceRoute,{state:'ready'}>}){
+ useIsolatedSportMetadata('USD · Частичная витрина спортивных результатов','Отдельная витрина опубликованных результатов и рекордов по спортивным сериям, не официальный протокол.');
+ return <Suspense fallback={<div className="usd usd-live"><main id="public-content" className="u-container" aria-busy="true"><PageSkeleton layout="table" label="Загружаем витрину"/></main></div>}><PublicPerformanceV1 {...props}/></Suspense>;
+}
+function RegionalCalendarRoute(props:PublicSiteProps&{route:CalendarRoute}){
+ useIsolatedSportMetadata('USD · Календарь по сериям','Изолированный календарь опубликованных этапов отдельных спортивных серий.');
+ return <Suspense fallback={<div className="usd usd-live"><main id="public-content" className="u-container" aria-busy="true"><PageSkeleton layout="calendar" label="Загружаем календарь"/></main></div>}><PublicCalendarV1 {...props}/></Suspense>;
+}
+function UnavailableSportingScope({path,go,user,invalid}:PublicSiteProps&{invalid:boolean}){
+ useIsolatedSportMetadata(invalid?'USD · Неверная спортивная серия':'USD · Спортивная серия недоступна','Календарь, результаты и рекорды выбранной спортивной серии пока недоступны.');
+ // The guard owns metadata immediately, even while the optional layout and
+ // styles load. Suspense never mounts the normal RU sports reader.
+ return <Suspense fallback={<div className="usd usd-live"><main id="public-content" className="u-container" aria-busy="true"><section className="p-empty" role="status">Загрузка…</section></main></div>}><SportingScopeUnavailableContent path={path} go={go} user={user} invalid={invalid}/></Suspense>;
+}
+function PublicSiteContent({path,go,user}:PublicSiteProps){
  useEffect(()=>{
   const record=()=>{void recordConsentedTrafficVisit(path)};
   record();
@@ -203,6 +262,7 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
     {community}</>:community)}
    {page==='not-found'&&<div className="p-empty"><p>Проверьте адрес страницы или вернитесь к календарю соревнований.</p><button className="u-btn" onClick={()=>go('/stages')}>Календарь этапов</button><Button to="/results" quiet>Результаты</Button></div>}
    {(page==='privacy'||page==='terms'||page==='consent')&&(!documentRead.failed||documentRead.data)&&(loading?<PageSkeleton layout="document" label="Загружаем документ"/>:(()=>{const key=page==='privacy'?'privacyText':page==='terms'?'termsText':'consentText';const text=String(settings.legal?.[key]??'').trim();return <article className="public-legal-document">{text?<div className="public-legal-text">{legalDocumentParagraphs(text).map((paragraph,index)=>paragraph.heading?<h2 key={index} id={'section-'+(index+1)}>{paragraph.text}</h2>:<p key={index}>{paragraph.text}</p>)}</div>:<div className="public-empty-state">{settings.legal?.legalApproved===true?'Документ пока не опубликован. Администратор USD должен добавить утверждённый текст в разделе «Настройки сайта → Юридическое».':'Документ находится на согласовании организатора и пока не является утверждённым. Регистрация аккаунтов временно недоступна.'}</div>}<nav className="public-legal-document-links" aria-label="Юридические документы">{publicLegalPageDocumentPath(page,settings.legal)&&<a className="u-btn u-quiet" href={publicLegalPageDocumentPath(page,settings.legal)!}>Открыть документ</a>}<a className="u-btn u-quiet" href="/documents">Все документы USD</a></nav>{settings.legal?.ipName&&<p className="public-legal-operator">Оператор: {settings.legal.ipName}{settings.legal.inn?' · ИНН '+settings.legal.inn:''}{settings.legal.ogrnip?' · ОГРНИП '+settings.legal.ogrnip:''}{settings.legal?.operatorAddress?' · Адрес: '+settings.legal.operatorAddress:''}{settings.legal?.personalDataEmail?' · По персональным данным: '+settings.legal.personalDataEmail:''}</p>}</article>})())}
+   {page==='stages'&&regionalCalendarUiEnabled()&&<div className="p-show-more"><PublicLink to={publicCalendarHref(null)} className="u-btn u-quiet">Календарь по странам и сериям <ArrowUpRight size={16} aria-hidden/></PublicLink></div>}
    {page==='stages'&&preliminaryNews&&<p className="public-calendar-announcement"><PublicLink to={'/news/'+encodeURIComponent(preliminaryNews.id)}>{preliminaryNews.title} <ArrowUpRight size={16} aria-hidden/></PublicLink></p>}
    {page==='stages'&&<section className="usd-filter-layout usd-calendar-filters" aria-label="Поиск и фильтры этапов">
     <label className="usd-filter-field">Поиск этапа<input type="search" value={calendarQuery} placeholder="Название, город, площадка" onChange={event=>setCalendarQuery(event.target.value)}/></label>

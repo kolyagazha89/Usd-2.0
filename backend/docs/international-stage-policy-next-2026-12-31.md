@@ -1,0 +1,27 @@
+# International host and qualification evidence (dormant candidate)
+
+## Boundary
+
+The existing HTTP host preflight remains unchanged: it checks exact international season/series/year, host registry, participant-country list and final occupancy, but never returns creation or publication authority. This isolated pure policy model does not add a route, persistence, issuer, effective grant, executable qualification rule, or migration. It cannot authorize stage creation/publication, athlete qualification/admission, or awards. Its sole affirmative result is verification of specific planning **references**; every decision remains HOLD, including a clean verified pair.
+
+The only accepted operation keys are `PLAN_STAGE_DRAFT` and `PLAN_QUALIFICATION_REFERENCE`. A regular stage and a final are separately bound. No selected country, athlete eligibility, international participation, staff assignment, country/series enabled flag, or final availability is itself a hosting approval.
+
+## Target and current context
+
+A future independently reviewed adapter must obtain the actual immutable season ID, year, exact international series code, exact registry host country, and explicit regular/final kind. The current context uses fresh canonical season and series identity/status, actual host national registry relation, canonical configured participating-country relation and enabled flags (including disabled members), and reconciled final-slot counts/pointer state. The existing preflight's final reconciliation must remain authoritative; a caller must never supply its own counts or choose a season by year.
+
+The context digest uses a versioned domain-separated canonical ordered JSON tuple, sorted unique ISO country codes, explicit flags and final state. A change to any context field invalidates prior references. The participating-country set does not authorize hosting, and a host need not itself appear in the participating-country list; any later requirement about that is a separate approved business policy. At least one currently enabled configured country is necessary for this narrow planning diagnostic; it is **not** a sufficient qualification criterion. No minimum participant counts, rankings, places, quotas, class/vehicle/athlete criteria, international points, tiebreakers or qualification transfers are inferred.
+
+An inactive international draft is required for this pre-creation planning model. Disabled host, missing/contradictory host registry, empty current enabled participation, occupied final (even an existing draft), inconsistent pointer or malformed facts HOLD. A regular stage must not carry a final-slot projection. For existing events a future separate exact stage-bound model is required. No foreign stage pointer IDs or private identities are echoed.
+
+## Proposed independently trusted approval reference
+
+Two different purposes are signed: `HOST_APPROVAL` and `QUALIFICATION_REFERENCE`. Each has an exact scope, current context digest, approval ID and positive revision, purpose-specific pinned key fingerprint, decision, half-open UTC epoch-millisecond validity interval, and exact policy ID/revision/digest. Canonical signed messages are versioned and domain-separated; the decoder validates exact plain data shapes, canonical base64url and a canonical Ed25519 SPKI key, and verifies the actual DER fingerprint and signature. A separately loaded latest-active decision record must match approval ID, revision and canonical payload digest exactly. The two verified purposes may not use the same approval ID. An old signature, revoked/missing decision, changed policy/context, invalid/mismatched pin or stale revision cannot verify.
+
+The key pins and latest decision records must come from an independently trusted, revocable and fresh control-plane source in the **same relevant authoritative snapshot** as current registry/context. They must never be accepted from the request, JWT, UI, public catalog, eligibility row, host approval envelope, or a stale cache. No such issuer, authority pin store, revocation registry, trusted current-time/transaction adapter, or durable approval retention currently exists in USD; the current HTTP preflight therefore still returns missing proof. Signing fixture keys are synthetic and generate no real approval.
+
+Even when both signed references verify, the model returns `QUALIFICATION_RULES_NOT_IMPLEMENTED` and `ACTIVATION_REQUIRED`, and all `*Authorized` output flags remain false. A future host/qualification activation path requires policy-owner approval of exact competition rules, independently trusted approval and revocation storage, fresh actual scope resolution, database concurrency/locking and anti-replay, dedicated admission and final-pointer integrity proofs, privacy/retention, scoped staff rights, offline/return and fee compatibility, regression/migration-rehearsal and separate release authorization. No production enablement may follow from these tests alone.
+
+## Verification
+
+Focused pure Jest RED then GREEN: 11/11 tests; independently pinned Ed25519 signing fixtures, exact current/revoked/expired/superseded decision, cross-year/host/kind/state, malformed/duplicate eligibility and ISO registry, no host-list inference, separate regular/final, final occupancy and reconciliation, restrictive operations, proxy/accessor/array rejection, mutation-free inputs, and explicit no activation even for correct proof. Targeted strict TypeScript noEmit passes. The module does not consume any route or persistence; no database or production writes.

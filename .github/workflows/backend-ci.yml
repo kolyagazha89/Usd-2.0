@@ -202,6 +202,328 @@ jobs:
         run: |
           npx --no-install prisma generate
           npx --no-install prisma migrate deploy
+      - name: Verify international competition foundation on disposable PostgreSQL 18
+        env:
+          USD_COUNTRY_FOUNDATION_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_foundation_test
+        run: |
+          createdb -T usd_market_template usd_country_foundation_test
+          node ../scripts/qa-competition-foundation-db.mjs
+          dropdb usd_country_foundation_test
+      - name: Verify sporting scope in real HTTP routes and PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          npm run test:e2e -- --runInBand --runTestsByPath test/sporting-scope.e2e-spec.ts
+          dropdb usd_country_scope_test
+      - name: Verify sporting title and statistics projections on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          npm run test:e2e -- --runInBand --runTestsByPath test/sport-scope-projections.e2e-spec.ts
+          dropdb usd_country_scope_test
+      - name: Verify regional authority grants and immutable legacy defaults on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          npm run test:e2e -- --runInBand --runTestsByPath test/sport-scope-authority.e2e-spec.ts
+          dropdb usd_country_scope_test
+      - name: Verify canonical target authorization and guarded stage details on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          npm run test:e2e -- --runInBand --runTestsByPath test/sport-scope-authority-db.e2e-spec.ts
+          dropdb usd_country_scope_test
+      - name: Verify public profiles, directory and historical configuration scope on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          npm run test:e2e -- --runInBand --runTestsByPath test/sport-scope-public-profile.e2e-spec.ts
+          dropdb usd_country_scope_test
+      - name: Verify canonical sanctions and concurrent mutation on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          npm run test:e2e -- --runInBand --runTestsByPath test/sport-scope-sanctions.e2e-spec.ts
+          dropdb usd_country_scope_test
+      - name: Verify sporting notification provenance and queued source suppression on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          npm run test:e2e -- --runInBand --runTestsByPath test/sport-scope-push.e2e-spec.ts
+          dropdb usd_country_scope_test
+      - name: Verify event pickup isolation and committed order preservation on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          npm run test:e2e -- --runInBand --runTestsByPath test/sport-scope-market.e2e-spec.ts
+          dropdb usd_country_scope_test
+      - name: Rehearse normalized season-year uniqueness, without production contract, on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          npm run test:e2e -- --runInBand --runTestsByPath test/sport-scope-season-year.e2e-spec.ts
+          dropdb usd_country_scope_test
+      - name: Verify disabled dynamic country drafts and permanent admin authority on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          npm run test:e2e -- --runInBand --runTestsByPath test/country-draft-catalog.e2e-spec.ts
+          dropdb usd_country_scope_test
+      - name: Verify regional partner and judge planning drafts on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_regional_staff_draft
+          USD_REGIONAL_STAFF_DRAFT_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_regional_staff_draft
+          trap 'dropdb --if-exists usd_regional_staff_draft' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/regional-staff-draft.e2e-spec.ts
+      - name: Verify durable regional staff preparation and account erasure on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_regional_staff_hold
+          USD_REGIONAL_STAFF_HOLD_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_regional_staff_hold
+          trap 'dropdb --if-exists usd_regional_staff_hold' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/regional-staff-activation-hold.e2e-spec.ts
+      - name: Verify real scoped regional calendar activation and terminal revocation on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_regional_staff_active_read
+          USD_REGIONAL_STAFF_ACTIVE_READ_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_regional_staff_active_read
+          trap 'dropdb --if-exists usd_regional_staff_active_read' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/regional-staff-active-read.e2e-spec.ts
+      - name: Verify exact-stage judge inspection capability on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_regional_judge_inspection
+          USD_REGIONAL_JUDGE_INSPECTION_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_regional_judge_inspection
+          trap 'dropdb --if-exists usd_regional_judge_inspection' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/regional-judge-vehicle-inspection.e2e-spec.ts
+      - name: Verify independent partner event draft capability on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_partner_event_draft
+          USD_PARTNER_EVENT_DRAFT_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_partner_event_draft
+          trap 'dropdb --if-exists usd_partner_event_draft' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/partner-event-draft.e2e-spec.ts
+      - name: Verify partner proposal central review and post-contract DRAFT conversion on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_partner_event_draft
+          USD_PARTNER_EVENT_REVIEW_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_partner_event_draft
+          trap 'dropdb --if-exists usd_partner_event_draft' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/partner-event-draft-review.e2e-spec.ts
+      - name: Verify mixed regional capability erasure and rollback on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_regional_capabilities_mixed
+          USD_REGIONAL_CAPABILITIES_MIXED_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_regional_capabilities_mixed
+          trap 'dropdb --if-exists usd_regional_capabilities_mixed' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/regional-capabilities-mixed-erasure.e2e-spec.ts
+      - name: Verify real inspection and result race isolation on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_inspection_result_race
+          USD_INSPECTION_RESULT_RACE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_inspection_result_race
+          trap 'dropdb --if-exists usd_inspection_result_race' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/inspection-result-race.e2e-spec.ts
+      - name: Verify regional target provenance and planned role isolation
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_regional_target_scope
+          USD_REGIONAL_CANONICAL_TARGET_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_regional_target_scope
+          trap 'dropdb --if-exists usd_regional_target_scope' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/regional-canonical-target.e2e-spec.ts
+      - name: Verify gated regional public season and calendar projection
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_public_scope_preview
+          USD_PUBLIC_SCOPE_PREVIEW_NATIVE: '1'
+        run: |
+          createdb -T usd_market_template usd_public_scope_preview
+          trap 'dropdb --if-exists usd_public_scope_preview' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/scoped-public-read-preview.e2e-spec.ts
+      - name: Verify gated anonymous regional results and records
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_regional_performance_preview
+          USD_REGIONAL_PERFORMANCE_PREVIEW_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_regional_performance_preview
+          trap 'dropdb --if-exists usd_regional_performance_preview' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/regional-public-performance-preview.e2e-spec.ts
+      - name: Verify dormant regional actual-grant candidate on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_regional_staff_read
+          USD_REGIONAL_STAFF_READ_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_regional_staff_read
+          trap 'dropdb --if-exists usd_regional_staff_read' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/regional-staff-effective-read.e2e-spec.ts
+      - name: Verify immutable country and stage fee tariff storage on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_ENTRY_FEE_DB_ENGINE: pg
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          node scripts/qa-entry-fee-persistence-db.mjs
+          dropdb usd_country_scope_test
+      - name: Verify tariff operation immutability and real admin policy writes on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_ENTRY_FEE_DB_ENGINE: pg
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          node scripts/qa-entry-fee-operation-db.mjs
+          npm run test:e2e -- --runInBand --runTestsByPath test/entry-fee-admin.e2e-spec.ts
+          dropdb usd_country_scope_test
+      - name: Verify immutable participation cycles, assessment and money receipts on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_ENTRY_FEE_DB_ENGINE: pg
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          node scripts/qa-entry-fee-lifecycle-db.mjs
+          dropdb usd_country_scope_test
+      - name: Verify registration fee quote, frozen assessment and reuse on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          npm run test:e2e -- --runInBand --runTestsByPath test/entry-fee-registration.e2e-spec.ts
+          dropdb usd_country_scope_test
+      - name: Verify receipt concurrency and audit rollback in a dedicated PostgreSQL 18 fixture
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_entry_fee_receipt_test
+          USD_ENTRY_FEE_RECEIPT_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_entry_fee_receipt_test
+          trap 'dropdb --if-exists usd_entry_fee_receipt_test' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/entry-fee-receipt.e2e-spec.ts
+      - name: Verify stage catalog and admission advisory mutexes on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          npm run test:e2e -- --runInBand --runTestsByPath test/catalog-admission-lock.e2e-spec.ts
+          dropdb usd_country_scope_test
+      - name: Verify fee admission identity and merge exclusion on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          npm run test:e2e -- --runInBand --runTestsByPath test/entry-fee-identity-lock.e2e-spec.ts
+          dropdb usd_country_scope_test
+      - name: Verify offline v1 fee and identity reconciliation guard
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_venue_fee_guard_test
+          USD_VENUE_FEE_GUARD_TEST: '1'
+        run: |
+          node --test scripts/venue-sync/venue-fee-stage-guard.test.mjs
+          node --test scripts/venue-sync/venue-fee-manifest-v2.test.mjs
+          node --test scripts/venue-sync/venue-fee-signature-v2.test.mjs
+          node --test scripts/venue-sync/venue-fee-authority-v2.test.mjs
+          node --test scripts/venue-sync/venue-fee-return-commitment-v2.test.mjs
+          node --test scripts/venue-sync/venue-fee-journal-v2.test.mjs
+          node --test scripts/venue-sync/venue-fee-baseline-semantics-v2.test.mjs
+          createdb -T usd_market_template usd_venue_fee_guard_test
+          trap 'dropdb --if-exists usd_venue_fee_guard_test' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/venue-fee-readiness.e2e-spec.ts
+      - name: Verify explicit stage host configuration and history protection on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          trap 'dropdb --if-exists usd_country_scope_test' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/stage-host-country.e2e-spec.ts
+      - name: Verify legacy writer cannot overwrite an explicitly zoned schedule on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          trap 'dropdb --if-exists usd_country_scope_test' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/stage-legacy-schedule-guard.e2e-spec.ts
+      - name: Verify actual season-year preflight index structure on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_market_template usd_country_scope_test
+          trap 'dropdb --if-exists usd_country_scope_test' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/season-year-preflight-index.e2e-spec.ts
+      - name: Verify blocked and post-contract scoped season drafts on isolated PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_scoped_season_draft_test
+          USD_SCOPED_SEASON_NATIVE_TEST: '1'
+          TSX_DISABLE_CACHE: '1'
+        run: |
+          set -eu
+          createdb -T usd_market_template usd_scoped_season_draft_test
+          trap 'dropdb --if-exists --force usd_scoped_season_draft_test' EXIT
+          node --import ./node_modules/tsx/dist/loader.mjs test/scoped-season-draft-native-rehearsal.ts
+      - name: Verify disabled national stage draft and exact retry on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_scoped_stage_draft_test
+          USD_SCOPED_STAGE_NATIVE_TEST: '1'
+          CHECKPOINT_DISABLE: '1'
+          TSX_DISABLE_CACHE: '1'
+        run: |
+          set -eu
+          createdb -T usd_market_template usd_scoped_stage_draft_test
+          trap 'dropdb --if-exists --force usd_scoped_stage_draft_test' EXIT
+          node --import ./node_modules/tsx/dist/loader.mjs test/scoped-stage-draft-native-rehearsal.ts
+      - name: Verify disabled national stage descriptive edit and immutable provenance on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_scoped_stage_edit_test
+          USD_SCOPED_STAGE_EDIT_NATIVE_TEST: '1'
+          CHECKPOINT_DISABLE: '1'
+        run: |
+          set -eu
+          createdb -T usd_market_template usd_scoped_stage_edit_test
+          trap 'dropdb --if-exists --force usd_scoped_stage_edit_test' EXIT
+          npm run test:e2e -- --runInBand --runTestsByPath test/scoped-stage-draft-edit.e2e-spec.ts
+      - name: Verify international host preflight and final-slot reconciliation on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_int_host_preflight_test
+          USD_INT_HOST_NATIVE_TEST: '1'
+          CHECKPOINT_DISABLE: '1'
+          TSX_DISABLE_CACHE: '1'
+        run: |
+          set -eu
+          createdb -T usd_market_template usd_int_host_preflight_test
+          trap 'dropdb --if-exists --force usd_int_host_preflight_test' EXIT
+          node --import ./node_modules/tsx/dist/loader.mjs test/international-host-preflight-native-rehearsal.ts
       - name: Build the exact real Nest routes for authenticated HTTP fixtures
         run: npx --no-install nest build
       - name: Exercise isolated commercial stores on the exact production database major

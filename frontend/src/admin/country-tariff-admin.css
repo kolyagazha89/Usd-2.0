@@ -1,0 +1,92 @@
+.usd-country-tariff-page{display:grid;gap:14px;min-width:0}
+.usd-country-tariff-page .page-heading{margin-bottom:0}
+.usd-country-tariff-page .usd-fee-card{display:grid;gap:14px;min-width:0}
+.usd-fee-card h2{font-size:18px;margin:0;display:flex;align-items:center;gap:8px;line-height:1.3}
+.usd-fee-card h3{margin:0 0 7px;font-size:14px}
+.usd-fee-card p{margin:0;line-height:1.55}
+.usd-fee-muted,.usd-fee-select-row small,.usd-fee-history small{color:#64748b;font-size:13px;font-weight:400}
+.usd-fee-heading{display:flex;justify-content:space-between;align-items:start;gap:10px;flex-wrap:wrap}
+.usd-fee-heading>div{flex:1;min-width:190px}
+.usd-fee-heading p{margin-top:5px}
+.usd-fee-tabs,.usd-fee-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.usd-fee-tabs button[aria-pressed=true]{background:#263244;color:#fff;border-color:#263244}
+.usd-fee-note{display:flex;gap:11px;align-items:flex-start;flex-wrap:wrap;min-width:0;padding:13px 15px;border:1px solid #dce5ef;border-radius:10px;background:#f4f8fc;color:#27364c;font-size:14px;line-height:1.5}
+.usd-fee-note>svg{flex:none}
+.usd-fee-note>span,.usd-fee-note>div{flex:1;min-width:0}
+.usd-fee-note>div:has(.usd-fee-actions){flex-basis:100%}
+.usd-fee-list{display:grid;gap:6px;min-width:0}
+.usd-fee-select-row{color:inherit;text-align:left;background:#fff;border:1px solid #dce3eb;border-radius:9px;padding:12px;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;width:100%;font-size:14px}
+.usd-fee-select-row>span{display:grid;min-width:0;gap:5px;overflow-wrap:anywhere}
+.usd-fee-select-row[aria-pressed=true]{border-color:#9aa8be;background:#f0f4fa;box-shadow:inset 3px 0 #344b67}
+.usd-fee-select-row:hover{border-color:#9aa8be}
+.usd-fee-select-row .badge,.usd-fee-summary .badge{width:max-content;max-width:100%;white-space:normal}
+.usd-fee-summary{display:grid;gap:5px;font-size:13px;overflow-wrap:anywhere;min-width:0}
+.usd-fee-international,.usd-fee-history{border-top:1px solid #e1e7ee;padding-top:12px;display:grid;gap:8px}
+.usd-fee-international p{overflow-wrap:anywhere}
+.usd-fee-history>div{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:9px 0;border-bottom:1px solid #e7ebf0}
+.usd-fee-history>div>div:first-child{display:grid;gap:4px;overflow-wrap:anywhere}
+.usd-fee-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;border:0;padding:0;margin:0;min-width:0}
+.usd-fee-fields label,.usd-fee-filter{display:grid;gap:6px;color:#334155;font-size:13px;font-weight:600;min-width:0}
+.usd-fee-fields input:not([type=checkbox]),.usd-fee-fields select,.usd-fee-filter select{width:100%;min-width:0;box-sizing:border-box}
+.usd-fee-fields input[aria-invalid=true]{border-color:#c92e42}
+.usd-fee-fields label.usd-fee-check{display:flex;align-items:center;gap:8px}
+.usd-fee-fields .usd-fee-check input{width:auto;min-width:15px;height:17px}
+.usd-fee-card form{display:grid;gap:14px;min-width:0}
+.usd-fee-card form>.primary-button{justify-self:start}
+.usd-fee-total{grid-column:span 2;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:end;gap:15px;background:#f6f8fb;border:1px solid #dce3eb;padding:12px;border-radius:9px}
+.usd-fee-total>div{display:grid;gap:3px;overflow-wrap:anywhere;text-align:right}
+.usd-fee-total strong{font-size:20px;color:#17233a;line-height:1.2}
+.usd-fee-total>div>span{font-size:12px;color:#64748b}
+.usd-fee-filter{max-width:400px}
+.usd-fee-empty{padding:18px 0;color:#64748b;font-size:14px}
+.usd-fee-error{color:#b91c1c;font-size:14px;overflow-wrap:anywhere}
+@media(max-width:600px){
+ .usd-fee-fields{grid-template-columns:1fr}
+ .usd-fee-total{grid-column:span 1}
+ .usd-fee-select-row{align-items:flex-start;flex-direction:column}
+ .usd-fee-tabs button{flex:1 1 100%;justify-content:flex-start}
+ .usd-fee-history>div{grid-template-columns:1fr}
+ .usd-fee-note{padding:11px}
+ .usd-fee-total strong{font-size:17px}
+ .usd-fee-actions button{flex-shrink:0;max-width:100%;white-space:normal}
+}
+.usd-country-tariff-page .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.usd-country-tariff-page .usd-fee-tabs button[aria-pressed=true]{background:#fff0f2!important;color:#ad1731!important;border-color:#e4a6b0!important;font-weight:700;box-shadow:inset 3px 0 #d81940}
+
+.usd-fee-schedule{display:flex;align-items:flex-start;gap:12px;padding:12px 0 0;border-top:1px solid #e1e7ee;color:#27364c;min-width:0}
+.usd-fee-schedule>svg{flex:none;color:#64748b;margin-top:1px}
+.usd-fee-schedule>div{display:grid;gap:5px;min-width:0;flex:1}
+.usd-fee-schedule h3{margin:0;line-height:1.35}
+.usd-fee-schedule time{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;font-size:14px;color:#334155;font-variant-numeric:tabular-nums}
+.usd-fee-schedule time strong{font-size:18px;color:#17233a;line-height:1.25}
+.usd-fee-schedule .usd-fee-zone{overflow-wrap:anywhere}
+.usd-fee-card[aria-label="Проверка сезона по серии"] form>.secondary-button{justify-self:start}
+
+.usd-fee-scope-seasons{display:grid;gap:10px;border-top:1px solid #e1e7ee;padding-top:12px;min-width:0}
+.usd-fee-scope-seasons .usd-fee-heading{align-items:center}
+.usd-fee-scope-seasons h3{margin:0;line-height:1.35}
+.usd-fee-season-list{display:grid;gap:6px;min-width:0}
+.usd-fee-season-list>div{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid #dce3eb;border-radius:9px;min-width:0}
+.usd-fee-season-list>div>div{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere;font-size:14px}
+.usd-fee-season-list small{color:#64748b;font-size:13px}
+
+.usd-fee-season-list>div>.usd-fee-season-controls{display:flex;align-items:flex-end;flex-wrap:wrap;justify-content:flex-end;gap:6px;flex-shrink:0;max-width:48%}
+.usd-fee-stage-catalog{display:grid;gap:12px;min-width:0;background:#f7f9fc;padding:14px;border:1px solid #dce3eb;border-radius:12px}
+.usd-fee-stage-catalog h3,.usd-fee-stage-catalog p{margin:0}
+.usd-fee-stage-rows{display:grid;gap:8px;min-width:0}
+.usd-fee-stage-rows article{background:#fff;border:1px solid #dce3eb;border-radius:10px;padding:12px;display:grid;gap:8px;min-width:0;overflow-wrap:anywhere}
+.usd-fee-stage-top{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;gap:10px;min-width:0}
+.usd-fee-stage-top>div{display:grid;gap:3px;min-width:0}
+.usd-fee-stage-top small{color:#64748b;font-size:12px}
+.usd-fee-stage-number{display:grid;place-items:center;min-width:32px;height:32px;border-radius:8px;background:#eef2f7;color:#334155;font-weight:700;font-variant-numeric:tabular-nums}
+.usd-fee-stage-meta{display:grid;gap:5px;font-size:13px;color:#475569}
+.usd-fee-stage-meta span{display:flex;gap:7px;align-items:center;min-width:0}
+.usd-fee-stage-meta svg{flex-shrink:0}
+@media(max-width:600px){.usd-fee-stage-catalog{padding:10px}.usd-fee-stage-top{grid-template-columns:auto minmax(0,1fr)}.usd-fee-stage-top>.badge{grid-column:2;justify-self:start}}
+
+.usd-fee-int-host{display:grid;gap:12px;padding:14px;border:1px solid #dce3eb;border-radius:12px;min-width:0}
+.usd-fee-int-host h3,.usd-fee-int-host p{margin:0}
+.usd-fee-int-host form>.secondary-button{justify-self:start}
+.usd-fee-int-result{display:grid;gap:8px;padding:12px;border:1px solid #e8dcc5;background:#fbf8f2;border-radius:9px;color:#403b32;overflow-wrap:anywhere;font-size:13px}
+.usd-fee-int-result>div{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.usd-fee-int-result ul{margin:0;padding-left:18px;display:grid;gap:4px}

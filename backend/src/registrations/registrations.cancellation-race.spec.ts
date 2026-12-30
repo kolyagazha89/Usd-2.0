@@ -15,7 +15,7 @@ describe('registration cancellation concurrency', () => {
       registration: {
         findUnique: jest.fn().mockResolvedValue({ ...registration, ...current }),
         aggregate: jest.fn().mockResolvedValue({ _min: { participantNumber: 0 } }),
-        update: jest.fn().mockResolvedValue({ ...registration, status: 'CANCELLED' }),
+        update: jest.fn().mockResolvedValue({ ...registration, status: 'CANCELLED',classes:[],numbers:[],results:[] }),
       },
       registrationClass: { deleteMany: jest.fn() },
       registrationNumber: { deleteMany: jest.fn() },
@@ -54,4 +54,17 @@ describe('registration cancellation concurrency', () => {
     const lockIds = tx.$executeRaw.mock.calls.flatMap((call: any[]) => call.slice(1));
     expect(lockIds).toEqual(['stage-1', 'registration-1']);
   });
+  it('closes current fee cycle before releasing classes without creating payment or reversal',async()=>{
+    const cycle={id:'cycle-1',registrationId:'registration-1',stageId:'stage-1',carId:'car-1',seriesCode:'RU',cycleNumber:1,
+      state:{status:'ACTIVE',currentRevision:2},assessments:[{receipts:[{kind:'COLLECTION',amountMinor:100n}]}]};
+    const {service,tx}=setup({entryFeeParticipationCycles:[cycle]});
+    tx.$queryRaw=jest.fn().mockResolvedValue([{id:'registration-1'}]);
+    tx.entryFeeParticipationCycle={findMany:jest.fn().mockResolvedValue([cycle])};
+    tx.entryFeeCycleState={update:jest.fn()};
+    await expect(service.cancel('registration-1',request)).resolves.toMatchObject({status:'CANCELLED'});
+    expect(tx.entryFeeCycleState.update).toHaveBeenCalledWith({where:{cycleId:'cycle-1',status:'ACTIVE',currentRevision:2},data:{
+      status:'CANCELLED',closedAt:expect.any(Date),closedByActorId:'admin',closeReason:'REGISTRATION_CANCELLED'}});
+    expect(tx.entryFeeCycleState.update.mock.invocationCallOrder[0]).toBeLessThan(tx.registrationClass.deleteMany.mock.invocationCallOrder[0]);
+  });
+
 });

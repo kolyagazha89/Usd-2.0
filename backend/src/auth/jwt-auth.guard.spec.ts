@@ -8,7 +8,7 @@ describe('access token family revocation', () => {
   const user = {
     id: 'user-1', email: 'user@example.invalid', role: 'PARTICIPANT',
     isActive: true, emailVerifiedAt: new Date(), participantId: null,
-    customRoleId: null, customRole: null,
+    customRoleId: null, customRole: null,sportAuthorityMode:'LEGACY_RU',
   };
   const request = { headers: { authorization: 'Bearer synthetic-access' }, user: undefined as unknown };
   const context = {
@@ -68,6 +68,23 @@ describe('access token family revocation', () => {
       select: { id: true },
     });
     expect(request.user).toMatchObject({ sub: user.id, role: user.role });
+    expect((request as typeof request & {authenticatedSessionFamilyId?:string}).authenticatedSessionFamilyId).toBe('family-1');
+    expect((request as typeof request & {authenticatedAccessExpiresAt?:number}).authenticatedAccessExpiresAt).toBeGreaterThan(Date.now());
+  });
+
+  it.each(['SCOPED','unknown',null,undefined])('masks global staff authority in the fresh principal for %s',async(mode)=>{
+    prisma.user.findUnique.mockResolvedValue({...user,sportAuthorityMode:mode,
+      role:'ADMIN',customRoleId:'global-role',customRole:{id:'global-role',key:'all',name:'All',permissions:{results:['*']}}} as never);
+    jwtService.verifyAsync.mockResolvedValue({sub:user.id,fid:'family-1',role:'ADMIN',exp:Math.floor(Date.now()/1000)+900} as never);
+    await expect(guard.canActivate(context as never)).resolves.toBe(true);
+    expect(request.user).toMatchObject({role:'PARTICIPANT',customRole:null});
+    expect((request.user as any).customRoleId).toBeUndefined();
+  });
+
+  it('retains the legacy principal for existing administrators and custom staff',async()=>{
+    prisma.user.findUnique.mockResolvedValue({...user,role:'ADMIN',customRoleId:'old',customRole:{id:'old'}} as never);
+    await expect(guard.canActivate(context as never)).resolves.toBe(true);
+    expect(request.user).toMatchObject({role:'ADMIN',customRoleId:'old',sportAuthorityMode:'LEGACY_RU'});
   });
 
   it('rejects access tokens after logout, password change or bulk revocation', async () => {

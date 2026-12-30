@@ -1,3 +1,4 @@
+import { requireRussianSportScope, sportScopeFromQuery } from '../common/sporting-scope';
 import {
   Body,
   Controller,
@@ -18,7 +19,7 @@ import { Roles } from '../auth/roles.decorator';
 import { RegistrationsService } from './registrations.service';
 import { OnSiteVoiceDto } from './dto/on-site-voice.dto';
 import { prepareOnSiteVoice, transcribeOnSiteVoice } from './on-site-voice';
-import { AvailableOnSiteCarsDto, CreateRegistrationDto, CreateOnSiteProfileDto, CreateOnSiteCarDto, ConfirmOnSiteConfigurationDto } from './dto/create-registration.dto';
+import { AvailableOnSiteCarsDto, CreateRegistrationDto, RegistrationFeeQuoteDto, CreateOnSiteProfileDto, CreateOnSiteCarDto, ConfirmOnSiteConfigurationDto } from './dto/create-registration.dto';
 
 @Controller('registrations')
 export class RegistrationsController {
@@ -31,7 +32,9 @@ export class RegistrationsController {
   findAll(
     @Query('stageId') stageId?: string,
     @Query('status') status?: 'ACTIVE' | 'CANCELLED',
+    @Query() sportQuery: Record<string, unknown> = {},
   ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery));
     return this.registrationsService.findAll(stageId, status);
   }
 
@@ -40,7 +43,9 @@ export class RegistrationsController {
   async findMyRegistrations(
     @Req() request: AuthenticatedRequest,
     @Query('status') status?: 'ACTIVE' | 'CANCELLED',
+    @Query() sportQuery: Record<string, unknown> = {},
   ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery));
     if (!request.user.participantId) {
       throw new ForbiddenException('Профиль участника ещё не создан');
     }
@@ -60,12 +65,36 @@ export class RegistrationsController {
     }) as AuthenticatedRequest;
   }
 
+  @Roles('ADMIN','PARTICIPANT')
+  @HttpCode(200)
+  @Header('Cache-Control','private, no-store')
+  @Post('me/fee-quote')
+  quoteMyRegistration(@Req() request:AuthenticatedRequest,@Body() body:RegistrationFeeQuoteDto,
+    @Query() sportQuery:Record<string,unknown>={}){
+    requireRussianSportScope(sportScopeFromQuery(sportQuery),sportScopeFromQuery({...body}));
+    if(!request.user.participantId)throw new ForbiddenException('Сначала создайте профиль участника');
+    if(body.participantId&&body.participantId!==request.user.participantId)throw new ForbiddenException('Нет доступа к профилю участника');
+    return this.registrationsService.quoteFee(this.asParticipant(request),{...body,participantId:request.user.participantId,source:'PRE_REGISTRATION'});
+  }
+
+  @Roles('ADMIN')
+  @HttpCode(200)
+  @Header('Cache-Control','private, no-store')
+  @Post('on-site/fee-quote')
+  quoteOnSiteRegistration(@Req() request:AuthenticatedRequest,@Body() body:RegistrationFeeQuoteDto,
+    @Query() sportQuery:Record<string,unknown>={}){
+    requireRussianSportScope(sportScopeFromQuery(sportQuery),sportScopeFromQuery({...body}));
+    return this.registrationsService.quoteFee(request,{...body,source:'ON_SITE'});
+  }
+
   @Roles('ADMIN', 'PARTICIPANT')
   @Post('me')
   async createMyRegistration(
     @Req() request: AuthenticatedRequest,
     @Body() body: CreateRegistrationDto,
+    @Query() sportQuery: Record<string, unknown> = {},
   ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery),sportScopeFromQuery({...body}));
     if (!request.user.participantId) {
       throw new ForbiddenException('Сначала создайте профиль участника');
     }
@@ -79,7 +108,9 @@ export class RegistrationsController {
   async cancelMyRegistration(
     @Req() request: AuthenticatedRequest,
     @Param('id') id: string,
+    @Query() sportQuery: Record<string, unknown> = {},
   ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery));
     if (!request.user.participantId) {
       throw new ForbiddenException('Профиль участника ещё не создан');
     }
@@ -94,7 +125,11 @@ export class RegistrationsController {
   @Roles('ADMIN')
   @Header('Cache-Control', 'no-store')
   @Post('on-site/voice/prepare')
-  prepareVoice() {
+  prepareVoice(
+    @Query() sportQuery: Record<string, unknown> = {},
+    @Body() body: Record<string,unknown> = {},
+  ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery),sportScopeFromQuery(body));
     return prepareOnSiteVoice();
   }
 
@@ -103,7 +138,10 @@ export class RegistrationsController {
   @Roles('ADMIN')
   @Header('Cache-Control', 'no-store')
   @Post('on-site/voice')
-  recognizeVoice(@Body() body: OnSiteVoiceDto) {
+  recognizeVoice(@Body() body: OnSiteVoiceDto,
+    @Query() sportQuery: Record<string, unknown> = {},
+  ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery),sportScopeFromQuery({...body}));
     return transcribeOnSiteVoice(body.pcm, body.consent, body.mode);
   }
 
@@ -113,7 +151,10 @@ export class RegistrationsController {
   @Header('Cache-Control', 'private, no-store')
   @HttpCode(200)
   @Post('on-site/available-cars')
-  availableOnSiteCars(@Req() request: AuthenticatedRequest, @Body() body: AvailableOnSiteCarsDto) {
+  availableOnSiteCars(@Req() request: AuthenticatedRequest, @Body() body: AvailableOnSiteCarsDto,
+    @Query() sportQuery: Record<string, unknown> = {},
+  ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery),sportScopeFromQuery({...body}));
     return this.registrationsService.availableOnSiteCars(request, body);
   }
 
@@ -124,7 +165,9 @@ export class RegistrationsController {
   createOnSiteProfile(
     @Req() request: AuthenticatedRequest,
     @Body() body: CreateOnSiteProfileDto,
+    @Query() sportQuery: Record<string, unknown> = {},
   ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery),sportScopeFromQuery({...body}));
     return this.registrationsService.createOnSiteProfile(request, body);
   }
 
@@ -134,7 +177,9 @@ export class RegistrationsController {
     @Req() request: AuthenticatedRequest,
     @Param('id') id: string,
     @Body() body: ConfirmOnSiteConfigurationDto,
+    @Query() sportQuery: Record<string, unknown> = {},
   ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery),sportScopeFromQuery({...body}));
     return this.registrationsService.confirmOnSiteConfiguration(request, id, body.configurationVersionId);
   }
 
@@ -143,7 +188,9 @@ export class RegistrationsController {
   createOnSiteCar(
     @Req() request: AuthenticatedRequest,
     @Body() body: CreateOnSiteCarDto,
+    @Query() sportQuery: Record<string, unknown> = {},
   ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery),sportScopeFromQuery({...body}));
     return this.registrationsService.createOnSiteCar(request, body);
   }
 
@@ -151,7 +198,10 @@ export class RegistrationsController {
   // Authenticated registration review only — never shows participant identities.
   @Roles('ADMIN', 'PARTICIPANT')
   @Get('stage/:stageId/preview')
-  previewStageRegistration(@Param('stageId') stageId: string) {
+  previewStageRegistration(@Param('stageId') stageId: string,
+    @Query() sportQuery: Record<string, unknown> = {},
+  ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery));
     return this.registrationsService.previewStageRegistration(stageId);
   }
 
@@ -159,7 +209,9 @@ export class RegistrationsController {
   async findOne(
     @Req() request: AuthenticatedRequest,
     @Param('id') id: string,
+    @Query() sportQuery: Record<string, unknown> = {},
   ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery));
     const registration =
       await this.registrationsService.findOne(id);
 
@@ -180,7 +232,9 @@ export class RegistrationsController {
   create(
     @Req() request: AuthenticatedRequest,
     @Body() body: CreateRegistrationDto,
+    @Query() sportQuery: Record<string, unknown> = {},
   ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery),sportScopeFromQuery({...body}));
     if(body.source==='IMPORT') {
       throw new ForbiddenException('Исторический импорт выполняется только через защищённый инструмент импорта — создать новую заявку без согласия нельзя');
     }
@@ -195,7 +249,9 @@ export class RegistrationsController {
   async cancel(
     @Req() request: AuthenticatedRequest,
     @Param('id') id: string,
+    @Query() sportQuery: Record<string, unknown> = {},
   ) {
+    requireRussianSportScope(sportScopeFromQuery(sportQuery));
     const registration =
       await this.registrationsService.findOne(id);
 

@@ -37,6 +37,8 @@ test.before(async()=>{
  await client.connect();
  assert.equal((await client.query('SELECT current_database() AS db')).rows[0].db,'usd_venue_ci');
  const ddl=[
+  'CREATE TABLE "Season"(id uuid PRIMARY KEY,"seriesCode" text)',
+  'CREATE TABLE "EntryFeeParticipationCycle"("stageId" uuid)',
   'CREATE TABLE "Stage"(id uuid PRIMARY KEY,status text,"isDeleted" boolean,"resultsPublishedAt" timestamptz,"seasonId" uuid)',
   'CREATE TABLE "Registration"(id uuid PRIMARY KEY,"stageId" uuid,"participantId" uuid,status text,"participantStageInspectionId" uuid)',
   'CREATE TABLE "Class"(id uuid PRIMARY KEY,unit text,"isActive" boolean)',
@@ -49,6 +51,7 @@ test.before(async()=>{
   'CREATE TABLE "AuditLog"(id uuid PRIMARY KEY,action text,entity text,"entityId" uuid,metadata jsonb,"createdAt" timestamptz)',
  ];
  for(const statement of ddl)await client.query(statement);
+ await client.query('INSERT INTO "Season" VALUES ($1,NULL)',['a710f672-79f7-44eb-8173-2a8ff94b1c0e']);
  await client.query('INSERT INTO "Stage"(id,status,"isDeleted","resultsPublishedAt","seasonId") VALUES ($1,$2,false,NULL,$3)',
   [stage,'PUBLISHED','a710f672-79f7-44eb-8173-2a8ff94b1c0e']);
  await client.query('INSERT INTO "Registration"(id,"stageId","participantId",status,"participantStageInspectionId") VALUES ($1,$2,$3,$4,NULL)',
@@ -59,7 +62,7 @@ test.before(async()=>{
 });
 test.after(async()=>{await client.end()});
 test('PG18: inspection, result and audit receipts commit, replay without duplicates',async()=>{
- const adapter=postgresVenueAdapter(client);
+ const adapter=postgresVenueAdapter(client,stage);
  const first=await applyVenueReturnSnapshot(packet(),adapter,opts);
  assert.equal(first.counts.APPLIED,2);
  const linked=(await client.query('SELECT "participantStageInspectionId" FROM "Registration" WHERE id=$1',[registration])).rows[0];
@@ -71,14 +74,14 @@ test('PG18: inspection, result and audit receipts commit, replay without duplica
 });
 test('PG18: an identical score with a foreign signed event is a conflict',async()=>{
  const changed=packet();changed.events[1].hash='d'.repeat(64);
- const report=await applyVenueReturnSnapshot(changed,postgresVenueAdapter(client),opts);
+ const report=await applyVenueReturnSnapshot(changed,postgresVenueAdapter(client,stage),opts);
  assert.equal(report.counts.CONFLICT,1);
  assert.equal(report.counts.ALREADY_APPLIED,1);
 });
 test('PG18: failed result SQL rolls back inspection and receipt',async()=>{
  await client.query('TRUNCATE "AuditLog","Result","ParticipantStageInspection"');
  await client.query('UPDATE "Registration" SET "participantStageInspectionId"=NULL');
- await assert.rejects(()=>applyVenueReturnSnapshot(packet('201.000'),postgresVenueAdapter(client),opts));
+ await assert.rejects(()=>applyVenueReturnSnapshot(packet('201.000'),postgresVenueAdapter(client,stage),opts));
  assert.equal((await client.query('SELECT count(*)::int AS n FROM "ParticipantStageInspection"')).rows[0].n,0);
  assert.equal((await client.query('SELECT count(*)::int AS n FROM "AuditLog"')).rows[0].n,0);
  assert.equal((await client.query('SELECT "participantStageInspectionId" FROM "Registration"')).rows[0].participantStageInspectionId,null);

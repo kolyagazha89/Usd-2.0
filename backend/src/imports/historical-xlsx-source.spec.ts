@@ -61,7 +61,9 @@ describe('supplied historical XLSX source', () => {
   });
   it('keeps every archive job results-only, including the sheet with no Results', async () => {
     const db: any = {
-      season: { findUnique: jest.fn(async () => ({ id: 'season' })) },
+      season: { findMany:jest.fn(async()=>[{id:'season',seriesCode:null}]) },
+      $executeRaw:jest.fn(async()=>0),
+      entryFeeParticipationCycle:{findFirst:jest.fn(async()=>null)},
       stage: {
         findUnique: jest.fn(async ({ where }: any) => ({
           id: 'stage-' + where.seasonId_stageNumber.stageNumber,
@@ -78,6 +80,7 @@ describe('supplied historical XLSX source', () => {
       },
       class: { findMany: jest.fn(async () => []) },
     };
+    db.$transaction=async(fn:any)=>fn(db);
     const service = new ImportsService(db, new NameNormalizerService());
     const preview = jest
       .spyOn(service, 'previewStage')
@@ -86,6 +89,7 @@ describe('supplied historical XLSX source', () => {
       );
     await service.prepareHistoricalXlsxImport({} as any);
     expect(preview).toHaveBeenCalledTimes(11);
+    expect(db.stage.update.mock.calls.every(([args]:any)=>args.where.eventTimeZone===null&&args.where.startsAt===null)).toBe(true);
     const calls = preview.mock.calls.map(([body]) => body);
     expect(calls.every((body) => body.historicalResults === true)).toBe(true);
     expect(calls.find((body) => body.stageId === 'stage-11')).toMatchObject({
@@ -100,6 +104,14 @@ describe('supplied historical XLSX source', () => {
     expect(
       db.importJob.update.mock.calls[0][0].data.metadata.sourceWorkbooks,
     ).toEqual(source._source.workbooks);
+  });
+  it('refuses to rewrite an explicitly zoned archive stage before any import or update', async () => {
+    const db:any={season:{findMany:jest.fn(async()=>[{id:'season',seriesCode:null}])},$executeRaw:jest.fn(async()=>0),entryFeeParticipationCycle:{findFirst:jest.fn(async()=>null)},stage:{findUnique:jest.fn(async()=>({id:'stage',eventTimeZone:'Asia/Almaty',startsAt:new Date('2027-01-01T04:00:00Z')})),update:jest.fn(),create:jest.fn()},importJob:{findMany:jest.fn(),update:jest.fn()}};
+    db.$transaction=async(fn:any)=>fn(db);
+    const service=new ImportsService(db,new NameNormalizerService());
+    const preview=jest.spyOn(service,'previewStage');
+    await expect(service.prepareHistoricalXlsxImport({} as any)).rejects.toMatchObject({response:{code:'STAGE_ZONED_SCHEDULE_PROTECTED'}});
+    expect(db.stage.update).not.toHaveBeenCalled();expect(db.stage.create).not.toHaveBeenCalled();expect(db.importJob.findMany).not.toHaveBeenCalled();expect(preview).not.toHaveBeenCalled();
   });
 });
 

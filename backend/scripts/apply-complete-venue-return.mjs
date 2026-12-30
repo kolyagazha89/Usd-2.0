@@ -11,6 +11,7 @@ import pg from 'pg';
 import {openVenueReturn} from '../../deploy/venue-lan/venue-return-package.mjs';
 import {applyCompleteVenueJournal} from '../../deploy/venue-lan/full-return-apply.mjs';
 import {postgresFullVenueAdapter} from './venue-full-adapter.mjs';
+import {venueIdentityModeForSignedJournal} from './venue-sync/venue-fee-stage-guard.mjs';
 
 const SHA=/^[a-f0-9]{64}$/;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -64,7 +65,7 @@ export async function applyCompleteVenueReturn({
   const db=(await client.query('SELECT current_database() AS name')).rows[0].name;
   if(/^usd_venue(?:_|$)/.test(db))
    throw Error('Isolated venue database detected; no central import');
-  const report=await applyCompleteVenueJournal(snapshot,postgresFullVenueAdapter(client),{
+  const report=await applyCompleteVenueJournal(snapshot,postgresFullVenueAdapter(client,stageId,environment,venueIdentityModeForSignedJournal(snapshot)),{
    apply,stageId,baselineSha256,operator:environment.VENUE_RETURN_OPERATOR,
   });
   let derivedRankingsRebuilt=false;
@@ -92,7 +93,9 @@ export async function applyCompleteVenueReturn({
  }finally{await client.end()}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- applyCompleteVenueReturn({files:process.argv.slice(2)}).catch(()=>{
+ applyCompleteVenueReturn({files:process.argv.slice(2)}).catch(error=>{
+  if(error?.code==='VENUE_V1_IDENTITY_RECONCILIATION_REQUIRED')console.error('USD FULL RETURN REFUSED: car ownership change requires ADMIN identity/financial reconciliation.');
+  if(error?.code==='VENUE_V1_FEE_STAGE')console.error('USD FULL RETURN REFUSED: fee history exists; keep the local journal and arrange ADMIN financial reconciliation.');
   console.error('USD FULL RETURN REFUSED. Keep local journal, database and USB package.');
   process.exitCode=1;
  });

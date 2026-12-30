@@ -33,6 +33,9 @@ import { ConfigurationsModule } from './configurations/configurations.module';
 import { MediaModule } from './media/media.module';
 import { AuditModule } from './common/audit/audit.module';
 import { SeasonsModule } from './seasons/seasons.module';
+import { CompetitionContextsModule } from './competition-contexts/competition-contexts.module';
+import { EntryFeeAdminModule } from './entry-fees/entry-fee-admin.module';
+import { EntryFeeReceiptModule } from './entry-fees/entry-fee-receipt.module';
 import { HistoricalResultsModule } from './historical-results/historical-results.module';
 import { StatisticsModule } from './statistics/statistics.module';
 import { TrafficModule } from './traffic/traffic.module';
@@ -74,6 +77,9 @@ import { ExternalAchievementsModule } from './external-achievements/external-ach
     MediaModule,
     AuditModule,
     SeasonsModule,
+    CompetitionContextsModule,
+    EntryFeeAdminModule,
+    EntryFeeReceiptModule,
     HistoricalResultsModule,
     StatisticsModule,
     TrafficModule,

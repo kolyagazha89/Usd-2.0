@@ -177,6 +177,10 @@ export class UnclaimedTestPurgeService {
           'Состав базы изменился либо обнаружены защищённые связи. Обновите предпросмотр, ничего не удалено.',
         );
       }
+      const affectedClassIds=await this.records.assertRussianDestructivePlan(tx,[],plan.recordIds);
+      for(const classId of affectedClassIds)await this.records.lockRecordPair(tx,'RU',classId);
+      const confirmedClasses=await this.records.assertRussianDestructivePlan(tx,[],plan.recordIds);
+      if(JSON.stringify(confirmedClasses)!==JSON.stringify(affectedClassIds))throw new BadRequestException('Принадлежность рекордов изменилась');
       const deletedRecords = await tx.record.deleteMany({ where: { id: { in: plan.recordIds } } });
       if (deletedRecords.count !== plan.recordIds.length) throw new BadRequestException('Изменились записи рекордов; транзакция отменена.');
 
@@ -231,7 +235,7 @@ export class UnclaimedTestPurgeService {
           ipAddress: request?.ip ?? null,
         },
       });
-      return { report, affectedClassIds: plan.affectedClassIds };
+      return { report, affectedClassIds };
     }, {
       isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
       maxWait: 15000,
@@ -241,7 +245,7 @@ export class UnclaimedTestPurgeService {
     const recordWarnings: string[] = [];
     for (const classId of result.affectedClassIds) {
       try {
-        await this.records.recalculateCurrentRecord(classId);
+        await this.records.recalculateCurrentRecord('RU',classId);
       } catch {
         recordWarnings.push(`Не удалось пересчитать рекорд класса ${classId}`);
       }

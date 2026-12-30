@@ -75,3 +75,11 @@ test('onboarding is a premium DARK page with responsive controls and no legacy w
  assert.doesNotMatch(sharedUi,/profile-match-empty/,'new empty state must own its geometry');
  assert.match(main,/import '\.\/participant-ui-polish\.css'/);
 });
+
+test('regional staff without linked athlete profile can discover an independently confirmed read-only calendar',async()=>{
+ const [portal,onboarding,workspace]=await Promise.all([read('../src/StaffPortal.tsx'),read('../src/participant/FirstLoginOnboarding.tsx'),read('../src/regional-calendar/RegionalCalendarWorkspace.tsx')]);
+ assert.match(portal,/if\(!user\.participantId\)return <FirstLoginOnboarding[\s\S]*?regionalCalendarAccess=\{<RegionalCalendarEntry key=\{user.id\} user=\{user\} go=\{go\}\/>\}/);
+ assert.match(onboarding,/<main[^>]*>\s*\{regionalCalendarAccess\}/);
+ assert.match(workspace,/const enabled=regionalCalendarUiAvailable\(\)&&canProbeRegionalCalendar\(user\)/);
+ assert.match(workspace,/if\(result.status!==['"]ready['"]\|\|!result.data\)return null/);
+});

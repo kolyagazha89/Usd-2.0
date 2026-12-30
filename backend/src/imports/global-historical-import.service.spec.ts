@@ -209,7 +209,7 @@ describe('adopting empty test stages for archival import', () => {
    const updateMany = jest.fn(async () => ({ count: options.convertedCount ?? 1 }));
    const findUniqueOrThrow = jest.fn(async () => ({ ...target, legacyId: null, name: sourceStage.name, status: 'PUBLISHED' }));
    const db:any = {
-     season: { upsert: jest.fn(async () => ({ id: 'season' })) },
+     season: { findMany:jest.fn(async()=>[{id:'season',seriesCode:null}]),findUnique:jest.fn(async()=>({id:'season',seriesCode:null})) },
      stage: { findMany: jest.fn(async () => [target]), findUnique: jest.fn(async () => target), updateMany, findUniqueOrThrow },
      $executeRaw: jest.fn(async()=>0),
      registration: { count: jest.fn(async ({ where }:any) => where.source ? 0 : options.registrationCount ?? 0) },
@@ -220,6 +220,7 @@ describe('adopting empty test stages for archival import', () => {
      registrationNumber: { count: jest.fn(async () => 0) },
      class: { findMany: jest.fn(async () => []) },
      stageClass: { upsert: jest.fn() },
+     entryFeeParticipationCycle:{findFirst:jest.fn(async()=>null)},
    };
    db.$transaction=async(fn:any)=>fn(db);
    return { db, updateMany, findUniqueOrThrow };
@@ -238,6 +239,13 @@ describe('adopting empty test stages for archival import', () => {
      }),
      data: { legacyId: null, name: sourceStage.name, city: sourceStage.city, status: 'PUBLISHED' },
    }));
+ });
+ it('refuses archive stage conversion before writes if fee history exists even when feature disabled',async()=>{
+   const {db,updateMany}=mockDb();
+   db.entryFeeParticipationCycle.findFirst.mockResolvedValue({id:'closed-cycle'});
+   const sut=make(db,{historicalClassName:(s:string)=>s});
+   await expect(sut.ensureStage(sourceStage)).rejects.toMatchObject({response:{code:'FEE_STAGE_MUTATION_PROTECTED'}});
+   expect(updateMany).not.toHaveBeenCalled();expect(db.stageClass.upsert).not.toHaveBeenCalled();
  });
  it('refuses a test stage with import registrations even if ordinary registrations are zero', async () => {
    const { db, updateMany } = mockDb({ registrationCount: 1 });

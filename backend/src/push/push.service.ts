@@ -11,6 +11,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { russianStageWhere, russianRegistrationWhere } from '../common/sporting-scope';
 import {lockSiteSettings} from '../site-settings/catalog-concurrency';
 import {siteFeatureEnabled} from '../site-settings/feature-controls';
 import {loadPushTemplates,pushTemplateRevision,renderPushTemplate,validatePushTemplates,type PushTemplateKey} from './push-templates';
@@ -435,6 +436,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
       const stage = await this.db.stage.findFirst({
         where: {
           id: input.stageId,
+          ...russianStageWhere(),
           isDeleted: false,
           status: { in: ['PUBLISHED', 'COMPLETED'] },
         },
@@ -466,7 +468,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
     const users = await this.db.user.findMany({
       where: {
         isActive: true,
-        participant: { registrations: { some: { stageId, status: 'ACTIVE' } } },
+        participant: { registrations: { some: { stageId, ...russianRegistrationWhere(), status: 'ACTIVE' } } },
       },
       select: { id: true },
     });
@@ -477,6 +479,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
     const stage = await this.db.stage.findFirst({
       where: {
         id: stageId,
+        ...russianStageWhere(),
         isDeleted: false,
         status: 'PUBLISHED',
         registrationOpen: true,
@@ -503,6 +506,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
   private async schedulePendingConfigurations(now: Date) {
     const stages = await this.db.stage.findMany({
       where: {
+        ...russianStageWhere(),
         isDeleted: false,
         status: { in: ['PUBLISHED', 'COMPLETED'] },
         date: { gte: new Date(now.getTime() - 15 * 86400000), lt: now },
@@ -515,6 +519,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
       const unfinished = await this.db.registration.findMany({
         where: {
           stageId: stage.id,
+          ...russianRegistrationWhere(),
           status: 'ACTIVE',
           source: 'ON_SITE',
           configurationSnapshot: { path: ['configurationPending'], equals: true },
@@ -665,6 +670,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
     if (!this.transport.configured()) return;
     const stages = await this.db.stage.findMany({
       where: {
+        ...russianStageWhere(),
         isDeleted: false,
         status: 'PUBLISHED',
         date: { gte: new Date(now.getTime() - 86400000) },
@@ -846,6 +852,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
         const stage = await this.db.stage.findFirst({
           where: {
             id: row.message.stageId,
+            ...russianStageWhere(),
             isDeleted: false,
             status: { in: ['PUBLISHED', 'COMPLETED'] },
           },
@@ -863,7 +870,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
         if (pendingKey && stage && subscription) {
           const registration = await this.db.registration.findFirst({
             where: {
-              id: pendingKey[1], stageId: stage.id, status: 'ACTIVE',
+              id: pendingKey[1], stageId: stage.id, ...russianRegistrationWhere(), status: 'ACTIVE',
               participant: { user: { id: subscription.userId } },
             },
             select: { configurationSnapshot: true, classes:pendingEquipmentClassProjection },
@@ -888,6 +895,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
             !(await this.db.registration.findFirst({
               where: {
                 stageId: stage.id,
+                ...russianRegistrationWhere(),
                 status: 'ACTIVE',
                 participant: { user: { id: subscription!.userId } },
               },

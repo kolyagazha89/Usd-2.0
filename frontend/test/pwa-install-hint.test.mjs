@@ -32,3 +32,16 @@ test('manual menu ignores cooldown, but not installed, platform, security, venue
  for(const path of ['/admin','/participant','/login','/market/cart','/offline-event','/venue/live','/wiki?view=write','/tools?edit=1','/usd-pro?cabinet=1'])assert.equal(manualInstallRoute(path),false,path);
  assert.equal(installRoute('/rules',false),false,'manual action must not expand the automatic hint routes');
 });
+
+test('country foundation retains legacy RU install routes and suppresses unsupported or ambiguous scope',()=>{
+ for(const path of ['/stages','/stages?scope=RU','/results?scope=%52%55','/stages?scope=RU#protocol']){assert.equal(installRoute(path,false),true,path);assert.equal(manualInstallRoute(path),true,path)}
+ for(const scope of ['KZ','INT','BY','ru','','RU&scope=RU','RU&scope=KZ'])for(const path of ['/stages','/rules','/participant?tab=overview']){const query=path+(path.includes('?')?'&':'?')+'scope='+scope;assert.equal(installRoute(query,true),false,query);assert.equal(manualInstallRoute(query),false,query)}
+ assert.equal(manualInstallRoute('/rules?scope=RU'),true);assert.equal(installRoute('/rules?scope=RU',false),false);
+});
+
+test('malformed scope aliases cannot open either installation hint',()=>{
+ for(const alias of ['Scope=KZ','scope%5B%5D=KZ','scope.code=KZ','scope=RU&scope%5B%5D=KZ']){
+  assert.equal(installRoute('/stages?'+alias,false),false,alias);
+  assert.equal(manualInstallRoute('/rules?'+alias),false,alias);
+ }
+});

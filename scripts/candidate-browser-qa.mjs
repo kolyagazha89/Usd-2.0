@@ -4,7 +4,7 @@ import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {verifyAdminSearch,verifySelectTextSpace} from './admin-search-browser-qa.mjs';
-import {isCandidateApiRequest,getCandidateQaOptions} from './candidate-browser-qa-config.mjs';
+import {isCandidateApiRequest,getCandidateQaOptions,isCandidateParticipantFeeQuote} from './candidate-browser-qa-config.mjs';
 import {getBrowserLaunchOptions} from './browser-qa-config.mjs';
 
 const {chromium}=createRequire(path.join(process.env.USD_BROWSER_TOOLING,'package.json'))('playwright');
@@ -237,6 +237,7 @@ try{
    let proofAttempts=0,submissionAttempts=0;
    let failJournalPhoto=false;
    const registrationWrites=[];
+   let registrationQuoteReads=0;
    let journalOwner=null,garageUpload='',following=false,athleteFollowing=false,teamFollowing=false,projectStep=null,labPending=null,liked=false,ownComment=null,reportOpen=true,savedTool=null,marketOrder=null,marketAvailable=2,marketPlan=null,marketCount=null,marketGrant=null,marketShipment=null,marketCustody=null,marketPreorder=null,preorderListing=null;
    let calculationCreates=0,calculationPatches=0,secondCarVisible=false;
    const calculationCar={...car,id:'calc-second-car',brand:'Toyota',model:'Crown'};
@@ -916,6 +917,14 @@ try{
        }
       }
       return route.fulfill({status:404,json:{message:'Не найдено'}});
+     }
+     // The legacy fixture still needs an explicit quote-disabled response for the owned selection.
+     if(method==='POST'&&routePath==='/registrations/me/fee-quote'){
+      let body,frameUrl;try{body=request.postDataJSON();frameUrl=request.frame().url()}catch{/* unexpected quote falls through to the blocked request report */}
+      if(isCandidateParticipantFeeQuote({method,url,frameUrl,base,role,body})){
+       registrationQuoteReads++;
+       return route.fulfill({status:200,json:{status:'DISABLED'}});
+      }
      }
      // Registration writes in this QA are synthetic, not forwarded to production.
      const isStageRegistration=role==='PARTICIPANT'&&request.frame().url().includes('/participant/register?stageId=stage1');
@@ -3828,7 +3837,13 @@ try{
       await next.click();
       await page.getByRole('heading',{name:'В каких классах участвуете?',exact:true}).waitFor();
       assert.equal(await page.getByRole('button',{name:'Проверить заявку',exact:true}).isEnabled(),false,'requires a class');
+      const quoteCountBefore=registrationQuoteReads;
+      const quoteResponse=page.waitForResponse(response=>isCandidateApiRequest(response.url())&&new URL(response.url()).pathname==='/registrations/me/fee-quote'&&response.request().method()==='POST');
       await page.locator('.registration-class-option').filter({hasText:'Limited 2.0'}).click();
+      const feeResponse=await quoteResponse;
+      assert.equal(feeResponse.status(),200,'synthetic quote must return explicit disabled state');
+      assert.deepEqual(await feeResponse.json(),{status:'DISABLED'});
+      assert.ok(registrationQuoteReads>quoteCountBefore,'fee calculation must reach the exact owned fixture');
       await page.screenshot({path:path.join(output,'registration-step2-'+width+'.png'),fullPage:true});
       await page.getByRole('button',{name:'Проверить заявку',exact:true}).click();
       await page.getByRole('heading',{name:'Проверьте вашу заявку',exact:true}).waitFor();
@@ -3839,6 +3854,7 @@ try{
       assert.equal(await protocol.isChecked(),false,'official protocol opt-in must start unchecked');
       assert.equal(await page.locator('.registration-protocol-block a[href="/documents/officialProtocolConsent"]').count(),1,'the separate published protocol must be readable');
       await protocol.check();
+      await page.waitForFunction(()=>{const form=document.querySelector('.registration-submit');return form instanceof HTMLButtonElement&&!form.disabled;});
       assert.equal(await page.locator('.registration-submit').isEnabled(),true);
       await page.getByRole('button',{name:'Изменить классы',exact:true}).click();
       assert.equal(await page.locator('.registration-class-option input').first().isChecked(),true,'back preserves class selection');
@@ -3860,6 +3876,7 @@ try{
        assert.deepEqual(registrationWrites[0].body,{consent:true,version:'fixture'});
        assert.deepEqual(registrationWrites[1].body.classIds,['class1']);
        assert.equal(registrationWrites[1].body.carId,'car1');
+       assert.equal(registrationWrites[1].body.feeQuoteDigest,undefined,'disabled tariff must not add fee digest to legacy registration');
        row.registrationFlow+='; consent→registration→QR success using mocked writes';
       }
       assert.equal(errors.length,0,'flow has no runtime errors');

@@ -1,3 +1,6 @@
+import {assertFreshRawStageMutationAllowed,lockRawMutationStages} from '../entry-fees/entry-fee-mutation-guard';
+import {RecordsService} from '../records/records.service';
+import {russianSeasonWhere,russianStageWhere} from '../common/sporting-scope';
 import { Prisma } from '../generated/prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { ArchiveStage } from './global-historical-plan';
@@ -28,12 +31,13 @@ export const archiveStageKey = (s: ArchiveStage) =>
   ':' +
   eventKind(s.name);
 
-/** Event dates and locations identify an event; editable calendar numbers never do. */
-export function matchingArchiveStages<T extends Candidate>(
-  source: ArchiveStage,
-  candidates: T[],
-): T[] {
-  const exact = candidates.filter(
+/** Strict read-only archive identity. Never fall back to an editable number,
+ * label alone or an adoptable test stage when restoring personal contacts. */
+export function matchingArchiveEventIdentity<T extends Candidate>(
+  source:Pick<ArchiveStage,'date'|'city'|'name'>,
+  candidates:T[],
+):T[] {
+  return candidates.filter(
     (s) =>
       s.date.toISOString().slice(0, 10) === source.date &&
       (s.city
@@ -43,6 +47,14 @@ export function matchingArchiveStages<T extends Candidate>(
         !eventKind(source.name) ||
         eventKind(s.name) === eventKind(source.name)),
   );
+}
+
+/** Event dates and locations identify an event; editable calendar numbers never do. */
+export function matchingArchiveStages<T extends Candidate>(
+  source: ArchiveStage,
+  candidates: T[],
+): T[] {
+  const exact=matchingArchiveEventIdentity(source,candidates);
   if (exact.length) return exact;
   const labelled = candidates.filter(
     (s) =>
@@ -60,6 +72,7 @@ export function matchingArchiveStages<T extends Candidate>(
 }
 
 async function reconcileDuplicate(
+  prisma:PrismaService,
   tx: Prisma.TransactionClient,
   source: ArchiveStage,
   matches: Candidate[],
@@ -82,6 +95,9 @@ async function reconcileDuplicate(
     )
   )
     return fail();
+  const targetIds=matches.map(row=>row.id).sort();
+  await lockRawMutationStages(tx,targetIds);
+  for(const id of targetIds)await assertFreshRawStageMutationAllowed(prisma,tx,id);
   const ownership = [];
   for (const candidate of matches) {
     const jobs = await tx.importJob.findMany({
@@ -105,10 +121,11 @@ async function reconcileDuplicate(
   const duplicate = imported[0].candidate,
     original = originals[0].candidate;
   const from = await tx.stage.findUniqueOrThrow({
-    where: { id: duplicate.id },
+    where: { id: duplicate.id,AND:[russianStageWhere()] },
   });
-  const to = await tx.stage.findUniqueOrThrow({ where: { id: original.id } });
+  const to = await tx.stage.findUniqueOrThrow({ where: { id: original.id,AND:[russianStageWhere()] } });
   if (
+    from.seasonId!==to.seasonId||
     from.registrationOpen ||
     to.registrationOpen ||
     from.isDeleted ||
@@ -207,6 +224,16 @@ async function reconcileDuplicate(
     )
   )
     return fail();
+  const scopedRecords=await tx.record.findMany({where:{stageId:from.id},select:{id:true}});
+  const recordService=new RecordsService(tx as unknown as PrismaService);
+  const movedResultIds=results.map(row=>row.id),movedRecordIds=scopedRecords.map(row=>row.id);
+  let classIds:string[];
+  try{
+    classIds=await recordService.assertRussianDestructivePlan(tx,movedResultIds,movedRecordIds);
+    for(const classId of classIds)await recordService.lockRecordPair(tx,'RU',classId);
+    const checked=await recordService.assertRussianDestructivePlan(tx,movedResultIds,movedRecordIds);
+    if(JSON.stringify(checked)!==JSON.stringify(classIds))return fail();
+  }catch{return fail()}
   for (const cls of classes)
     await tx.stageClass.upsert({
       where: { stageId_classId: { stageId: to.id, classId: cls.classId } },
@@ -262,12 +289,14 @@ export async function resolveHistoricalStage(
   return prisma.$transaction(
     async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('USD_IMPORT_IDENTITIES'))`;
+      if(!await tx.season.findUnique({where:{id:seasonId,AND:[russianSeasonWhere()]},select:{id:true}}))
+        throw new Error('Исторический импорт доступен только для российской серии');
       const candidates = await tx.stage.findMany({
-        where: { seasonId },
+        where: { seasonId,...russianStageWhere() },
         orderBy: { stageNumber: 'asc' },
       });
       const matches = matchingArchiveStages(source, candidates);
-      if (matches.length > 1) return reconcileDuplicate(tx, source, matches);
+      if (matches.length > 1) return reconcileDuplicate(prisma,tx, source, matches);
       if (matches.length === 1) return matches[0];
       const number = candidates.some((s) => s.stageNumber === source.number)
         ? Math.max(source.number, ...candidates.map((s) => s.stageNumber)) + 1

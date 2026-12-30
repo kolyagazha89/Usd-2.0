@@ -1,3 +1,4 @@
+import {russianStageWhere} from '../common/sporting-scope';
 import {handoffEvidence,handoffPlan,providerHandoffAllowed} from './provider-sandbox/provider-test-handoff';
 import {randomUUID} from 'node:crypto';
 import {ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
@@ -39,7 +40,7 @@ export class MarketIssueService{
   if(!order)throw new NotFoundException('Тестовый заказ не найден');
   const stage=(order.checkout?.method==='EVENT'&&process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID)
    ?await tx.stage.findFirst({where:{id:process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID,
-      isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},select:{id:true}}):null;
+      ...russianStageWhere(),isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},select:{id:true}}):null;
   return {order,eligible:providerHandoffAllowed(order)&&!order.offlineLocks?.length&&issueEligibility(order,stage?.id??null)};
  }
  private async authorizeDesk(db:Db,actor:Actor,order:Parameters<typeof operatorScope>[0],lock:boolean){

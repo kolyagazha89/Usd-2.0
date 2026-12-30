@@ -1,3 +1,4 @@
+import {russianStageWhere} from '../common/sporting-scope';
 import {ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
@@ -18,7 +19,8 @@ export class MarketDeskService{
  async eligibility(actor:Actor){
   requireMarketSandbox();
   if(actor.role==='ADMIN')return {enabled:true};
-  const eventRef=stageId();
+  const configured=stageId();
+  const eventRef=configured&&await this.db.stage.findFirst({where:{id:configured,...russianStageWhere(),isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},select:{id:true}})?configured:'';
   const match=await this.db.marketIssueGrant.findFirst({where:{userId:actor.sub,expiresAt:{gt:new Date()},revokedAt:null,
    user:{isActive:true,emailVerifiedAt:{not:null}},warehouse:{isActive:true},
    OR:[{method:'PICKUP',eventRef:''},...(eventRef?[{method:'EVENT' as const,eventRef,
@@ -27,8 +29,12 @@ export class MarketDeskService{
  }
  async list(actor:Actor,page?:string){
   admin(actor);const at=marketPage(page),limit=12;
-  const items=await this.db.marketIssueGrant.findMany({select:selection,orderBy:[{expiresAt:'desc'},{id:'desc'}],skip:at*limit,take:limit+1});
-  return {items:items.slice(0,limit),hasMore:items.length>limit&&at<99,eventAvailable:Boolean(stageId())};
+  const configured=stageId();
+  const [items,event]=await Promise.all([
+   this.db.marketIssueGrant.findMany({select:selection,orderBy:[{expiresAt:'desc'},{id:'desc'}],skip:at*limit,take:limit+1}),
+   configured?this.db.stage.findFirst({where:{id:configured,...russianStageWhere(),isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},select:{id:true}}):null,
+  ]);
+  return {items:items.slice(0,limit),hasMore:items.length>limit&&at<99,eventAvailable:Boolean(event)};
  }
  async grant(actor:Actor,input:MarketIssueGrantDto){
   admin(actor);
@@ -39,7 +45,11 @@ export class MarketDeskService{
    const [user,warehouse,stage]=await Promise.all([
     tx.user.findFirst({where:{email,isActive:true,role:'PARTICIPANT',emailVerifiedAt:{not:null}},select:{id:true}}),
     tx.marketWarehouse.findFirst({where:{id:warehouseId,isActive:true},select:{id:true}}),
-    eventRef?tx.stage.findFirst({where:{id:eventRef,isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},select:{id:true}}):true,
+    // eventRef is not a Stage FK. Serialize creation/renewal of a desk
+    // grant with host-country changes until the grant write commits.
+    eventRef?tx.$queryRaw<{id:string}[]>`SELECT g.id FROM "Stage" g JOIN "Season" s ON s.id=g."seasonId"
+      WHERE g.id=${eventRef} AND NOT g."isDeleted" AND g.status IN ('PUBLISHED','COMPLETED')
+      AND (s."seriesCode" IS NULL OR s."seriesCode"='RU') FOR SHARE OF g`.then(rows=>rows[0]??null):true,
    ]);
    if(!user||!warehouse||!stage)throw new NotFoundException('Проверьте подтверждённый аккаунт сотрудника, точку и тестовый этап.');
    const scope={userId:user.id,warehouseId,method:input.method,eventRef};

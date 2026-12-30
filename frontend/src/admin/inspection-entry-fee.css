@@ -1,0 +1,28 @@
+.usd-inspection-fee-card{border:1px solid #dce5ef;background:#fff;border-radius:12px;padding:14px;display:grid;gap:12px;min-width:0;color:#253349}
+.usd-inspection-fee-card h3,.usd-inspection-fee-card h4{margin:0;display:flex;align-items:center;gap:8px;line-height:1.35}
+.usd-inspection-fee-card p{margin:0;line-height:1.5}
+.usd-inspection-fee-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#f4f8fc;border:1px solid #dce5ef;border-radius:10px;padding:12px;color:#42546a;line-height:1.5;min-width:0;overflow-wrap:anywhere}
+.usd-inspection-fee-heading,.usd-inspection-fee-state,.usd-inspection-fee-actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.usd-inspection-fee-heading>div{flex:1;min-width:0}
+.usd-inspection-fee-heading p{margin-top:5px}
+.usd-inspection-fee-lines{display:grid;gap:8px}
+.usd-inspection-fee-lines>div{display:flex;justify-content:space-between;gap:12px;align-items:start;min-width:0}
+.usd-inspection-fee-lines span,.usd-inspection-fee-lines strong{overflow-wrap:anywhere;min-width:0}
+.usd-inspection-fee-lines strong{text-align:right}
+.usd-inspection-fee-lines small,.usd-inspection-fee-receipts small{display:block;color:#64748b;font-size:12px;margin-top:3px}
+.usd-inspection-fee-total{border-top:1px solid #dce5ef;padding-top:10px;font-size:18px}
+.usd-inspection-fee-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:0}
+.usd-inspection-fee-metrics>div{padding:10px;background:#f4f7fa;border-radius:8px;min-width:0}
+.usd-inspection-fee-metrics dt{font-size:12px;color:#64748b}
+.usd-inspection-fee-metrics dd{font-weight:700;font-size:15px;margin:4px 0 0;overflow-wrap:anywhere}
+.usd-inspection-fee-receipts{display:grid;gap:7px}
+.usd-inspection-fee-receipts>article{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;border:1px solid #e0e6ee;border-radius:9px;padding:10px;overflow-wrap:anywhere}
+.usd-inspection-fee-receipts .usd-inspection-fee-actions,.usd-inspection-fee-proof{grid-column:1/-1}
+.usd-inspection-fee-operation{display:grid;gap:10px;border:1px solid #cad6e4;border-radius:10px;padding:12px;background:#f7f9fc;min-width:0}
+.usd-inspection-fee-card label{min-width:0}
+.usd-inspection-fee-card input:not([type=checkbox]),.usd-inspection-fee-card select,.usd-inspection-fee-card textarea{min-width:0;width:100%;box-sizing:border-box}
+.usd-inspection-fee-card .checkbox-row{display:flex;align-items:start;gap:8px}
+.usd-inspection-fee-card .checkbox-row input{width:auto;flex:none;margin-top:4px}
+.usd-inspection-fee-actions{justify-content:flex-start}
+.usd-inspection-fee-actions button{white-space:normal;max-width:100%}
+@media(max-width:600px){.usd-inspection-fee-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.usd-inspection-fee-receipts>article{grid-template-columns:1fr}.usd-inspection-fee-card{padding:11px}}

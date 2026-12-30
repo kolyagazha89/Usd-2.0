@@ -92,7 +92,7 @@ test('PG18: same FIO created centrally during WAN outage blocks duplicate offlin
  await query('INSERT INTO "Participant"(id,"firstName","lastName",city) VALUES ($1,$2,$3,$4)',
   [centralId,'  НОВЫЙ  ','Участник','Омск']);
  try{
-  const adapter=postgresFullVenueAdapter(client);
+  const adapter=postgresFullVenueAdapter(client,stage);
   await assert.rejects(
    ()=>applyCompleteVenueJournal(changes,adapter,{...opts,apply:false}),
    /MANUAL_REVIEW.*DUPLICATE_PARTICIPANT_NAME/
@@ -114,7 +114,7 @@ test('PG18: a central car with the same plate but different owner forces manual 
   [vehicleId,personId,'Lada','Vesta','A123AA181']);
  try{
   await assert.rejects(
-   ()=>applyCompleteVenueJournal(changes,postgresFullVenueAdapter(client),{...opts,apply:false}),
+   ()=>applyCompleteVenueJournal(changes,postgresFullVenueAdapter(client,stage),{...opts,apply:false}),
    /MANUAL_REVIEW.*DUPLICATE_(CAR_PLATE|PARTICIPANT_BY_PLATE)/
   );
   assert.equal(await read('Participant',participant),null);
@@ -127,7 +127,7 @@ test('PG18: a central car with the same plate but different owner forces manual 
 });
 
 test('PG18: missing car and existing second car reject with distinct reasons before any return is committed',async()=>{
- const otherId=uid(191),adapter=postgresFullVenueAdapter(client);
+ const otherId=uid(191),adapter=postgresFullVenueAdapter(client,stage);
  for(const otherExists of [false,true]){
   const packet=structuredClone(changes);
   packet.events.find(e=>e.payload.table==='Registration').payload.after.carId=otherId;
@@ -168,7 +168,7 @@ test('PG18: approved LINK transfers same signed registration, number, inspection
  const approved={...opts,reviewId,approvedBy:adminId,
   resolutions:{[decision.key]:decision}};
  try{
-  const adapter=postgresFullVenueAdapter(client);
+  const adapter=postgresFullVenueAdapter(client,stage);
   const dry=await applyCompleteVenueJournal(changes,adapter,{...approved,apply:false});
   assert.equal(dry.readyEvents,9);
   assert.equal(await read('Participant',participant),null);
@@ -239,7 +239,7 @@ test('PG18: derived-stage finalizers serialize across separate sessions and rele
 });
 
 test('PG18 + actual Nest HTTP route: rejected requests roll back and a successful journal replays without duplicates',async()=>{
- const adapter=postgresFullVenueAdapter(client);
+ const adapter=postgresFullVenueAdapter(client,stage);
  const preview=await applyCompleteVenueJournal(changes,adapter,{...opts,apply:false});
  assert.equal(preview.readyEvents,9);
  assert.equal(await read('Participant',participant),null);
@@ -409,7 +409,7 @@ test('PG18 + actual Nest HTTP route: rejected requests roll back and a successfu
  assert.equal(replay.appliedEvents,0);
 });
 test('PG18: incompatible new event or stolen number cannot produce partial writes',async()=>{
- const adapter=postgresFullVenueAdapter(client);
+ const adapter=postgresFullVenueAdapter(client,stage);
  const conflicting=structuredClone(changes);
  conflicting.events[5].payload.after.number=42;
  conflicting.events[0].payload.after.id=uid(99);
@@ -451,7 +451,7 @@ test('PG18: signed LAN edits supersede changed online inspection, result and sta
  const journal={format:2,journalCoverage:{fromSequence:0,tables:FULL_RETURN_COVERAGE_TABLES},
   stageId:stage,baselineSha256:opts.baselineSha256,journalEndHash:events.at(-1).hash,
   eventCount:events.length,events};
- const report=await applyCompleteVenueJournal(journal,postgresFullVenueAdapter(client),opts);
+ const report=await applyCompleteVenueJournal(journal,postgresFullVenueAdapter(client,stage),opts);
  assert.equal(report.appliedEvents,3);
  assert.equal((await read('Inspection',inspection)).notes,'Проверено в офлайне');
  assert.equal((await read('Result',result)).value,155.33);
@@ -463,7 +463,7 @@ test('PG18: signed LAN edits supersede changed online inspection, result and sta
   ['VENUE_OFFLINE_STAGE_OVERRIDE',stage])).rows;
  assert.equal(audit.length,3);
  assert.equal(audit.find(x=>x.metadata.table==='Result')?.metadata.before.value,141);
- assert.equal((await applyCompleteVenueJournal(journal,postgresFullVenueAdapter(client),opts)).alreadyApplied,true);
+ assert.equal((await applyCompleteVenueJournal(journal,postgresFullVenueAdapter(client,stage),opts)).alreadyApplied,true);
 });
 
 test('PG18: new LAN result UUID replaces provisional central score in the same registration class',async()=>{
@@ -480,7 +480,7 @@ test('PG18: new LAN result UUID replaces provisional central score in the same r
  const journal={format:2,journalCoverage:{fromSequence:0,tables:FULL_RETURN_COVERAGE_TABLES},
   stageId:stage,baselineSha256:opts.baselineSha256,
   journalEndHash:hash(1),eventCount:1,events};
- const report=await applyCompleteVenueJournal(journal,postgresFullVenueAdapter(client),opts);
+ const report=await applyCompleteVenueJournal(journal,postgresFullVenueAdapter(client,stage),opts);
  assert.equal(report.appliedEvents,1);
  assert.equal(await read('Result',result),null);
  assert.equal((await read('Result',newId)).value,156.78);
@@ -489,7 +489,7 @@ test('PG18: new LAN result UUID replaces provisional central score in the same r
  assert.equal(audit.length,1);
  assert.equal(audit[0].metadata.before.id,result);
  assert.equal(audit[0].metadata.reason,'OFFLINE_STAGE_SLOT_REPLACED');
- assert.equal((await applyCompleteVenueJournal(journal,postgresFullVenueAdapter(client),opts)).alreadyApplied,true);
+ assert.equal((await applyCompleteVenueJournal(journal,postgresFullVenueAdapter(client,stage),opts)).alreadyApplied,true);
 });
 
 test('PG18: a legacy offline package reopens the cancelled central car entry and keeps one registration on replay',async()=>{
@@ -515,7 +515,7 @@ test('PG18: a legacy offline package reopens the cancelled central car entry and
    before:null,after,recordedAt:'2026-11-21T12:00:00.000Z'}}));
  const journal={...changes,stageId:secondStage,events,eventCount:events.length,journalEndHash:events.at(-1).hash};
  const options={...opts,stageId:secondStage};
- const adapter=postgresFullVenueAdapter(client);
+ const adapter=postgresFullVenueAdapter(client,secondStage);
  await query('UPDATE "Registration" SET status=\'ACTIVE\' WHERE id=$1',[retained]);
  await assert.rejects(()=>applyCompleteVenueJournal(journal,adapter,options),{code:'CAR_REGISTRATION_EXISTS'});
  assert.equal(await read('Car',otherCar),null);
@@ -596,7 +596,7 @@ test('PG18: signed final BassRace sticker exchange and printed places survive dr
  const events=draft.map((x,i)=>({sequence:i+1,previousHash:hash(i),hash:hash(i+1),payload:{...x,sequence:i+1,stageId:s,operation:x.before?'UPDATE':'INSERT',recordedAt:'2026-12-01T10:00:00.000Z'}}));
  const options={...opts,stageId:s,baselineSha256:'c'.repeat(64)};
  const journal={format:2,journalCoverage:{fromSequence:0,tables:FULL_RETURN_COVERAGE_TABLES},stageId:s,baselineSha256:options.baselineSha256,journalEndHash:hash(events.length),eventCount:events.length,events};
- const adapter=postgresFullVenueAdapter(client);
+ const adapter=postgresFullVenueAdapter(client,s);
  assert.equal((await applyCompleteVenueJournal(journal,adapter,{...options,apply:false})).readyEvents,4);
  assert.equal((await read('RegistrationClass',c1)).numberId,n1);assert.equal(await read('Result',r1),null);
  assert.equal((await applyCompleteVenueJournal(journal,adapter,options)).appliedEvents,4);

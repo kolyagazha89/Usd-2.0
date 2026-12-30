@@ -1,3 +1,4 @@
+import {inspectionTransactionConflict,lockPassedResultInspection,lockInspectionClassTarget,lockClassInspectionRow,freshInspectionEvidence,assertSameInspectionEvidence,setInspectionLockTimeout} from '../common/inspection-concurrency';
 import { isBassRaceClass } from '../common/bassrace-class';
 import { publishSportLinks } from '../participants/public-sport-links';
 import {
@@ -10,8 +11,11 @@ import {
 
 import { createPublicSeasonBoard } from './public-season-board';
 import { publicationVersion } from '../participants/publication-consent';
+import { requireRussianSportScope, russianSeasonWhere, russianStageWhere, russianRegistrationWhere, russianRegistrationClassWhere, russianResultWhere } from '../common/sporting-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import { redactArchivedResult } from '../participants/car-visibility';
+import { recordWriterSeriesOfResult } from '../records/record-writer-scope';
+import { filterEmbeddedRussianRecords, withRussianEmbeddedRecords } from '../records/record-series-provenance';
 import { RecordsService } from '../records/records.service';
 import { ResultsRankingService } from './results-ranking.service';
 import {readSignedVenueDisqualifications, readSignedVenueBanSnapshot} from '../stages/venue-disqualification-snapshot';
@@ -39,6 +43,8 @@ export class ResultsService {
     result: T | null,
   ): T | null {
     if (!result) return result;
+    const records=filterEmbeddedRussianRecords(result as Parameters<typeof filterEmbeddedRussianRecords>[0]);
+    if(records!==undefined)result={...result,records} as T;
     const car = result.registration?.car;
     const participant = result.registration?.participant;
     const hideCar = Boolean(car && (car.isPublic === false || car.isActive === false || participant?.isPublic === false));
@@ -97,6 +103,7 @@ export class ResultsService {
           select: {
             id: true,
             stageNumber: true,
+            seasonId:true,
             name: true,
             city: true,
             date: true,
@@ -106,6 +113,7 @@ export class ResultsService {
                 id: true,
                 name: true,
                 year: true,
+                seriesCode:true,
               },
             },
           },
@@ -115,6 +123,7 @@ export class ResultsService {
     registrationClass: {
       select: {
         id: true,
+        registrationId:true,
         number: true,
         class: {
           select: {
@@ -134,7 +143,7 @@ export class ResultsService {
         },
       },
     },
-    records: true,
+    records: {where:{OR:[{seriesCode:'RU'},{seriesCode:null}]}},
   };
 
   private readonly adminInclude = {
@@ -219,7 +228,7 @@ export class ResultsService {
     stageId: string,
   ) {
     const stage = await tx.stage.findUnique({
-      where: { id: stageId },
+      where: { id: stageId, AND:[russianStageWhere()] },
       select: { id: true, seasonId: true },
     });
 
@@ -260,7 +269,7 @@ export class ResultsService {
 
   private async getRegistrationContext(tx: any, registrationId: string) {
     const registration = await tx.registration.findUnique({
-      where: { id: registrationId },
+      where: { id: registrationId, AND:[russianRegistrationWhere()] },
       include: {
         inspection: true,
         stageInspection: true,
@@ -336,14 +345,15 @@ export class ResultsService {
     registrationClassId: string,
   ) {
     const registrationClass = await tx.registrationClass.findUnique({
-      where: { id: registrationClassId },
+      where: { id: registrationClassId, AND:[russianRegistrationClassWhere()] },
       include: {
         class: {
           include: {
             direction: true,
           },
         },
-        inspection: { select: { status: true } },
+        inspection: { select: { id:true,status: true } },
+        number:{select:{id:true,registrationId:true,stageId:true}},
       },
     });
 
@@ -365,18 +375,14 @@ export class ResultsService {
       );
     }
 
+    const {stageId}=await tx.registration.findUniqueOrThrow({
+      where:{id:registrationId,AND:[russianRegistrationWhere()]},select:{stageId:true},
+    });
+    if(registrationClass.number?.id!==registrationClass.numberId||
+      registrationClass.number?.registrationId!==registrationId||registrationClass.number?.stageId!==stageId)
+      throw new ConflictException('Стартовый номер не принадлежит данной регистрации и этапу');
     const stageClass = await tx.stageClass.findUnique({
-      where: {
-        stageId_classId: {
-          stageId: (
-            await tx.registration.findUniqueOrThrow({
-              where: { id: registrationId },
-              select: { stageId: true },
-            })
-          ).stageId,
-          classId: registrationClass.classId,
-        },
-      },
+      where: {stageId_classId:{stageId,classId:registrationClass.classId},AND:[{stage:russianStageWhere()}]},
       select: { id: true, isActive: true },
     });
 
@@ -391,7 +397,7 @@ export class ResultsService {
 
   private async assertPublicStage(stageId: string) {
     const stage = await this.prisma.stage.findUnique({
-      where: { id: stageId },
+      where: { id: stageId, AND:[russianStageWhere()] },
       select: { id: true, status: true, isDeleted: true, resultsPublishedAt: true },
     });
 
@@ -407,13 +413,14 @@ export class ResultsService {
   }
 
   /** Informational season bests, never the official points or record calculation. */
-  async publicSeasonBoard(year?: string, group?: string, offset=0) {
+  async publicSeasonBoard(year?: string, group?: string, offset=0, scope?: unknown) {
+    requireRussianSportScope(scope);
     const published = { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] as ('PUBLISHED'|'COMPLETED')[] }, resultsPublishedAt: { not: null } };
-    const seasons = await this.prisma.season.findMany({where:{stages:{some:published}},select:{id:true,year:true},orderBy:{year:'desc'}});
+    const seasons = await this.prisma.season.findMany({where:{...russianSeasonWhere(),stages:{some:published}},select:{id:true,year:true},orderBy:{year:'desc'}});
     const selected = year === undefined || year === '' ? seasons[0] : seasons.find(s=>String(s.year)===year);
     const empty = {year:selected?.year??null,years:seasons.map(s=>s.year),complete:true,stages:0,statistics:{participants:0,cities:0,teams:0,measurements:0},cityCounts:[],groups:[]};
     if(!selected)return empty;
-    const stageWhere={...published,seasonId:selected.id};
+    const stageWhere={...published,...russianStageWhere(),seasonId:selected.id};
     const [settings,stages] = await Promise.all([
       this.prisma.siteSettings.findUnique({where:{id:'default'},select:{legal:true}}),
       this.prisma.stage.count({where:stageWhere}),
@@ -428,7 +435,7 @@ export class ResultsService {
     let cursor: string|undefined;
     do {
       const page = await this.prisma.result.findMany({
-        where:{verificationStatus:{in:['NOT_REQUIRED','VERIFIED']},registration:{status:'ACTIVE',stage:stageWhere,participant:{isPublic:true,mergeAsSource:{is:null}}}},
+        where:{registrationClass:russianRegistrationClassWhere(),verificationStatus:{in:['NOT_REQUIRED','VERIFIED']},registration:{status:'ACTIVE',stage:stageWhere,participant:{isPublic:true,mergeAsSource:{is:null}}}},
         orderBy:{id:'asc'},take:1000,select,
         ...(cursor?{cursor:{id:cursor},skip:1}:{}),
       });
@@ -438,12 +445,14 @@ export class ResultsService {
     return {...empty,stages,...board.finish(group,offset)};
   }
 
-  async findOne(id: string) {
+  async findOne(id: string, scope?: unknown) {
+    requireRussianSportScope(scope);
     const result = await this.prisma.result.findFirst({
       where: {
         id,
+        registrationClass:russianRegistrationClassWhere(),
         registration: {
-          stage: { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } },
+          stage: { ...russianStageWhere(), isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } },
         },
       },
       include: this.publicInclude,
@@ -463,9 +472,10 @@ export class ResultsService {
     return result;
   }
 
-  async findOneAdmin(id: string) {
+  async findOneAdmin(id: string, scope?: unknown) {
+    requireRussianSportScope(scope);
     const result = await this.prisma.result.findUnique({
-      where: { id },
+      where: { id, AND:[russianResultWhere()] },
       include: this.adminInclude,
     });
 
@@ -473,12 +483,13 @@ export class ResultsService {
       throw new NotFoundException('Результат не найден');
     }
 
-    return redactArchivedResult(result);
+    return redactArchivedResult(withRussianEmbeddedRecords(result));
   }
 
-  async findByRegistration(registrationId: string) {
+  async findByRegistration(registrationId: string, scope?: unknown) {
+    requireRussianSportScope(scope);
     const registration = await this.prisma.registration.findUnique({
-      where: { id: registrationId },
+      where: { id: registrationId, AND:[russianRegistrationWhere()] },
       select: { id: true, stageId: true },
     });
 
@@ -491,8 +502,9 @@ export class ResultsService {
     return this.prisma.result.findMany({
       where: {
         registrationId,
+        registrationClass:russianRegistrationClassWhere(),
         registration: {
-          stage: { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } },
+          stage: { ...russianStageWhere(), isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } },
         },
       },
       include: this.publicInclude,
@@ -503,9 +515,10 @@ export class ResultsService {
     });
   }
 
-  async findByRegistrationClass(registrationClassId: string) {
+  async findByRegistrationClass(registrationClassId: string, scope?: unknown) {
+    requireRussianSportScope(scope);
     const registrationClass = await this.prisma.registrationClass.findUnique({
-      where: { id: registrationClassId },
+      where: { id: registrationClassId, AND:[russianRegistrationClassWhere()] },
       select: {
         id: true,
         registration: { select: { stageId: true } },
@@ -521,8 +534,9 @@ export class ResultsService {
     return this.prisma.result.findMany({
       where: {
         registrationClassId,
+        registrationClass:russianRegistrationClassWhere(),
         registration: {
-          stage: { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } },
+          stage: { ...russianStageWhere(), isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } },
         },
       },
       include: this.publicInclude,
@@ -538,14 +552,16 @@ export class ResultsService {
    * Historical verification gates record eligibility, not display of the source result;
    * RecordsService continues to require VERIFIED historical results for records.
    */
-  async findByStage(stageId: string) {
+  async findByStage(stageId: string, scope?: unknown) {
+    requireRussianSportScope(scope);
     await this.assertPublicStage(stageId);
 
     return this.prisma.result.findMany({
       where: {
+        registrationClass:russianRegistrationClassWhere(),
         registration: {
           stageId,
-          stage: { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } },
+          stage: { ...russianStageWhere(), isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } },
         },
       },
       include: this.publicInclude,
@@ -562,21 +578,22 @@ export class ResultsService {
   }
 
   /** Local LAN scoreboard: independent of central public-results publication. */
-  async findVenueLive() {
+  async findVenueLive(scope?: unknown) {
+    requireRussianSportScope(scope);
     const stageId = process.env.VENUE_STAGE_ID ?? '';
     if (process.env.USD_VENUE_LAN_MODE !== 'true'
       || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(stageId)) {
       throw new NotFoundException('Локальное табло недоступно');
     }
     const stage = await this.prisma.stage.findFirst({
-      where: { id: stageId, isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] } },
+      where: { id: stageId, ...russianStageWhere(), isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] } },
       select: { id: true, name: true, city: true, date: true, seasonId: true },
     });
     if (!stage) throw new NotFoundException('Этап для локального табло не найден');
     const banned = await readSignedVenueBanSnapshot(this.prisma, stage.id, stage.seasonId);
     const excluded = [...new Set(banned.map(record => record.participantId))];
     const scores = await this.prisma.result.findMany({
-      where: { registration: { stageId, status: 'ACTIVE', participantId: { notIn: excluded } } },
+      where: { registrationClass:russianRegistrationClassWhere(), registration: { stageId, ...russianRegistrationWhere(), status: 'ACTIVE', participantId: { notIn: excluded } } },
       select: {
         id: true, value: true, unit: true, place: true,
         registration: {
@@ -622,9 +639,10 @@ export class ResultsService {
     };
   }
 
-  async findByStageAdmin(stageId: string) {
+  async findByStageAdmin(stageId: string, scope?: unknown) {
+    requireRussianSportScope(scope);
     const stage = await this.prisma.stage.findUnique({
-      where: { id: stageId },
+      where: { id: stageId, AND:[russianStageWhere()] },
       select: { id: true },
     });
 
@@ -633,7 +651,7 @@ export class ResultsService {
     }
 
     return this.prisma.result.findMany({
-      where: { registration: { stageId } },
+      where: { registrationClass:russianRegistrationClassWhere(), registration: { stageId, ...russianRegistrationWhere() } },
       include: this.adminInclude,
       orderBy: [
         { registrationClass: { class: { direction: { sortOrder: 'asc' } } } },
@@ -641,13 +659,15 @@ export class ResultsService {
         { place: 'asc' },
         { createdAt: 'asc' },
       ],
-    }).then(results => results.map(redactArchivedResult));
+    }).then(results => results.map(result=>redactArchivedResult(withRussianEmbeddedRecords(result))));
   }
 
   async create(
     data: CreateResultDto,
     request: AuthenticatedRequest,
+    scope?:unknown,
   ) {
+    requireRussianSportScope(scope,data.scope);
     if (request.user.role !== 'ADMIN' && !request.user.customRoleId) {
       throw new ForbiddenException('Недостаточно прав для внесения результата');
     }
@@ -663,6 +683,7 @@ export class ResultsService {
 
     const result = await this.prisma.$transaction(
       async (tx) => {
+        await setInspectionLockTimeout(tx);
         // Serialized with registration draft confirmation, so a result can
         // never slip in between the pending check and the final snapshot.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${data.registrationId}))`;
@@ -676,6 +697,18 @@ export class ResultsService {
           data.registrationId,
           data.registrationClassId,
         );
+
+        await this.recordsService.lockRecordPair(tx,'RU',registrationClass.classId);
+        // Destructive record paths acquire the record pair before locking rows.
+        await lockPassedResultInspection(tx,registration.id,registration.stageId,Boolean(registration.stageInspection));
+        if(isBassRaceClass(registrationClass.class)){
+          await lockInspectionClassTarget(tx,registrationClass.id,registration.id,registration.stageId,false);
+          if(registrationClass.inspection)await lockClassInspectionRow(tx,registrationClass.inspection.id,registrationClass.id,false);
+          // A class inspection may have been absent from the outer snapshot.
+          // Under the existing registration mutex, prove current state too.
+          const fresh=await freshInspectionEvidence(this.prisma,current=>this.getRegistrationClassContext(current,data.registrationId,data.registrationClassId));
+          assertSameInspectionEvidence(registrationClass,fresh);
+        }
 
         const existing = await tx.result.findFirst({
           where: {
@@ -729,8 +762,8 @@ export class ResultsService {
           classId: registrationClass.classId,
         };
       },
-      { isolationLevel: 'Serializable' },
-    );
+      { isolationLevel: 'Serializable',timeout:12000,maxWait:3000 },
+    ).catch(inspectionTransactionConflict);
 
     await this.recordsService.createFromResultIfEligible(result.result.id);
     await this.rankingService.recalculateByStageClass(
@@ -748,7 +781,9 @@ export class ResultsService {
     id: string,
     data: UpdateResultDto,
     request: AuthenticatedRequest,
+    scope?:unknown,
   ) {
+    requireRussianSportScope(scope,data.scope);
     if (request.user.role !== 'ADMIN') {
       throw new ForbiddenException('Изменение и удаление результатов доступно только ADMIN');
     }
@@ -758,19 +793,20 @@ export class ResultsService {
     const updated = await this.prisma.$transaction(
       async (tx) => {
         const existing = await tx.result.findUnique({
-          where: { id },
+          where: { id, AND:[russianResultWhere()] },
           include: {
             registration: {
               include: {
                 inspection: true,
                 stageInspection: true,
-                stage: true,
+                stage:{include:{season:true}},
               },
             },
             registrationClass: {
               include: {
                 class: { include: { direction: true } },
                 inspection: { select: { status: true } },
+                number:{select:{id:true,registrationId:true,stageId:true}},
               },
             },
           },
@@ -819,6 +855,8 @@ export class ResultsService {
         }
 
         this.assertClassInspectionAllowed(existing.registrationClass);
+        recordWriterSeriesOfResult(existing);
+        await this.recordsService.lockRecordPair(tx,'RU',existing.registrationClass.classId);
         await this.assertResultAllowed(
           tx,
           existing.registration.participantId,
@@ -844,7 +882,7 @@ export class ResultsService {
         this.validatePlace(nextPlace);
 
         const updated = await tx.result.update({
-          where: { id },
+          where: { id, AND:[russianResultWhere()] },
           data: {
             value: nextValue,
             place: nextPlace,

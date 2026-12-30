@@ -12,6 +12,7 @@ import {collectVenueJournal} from './export-venue-return.mjs';
 import {signVenueReturnSnapshot,encryptVenueReturn,openVenueReturn} from './venue-return-package.mjs';
 import {applyCompleteVenueJournal} from './full-return-apply.mjs';
 import {postgresFullVenueAdapter} from '../../backend/scripts/venue-full-adapter.mjs';
+import {venueIdentityModeForSignedJournal} from '../../backend/scripts/venue-sync/venue-fee-stage-guard.mjs';
 
 const require=createRequire(import.meta.url);
 const {PrismaPg}=require('@prisma/adapter-pg');
@@ -345,7 +346,8 @@ try{
  assert.throws(()=>openVenueReturn(encrypted,'Wrong-Passphrase!2026',publicPem,{
   stageId,baselineSha256:context.baseline,trustedFingerprint:fingerprint,now:Date.now(),
  }));
- const adapter=postgresFullVenueAdapter(pgClient);
+ // pgClient independently connects to the dedicated synthetic central fixture.
+ const adapter=postgresFullVenueAdapter(pgClient,stageId,{...process.env,USD_VENUE_LAN_MODE:undefined},venueIdentityModeForSignedJournal(opened));
  const options={stageId,baselineSha256:context.baseline,operator:'CI operator',apply:false};
  const preview=await applyCompleteVenueJournal(opened,adapter,options);
  assert.equal(preview.readyEvents,opened.eventCount);

@@ -179,6 +179,7 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
  }
  if(name==='RegistrationsController') {
   if(path==='/registrations/me')return method==='GET'||method==='POST';
+  if(path==='/registrations/me/fee-quote')return method==='POST';
   if(/^\/registrations\/me\/[^/]+$/.test(path))return method==='DELETE';
   // Custom-role judges also participate: server verifies actual ownership.
   if(/^\/registrations\/[^/]+\/configuration$/.test(path))return method==='PATCH';
@@ -224,6 +225,14 @@ export class RolesGuard implements CanActivate {
       throw new ForbiddenException('Недостаточно прав для выполнения операции');
     }
 
+    // JwtAuthGuard already derives this from the fresh DB row. Explicit scoped
+    // mode must never enter a global ADMIN/custom-role path, even if a stale
+    // internal principal happens to retain a former role. Internal test/support
+    // actors without this field retain existing semantics; production protected
+    // requests always receive the mode from JwtAuthGuard.
+    if(request.user.sportAuthorityMode!==undefined&&request.user.sportAuthorityMode!=='LEGACY_RU'){
+      request.user={...request.user,role:'PARTICIPANT',customRoleId:undefined,customRole:null};
+    }
     // ADMIN is a permanent system superuser, independent of custom-role settings.
     if (request.user.role === 'ADMIN') return true;
 

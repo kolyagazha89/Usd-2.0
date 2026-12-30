@@ -9,7 +9,10 @@ import {VENUE_ADMIN_HOME,venueAdminRouteAllowed} from './venue-admin-mode';
 import {AdminNavigationContext,AdminReturnLink} from './AdminEntityLink';
 import AdminInboxPage from './AdminInbox';
 import NotificationsPage from './NotificationsPage';
-import {useMemo,useRef} from 'react';
+import {lazy,Suspense,useMemo,useRef} from 'react';
+import {reviewUiAllowed} from '../partner-proposal-review/review-gate';
+import {route as reviewRoute} from '../partner-proposal-review/review-model';
+const PartnerProposalReviewPage=lazy(()=>import('../partner-proposal-review/PartnerProposalReviewPage'));
 import {adminRouteMatches,adminStageDetailId} from './admin-route-match';
 import type {Role,User} from '../api';
 import RolesPage from './RolesPage';
@@ -29,6 +32,9 @@ import PartnersPage from './PartnersPage';
 import NewsPage from './NewsPage';
 import MediaLibraryPage from './MediaLibraryPage';
 import SiteSettingsPage from './SiteSettingsPage';
+import CountryTariffAdminPage from './CountryTariffAdminPage';
+import {canEditCountryTariffs} from './country-tariff-model';
+import {canPlanRegionalStaffActor} from './regional-staff-draft-model';
 import EmailTestingPage from './EmailTestingPage';
 import EmailTemplatesPage from './EmailTemplatesPage';
 import {ClassesPage,SeasonsPage,StageDetailPage,StagesPage} from './CompetitionPages';
@@ -69,6 +75,8 @@ function AdminRouteContent({path,go,user,PageFrame,ErrorPanel,LoadingPage,Empty,
   if(adminRouteMatches(path,'/admin/cars/edit')){const carId=(()=>{try{return new URLSearchParams(path.split('?')[1]??'').get('carId')??''}catch{return''}})();if(!carId)return <PageFrame title="Редактировать автомобиль" subtitle="Карточка автомобиля участника"><ErrorPanel message="Не указан идентификатор автомобиля"/></PageFrame>;return <CarEditorPage path={path} user={user} carId={carId} go={go} PageFrame={PageFrame} LoadingPage={LoadingPage} ErrorPanel={ErrorPanel} isValidPlate={isValidPlate} clean={clean}/>;}
   if(adminRouteMatches(path,'/admin/cars/configurations')){const carId=(()=>{try{return new URLSearchParams(path.split('?')[1]??'').get('carId')??''}catch{return''}})();return <ConfigurationsPage carId={carId} go={go} admin canEdit={user.role==='ADMIN'} LoadingPage={LoadingPage} displayCarName={displayCarName}/>;}
   if(adminRouteMatches(path,'/admin/cars'))return <CarsPage user={user} go={go} path={path} PageFrame={PageFrame} Empty={Empty} LoadingPage={LoadingPage} EntityDetailModal={EntityDetailModal} displayCarName={displayCarName}/>;
+  if(path===reviewRoute)return reviewUiAllowed(user,(window as Window&{__USD_VENUE_MODE__?:unknown}).__USD_VENUE_MODE__===true)?<Suspense fallback={<LoadingPage/>}><PartnerProposalReviewPage key={user.id} PageFrame={PageFrame}/></Suspense>:<PageFrame title="Предложения партнёров"><p role="alert">Раздел недоступен.</p></PageFrame>;
+  if(adminRouteMatches(path,'/admin/country-tariffs'))return canEditCountryTariffs(user)?<CountryTariffAdminPage PageFrame={PageFrame}/>:<PageFrame title="Недостаточно прав" subtitle="Страны и тарифы доступны только глобальному администратору"><p role="alert">Доступ запрещён.</p></PageFrame>;
   if(adminRouteMatches(path,'/admin/seasons'))return <SeasonsPage ResourcePage={RoutedResourcePage}/>;
   const stageId=adminStageDetailId(path);
   if(stageId)return <StageDetailPage user={user} stageId={stageId} go={go} PageFrame={PageFrame} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} PanelTitle={PanelTitle} Empty={Empty} enumLabel={enumLabel} formatDate={formatDate} PublicResultCards={PublicResultCards}/>;
@@ -95,7 +103,7 @@ function AdminRouteContent({path,go,user,PageFrame,ErrorPanel,LoadingPage,Empty,
   if(adminRouteMatches(path,'/admin/inbox'))return user.role==='ADMIN'?<AdminInboxPage key={user.id} go={go} PageFrame={PageFrame}/>:<PageFrame title="Уведомления" subtitle="Раздел доступен только ADMIN"/>;
   if(adminRouteMatches(path,'/admin/profile-links'))return <ProfileLinksPage PageFrame={PageFrame} LoadingPage={LoadingPage} ErrorPanel={ErrorPanel}/>;
   if(adminRouteMatches(path,'/admin/statistics'))return <StatisticsPage go={go} PageFrame={PageFrame} PanelTitle={PanelTitle} LoadingPage={LoadingPage} Empty={Empty} ErrorPanel={ErrorPanel}/>;
-  if(adminRouteMatches(path,'/admin/users'))return <UsersPage go={go} PageFrame={PageFrame} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} EntityForm={EntityForm} EntityDetailModal={EntityDetailModal} formatDate={formatDate}/>;
+  if(adminRouteMatches(path,'/admin/users'))return <UsersPage regionalStaffActorId={user.id} canPlanRegionalStaff={canPlanRegionalStaffActor(user,(window as Window&{__USD_VENUE_MODE__?:unknown}).__USD_VENUE_MODE__===true)} go={go} PageFrame={PageFrame} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} EntityForm={EntityForm} EntityDetailModal={EntityDetailModal} formatDate={formatDate}/>;
   if(adminRouteMatches(path,'/admin/media'))return <MediaLibraryPage user={user} PageFrame={PageFrame} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} Empty={Empty}/>;
   if(adminRouteMatches(path,'/admin/audit'))return <AuditPage PageFrame={PageFrame} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} Empty={Empty} enumLabel={enumLabel} formatDate={formatDate} roleName={roleName}/>;
   if(adminRouteMatches(path,'/admin/data-quality'))return <QualityPage PageFrame={PageFrame} Empty={Empty} ErrorPanel={ErrorPanel} enumLabel={enumLabel} humanize={humanize} humanizeAuditKey={humanizeAuditKey}/>;

@@ -1,3 +1,5 @@
+import {isPrismaWriteConflict} from '../common/prisma-write-conflict';
+import {assertFreshFeeIdentityMergeAllowed,lockEntryFeeIdentityWrite,hasFeeIdentityHistory,FEE_IDENTITY_MERGE_MESSAGE} from '../entry-fees/entry-fee-identity-lock';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -40,7 +42,7 @@ export class CarMergeService {
   }
   private transaction<T>(callback:(tx:Tx)=>Promise<T>){
     return this.db.$transaction(callback,{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:20000}).catch((error:unknown)=>{
-      if(error instanceof Prisma.PrismaClientKnownRequestError&&['P2002','P2003','P2025','P2034'].includes(error.code))
+      if(isPrismaWriteConflict(error)||(error instanceof Prisma.PrismaClientKnownRequestError&&['P2002','P2003','P2025'].includes(error.code)))
         throw new ConflictException('Данные изменились или возник конфликт. Обновите проверку; изменения отменены.');
       throw error;
     });
@@ -199,6 +201,7 @@ export class CarMergeService {
       otherPendingRequests:pending.filter(r=>r.id!==p.requestId).length,
       sourceDataCount:Object.values(counts).reduce((a,b)=>a+b,0),
     });
+    if(await hasFeeIdentityHistory(tx,{carIds:ids}))conflicts.push(FEE_IDENTITY_MERGE_MESSAGE);
     const fingerprint=mergeFingerprint({p,source,target,registrations,configs,records,journal,steps,calculations,follows,media,foreignKeys,conflicts,venueGrants:pendingVenue.map(g=>({id:g.id,expiresAt:g.expiresAt,paired:Boolean(g.venueFingerprint||g.venuePublicKeyPem||g.lastJournalHash),stageStatus:g.stage.status})),closableVenueGrants,venueReviews:pendingReviews.map(r=>({id:r.id,status:r.status,version:r.version})),pending:pending.map(r=>r.id)});
     return {source,target,counts,conflicts,fingerprint,closableVenueGrants,photoPlan,archivedConfigIds,sourceFollows:from(follows),targetFollows:to(follows)};
   }
@@ -233,11 +236,13 @@ export class CarMergeService {
     if(typeof body.fingerprint!=='string'||body.confirmation!==(p.targetId?'ПЕРЕНЕСТИ':'УДАЛИТЬ'))
       throw new BadRequestException('Требуется подтверждение проверенной операции');
     return this.transaction(async tx=>{
+      await lockEntryFeeIdentityWrite(tx);
       const plan=await this.plan(tx,p);
       if(plan.conflicts.length)throw new ConflictException({message:'Операция заблокирована',conflicts:plan.conflicts});
       if(plan.fingerprint!==body.fingerprint)throw new ConflictException('Данные изменились. Выполните проверку повторно.');
       if(p.requestId)await this.lockRequest(tx,p.requestId);
       const {source,target,counts}=plan;
+      await assertFreshFeeIdentityMergeAllowed(this.db,tx,{carIds:[source.id,...(target?[target.id]:[])]});
       const where={carId:source.id};
       const photoWhere={targetType:'CAR_PHOTO' as const,targetId:source.id};
       const exact=(actual:number,expected:number)=>{

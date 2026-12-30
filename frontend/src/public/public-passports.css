@@ -19,3 +19,8 @@ body .usd-live .passport-team .passport-metrics{grid-template-columns:repeat(aut
 @media (max-width:680px) {
  .passport-car-hero .passport-car-photo { height:clamp(178px,62vw,300px) }
 }
+
+/* Keep the date icon aligned with the first line, even for wrapped local time. */
+.passport-event-hero .passport-hero-copy .passport-event-date{flex-wrap:nowrap;align-items:flex-start}
+.passport-event-hero .passport-event-date>svg{flex:0 0 17px;margin-top:.12em}
+.passport-event-hero .passport-event-date>span{flex:1 1 0;min-width:0;overflow-wrap:anywhere}

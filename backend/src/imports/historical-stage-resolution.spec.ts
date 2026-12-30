@@ -130,6 +130,7 @@ describe('new historical event slots', () => {
     }));
     const tx: any = {
       $executeRaw: jest.fn(async () => 0),
+      season:{findUnique:jest.fn(async()=>({id:'season'}))},
       stage: { findMany: jest.fn(async () => [existing]), create },
     };
     const db: any = { $transaction: async (fn: any) => fn(tx) };

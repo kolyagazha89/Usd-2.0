@@ -9,6 +9,7 @@ import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
 import { IS_PUBLIC_KEY } from './public.decorator';
+import {sessionAuthority} from './sport-authority-session';
 import type { AuthenticatedRequest } from './authenticated-request';
 
 @Injectable()
@@ -54,6 +55,7 @@ export class JwtAuthGuard implements CanActivate {
           id: true,
           email: true,
           role: true,
+          sportAuthorityMode:true,
           isActive: true,
           participantId: true,
           customRoleId: true,
@@ -81,13 +83,17 @@ export class JwtAuthGuard implements CanActivate {
       });
       if (!activeSession) throw new UnauthorizedException('Сеанс завершён');
 
+      request.authenticatedSessionFamilyId=payload.fid;
+      request.authenticatedAccessExpiresAt=payload.exp! * 1000;
+      const authority=sessionAuthority(user);
       request.user = {
         sub: user.id,
         email: user.email,
-        role: user.role,
+        role: authority.role,
+        sportAuthorityMode:authority.sportAuthorityMode,
         participantId: user.participantId ?? undefined,
-        customRoleId: user.customRoleId ?? undefined,
-        customRole: user.customRole ?? null,
+        customRoleId: authority.customRoleId ?? undefined,
+        customRole: authority.customRole,
       };
       return true;
     } catch (error) {

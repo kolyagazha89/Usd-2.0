@@ -1,15 +1,17 @@
 import {canContinueVehicleRegistration} from './registration-classes';
 import RegistrationNumberPreview from './RegistrationNumberPreview';
+import {EntryFeeQuoteSummary} from './EntryFeeSummary';
+import type {FeeQuoteState} from './entry-fee-view';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
-import {ArrowLeft,ArrowRight,CalendarDays,Check,MapPin,ShieldCheck} from 'lucide-react';
+import {ArrowLeft,ArrowRight,CalendarDays,Check,MapPin} from 'lucide-react';
 
 type Props={
  stage:any;date:string;vehicle:ReactNode;classes:ReactNode;confirmation:ReactNode;
  vehicleReady:boolean;classesReady:boolean;busy:boolean;carName:string;configurationName:string;classNames:string[];
- carId:string;configurationId:string;repeatVehicle:boolean;onEditConfiguration:()=>void;
+ feeState:FeeQuoteState;retryFee:()=>void;carId:string;configurationId:string;repeatVehicle:boolean;onEditConfiguration:()=>void;
 };
 const steps=['Автомобиль','Классы','Подтверждение'];
-export default function RegistrationFlow({stage,date,vehicle,classes,confirmation,vehicleReady,classesReady,busy,carName,configurationName,classNames,carId,configurationId,repeatVehicle,onEditConfiguration}:Props){
+export default function RegistrationFlow({stage,date,vehicle,classes,confirmation,vehicleReady,classesReady,busy,carName,configurationName,classNames,carId,configurationId,repeatVehicle,onEditConfiguration,feeState,retryFee}:Props){
  const [step,setStep]=useState(0);
  const [configurationAnswer,setConfigurationAnswer]=useState<''|'unchanged'|'updated'>('');
  const [updatedReviewed,setUpdatedReviewed]=useState(false);
@@ -34,10 +36,11 @@ export default function RegistrationFlow({stage,date,vehicle,classes,confirmatio
      <label><input type="checkbox" checked={updatedReviewed} onChange={event=>setUpdatedReviewed(event.target.checked)}/>Я проверил(а), что выбрана актуальная версия оборудования</label>
     </div>}
    </fieldset>}
+   {step===1&&classNames.length>0&&feeState.kind!=='disabled'&&<div className="entry-fee-mobile"><EntryFeeQuoteSummary state={feeState} retry={retryFee} compact/></div>}
    {step<2&&<div className="entry-navigation">{step>0&&<button className="secondary-button" type="button" onClick={()=>move(step-1)}><ArrowLeft size={16}/>Назад</button>}<button className="primary-button" type="button" disabled={busy||!(step===0?canContinueVehicle:classesReady)} onClick={()=>move(step+1)}>{step===0?'Перейти к классам':'Проверить заявку'}<ArrowRight size={16}/></button></div>}
    {step===2&&<button className="text-button entry-edit-back" type="button" disabled={busy} onClick={()=>move(1)}><ArrowLeft size={15}/>Изменить классы</button>}
   </div>
-  <aside className="entry-event"><span className="eyebrow">ВАШ ЭТАП</span><h2>{stage.name}</h2><p><CalendarDays size={16}/>{date}</p><p><MapPin size={16}/>{[stage.city,stage.venue].filter(Boolean).join(' · ')||'Место уточняется'}</p><div className="entry-event-selection"><div><small>Автомобиль</small><strong>{carName||'Ещё не выбран'}</strong></div><div><small>Оборудование</small><strong>{configurationName||'Ещё не выбрано'}</strong></div>{classNames.length>0&&<div><small>Классы · {classNames.length}</small><strong>{classNames.join(' · ')}</strong></div>}</div><div className="entry-payment-note"><ShieldCheck size={20}/><div><strong>Онлайн-заявка бесплатная</strong><p>Оплата участия — на месте проведения соревнования.</p></div></div></aside>
+  <aside className="entry-event"><span className="eyebrow">ВАШ ЭТАП</span><h2>{stage.name}</h2><p><CalendarDays size={16}/>{date}</p><p><MapPin size={16}/>{[stage.city,stage.venue].filter(Boolean).join(' · ')||'Место уточняется'}</p><div className="entry-event-selection"><div><small>Автомобиль</small><strong>{carName||'Ещё не выбран'}</strong></div><div><small>Оборудование</small><strong>{configurationName||'Ещё не выбрано'}</strong></div>{classNames.length>0&&<div><small>Классы · {classNames.length}</small><strong>{classNames.join(' · ')}</strong></div>}</div><div className="entry-payment-note"><EntryFeeQuoteSummary state={feeState} retry={retryFee} compact={step===2}/></div></aside>
   </div>
  </div>;
 }

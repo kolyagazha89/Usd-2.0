@@ -30,3 +30,7 @@ body .app-shell .main .content .users-count-summary>div{display:grid;gap:6px;pad
 body .app-shell .main .content .users-count-summary span{color:#596474;font-size:12px;line-height:1.4}
 body .app-shell .main .content .users-count-summary strong{color:#202630;font-size:26px;font-variant-numeric:tabular-nums}
 @media(max-width:560px){body .app-shell .main .content .users-count-summary{gap:6px}body .app-shell .main .content .users-count-summary>div{padding:10px}body .app-shell .main .content .users-count-summary strong{font-size:22px}}
+
+.usd-user-regional-draft{display:grid;min-width:0;gap:3px;padding:8px 10px;border:1px solid #dfe4eb;border-radius:8px;background:#f7f8fa;color:#354254;overflow-wrap:anywhere}
+.usd-user-regional-draft small{font-size:11px;color:#596474}
+.usd-user-regional-draft strong{font-size:13px;font-weight:650}

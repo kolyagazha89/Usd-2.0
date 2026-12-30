@@ -56,7 +56,7 @@ test('admin can configure or switch off event pickup without making the setting 
  const eventPickup={stageId:'stage',warehouseId:'warehouse'};
  const later=(await service.update({market:{...fresh.market,eventPickup},_marketRevision:fresh._marketRevision} as any,'admin')).settings as any;
  expect(later.market.eventPickup).toEqual(eventPickup);
- expect(stage).toHaveBeenCalledWith(expect.objectContaining({where:{id:'stage',isDeleted:false,status:{in:['PUBLISHED']}}}));
+ expect(stage).toHaveBeenCalledWith(expect.objectContaining({where:{id:'stage',season:{OR:[{seriesCode:'RU'},{seriesCode:null}]},isDeleted:false,status:{in:['PUBLISHED']}}}));
  expect(warehouse).toHaveBeenCalledWith(expect.objectContaining({where:{id:'warehouse',isActive:true}}));
  expect((await service.getPublic('site')).settings.market).not.toHaveProperty('eventPickup');
  const off=(await service.update({market:{...later.market,eventPickup:null},_marketRevision:later._marketRevision} as any,'admin')).settings as any;
@@ -69,4 +69,25 @@ test('inactive pickup point blocks save without any write',async()=>{
  const fresh=(await service.getAdmin()).settings as any;
  await expect(service.update({market:{...fresh.market,eventPickup:{stageId:'stage',warehouseId:'warehouse'}},_marketRevision:fresh._marketRevision} as any,'admin')).rejects.toBeInstanceOf(BadRequestException);
  expect(audit).not.toHaveBeenCalled();
+});
+
+test.each(['KZ','INT'])('foreign series %s cannot become a new pickup assignment',async(series)=>{
+ const {service,stage,audit}=fixture();
+ stage.mockImplementation(async({where})=>where.season?.OR?.some((part:any)=>part.seriesCode===series)||!where.season?{id:'stage'}:null);
+ const fresh=(await service.getAdmin()).settings as any;
+ const eventPickup={stageId:'stage',warehouseId:'warehouse'};
+ await expect(service.update({market:{...fresh.market,eventPickup},_marketRevision:fresh._marketRevision} as any,'admin')).rejects.toBeInstanceOf(BadRequestException);
+ expect(audit).not.toHaveBeenCalled();
+ expect((await service.getAdmin()).settings.market).not.toHaveProperty('eventPickup');
+});
+
+test('historical pickup assignment is not rewritten or revalidated on unrelated maintenance',async()=>{
+ const {service,stage}=fixture();
+ const fresh=(await service.getAdmin()).settings as any;
+ const eventPickup={stageId:'stage',warehouseId:'warehouse'};
+ const later=(await service.update({market:{...fresh.market,eventPickup},_marketRevision:fresh._marketRevision} as any,'admin')).settings as any;
+ stage.mockClear();stage.mockResolvedValue(null);
+ const updated=(await service.update({market:{...later.market,storefrontPaused:true},_marketRevision:later._marketRevision} as any,'admin')).settings as any;
+ expect(updated.market.eventPickup).toEqual(eventPickup);
+ expect(stage).not.toHaveBeenCalled();
 });

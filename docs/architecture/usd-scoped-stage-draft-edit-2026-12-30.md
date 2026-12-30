@@ -1,0 +1,16 @@
+# Disabled national stage descriptive edit (4T candidate)
+
+Central verified ADMIN only; no LAN, no partner runtime grant, no public scope activation. The exact existing stage, national series, host country and inactive DRAFT season must match and remain disabled. The editor offers **only name, optional city and civil date in the same year**, at canonical noon in a timestamp without zone. No status, stage number, host, timing, fee, registration, results, publication, role or session mutation is permitted.
+
+The independent operator gate `USD_FOREIGN_STAGE_DRAFT_EDIT_RELEASE=POST_CONTRACT_ROLLBACK_RETIRED_V1` is absent by default and also requires both existing season and stage draft gates. A positive GET is a read-only snapshot, not write authority. The PATCH repeats schema/index proof, identity, registry, season/stage and history checks under the existing global authority, Season number and stage advisory/row locks. Stage-related admission, fees, classes, metadata, notices, delegated grants/drafts/HOLD, imports, and market references fail closed. Exact natural duplicates include archived rows. The SQL mutation binds the original canonical civil date and UTC revision and permits only the three supplied fields plus the server-controlled monotonic revision; verified readback and audit commit together.
+
+Creation and edit audit metadata bind canonical database `updatedAt`, exact scope, previous/current values and previous audit ID. Unknown, missing, branched, truncated or erased-tail audit history blocks further editing; old create metadata without revision cannot be replayed or edited. The audit log is not permanent provenance. A deleted actor's audit rows cannot cause a previous value to become valid again after an ABA edit. The write takes existing global authority gate and SHARE locks on selected audit rows before verifying the chain. Public traffic retention only touches unrelated PublicSite events.
+
+UI: explicit server check on an eligible catalog row, no editable form while blocked, exact CAS PATCH-once, authoritative GET after any ambiguous response, no automatic retry or optimistic display. Authentication denial clears the panel and refreshes the parent; no stale late response is applied.
+
+Native opt-in CI fixture requires exact fresh loopback `/usd_scoped_stage_edit_test` PostgreSQL18 and compares **all migration filenames and checksums**. Only this disposable lab applies the existing immutable post-contract rehearsal SQL, never production:
+```sh
+USD_SCOPED_STAGE_EDIT_NATIVE_TEST=1 DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/usd_scoped_stage_edit_test npm run test:e2e -- --runInBand --runTestsByPath test/scoped-stage-draft-edit.e2e-spec.ts
+```
+
+Local evidence: 163 exact migration checksums; real Nest HTTP PG18 4/4 (physical timestamp types, UTC→Europe/Paris→UTC stable CAS, archived civil-day duplicate in Paris, competing PATCH one winner, ABA and actor audit erasure, real linked records, atomic synthetic audit rejection, stage mutex timeout). Focused backend 124/124 and frontend model/JSDOM 4/4. Browser extension covers both engines/seven widths and captures 390/1440 editor; actual integrated run belongs to release verification. No production migration or gate changed.

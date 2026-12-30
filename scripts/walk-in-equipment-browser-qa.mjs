@@ -53,6 +53,8 @@ try{
     else if(p==='/site-settings/public')data={settings:{legal}};
     else if(p==='/stages/stage/classes')data=[makeClass('sub','Street',legacy?undefined:'SUB'),makeClass('front','BFSPL Light',legacy?undefined:'FRONT')];
     else if(p==='/participants/person/cars')data=[{id:'car',brand:'Lada',model:'Тестовая',configurations:[{name:'Сабвуфер',versions:[{id:'sub-v1',version:1,registrationEquipmentZones:legacy?undefined:['SUB']}]},{name:'Фронт',versions:[{id:'front-v1',version:1,registrationEquipmentZones:legacy?undefined:['FRONT']}]}]}];
+    else if(p==='/registrations/on-site/fee-quote')data={status:'DISABLED'};
+    else if(p==='/entry-fees/inspection/access')data={enabled:false};
     else if(p==='/registrations'&&route.request().method()==='POST'){writes.push(route.request().postDataJSON());return route.fulfill({status:200,json:{id:'fixture-created'}});}
     return route.fulfill({status:200,json:data});
    });
@@ -68,17 +70,22 @@ try{
     await version.selectOption('sub-v1');
     for(const consent of await identity.locator('.consent-stack input[type=checkbox]').all())await consent.check();
     await page.getByRole('button',{name:'Продолжить',exact:true}).click();
-    const classes=page.locator('#walk-in-classes'),sub=classes.getByRole('checkbox',{name:/Street/}),front=classes.getByRole('checkbox',{name:/BFSPL Light/});
+    const classes=page.locator('#walk-in-classes'),sub=classes.locator('label.walk-in-class-choice').filter({hasText:'Street'}).getByRole('checkbox'),front=classes.locator('label.walk-in-class-choice').filter({hasText:'BFSPL Light'}).getByRole('checkbox');
     await sub.waitFor();assert.equal(await sub.isEnabled(),true);
     if(legacy){assert.equal(await front.isEnabled(),true);assert.equal(await classes.getByText('Не указана фронтальная акустика',{exact:false}).count(),0);count++;continue;}
-    assert.equal(await front.isDisabled(),true);assert.match(await front.locator('..').innerText(),/Не указана фронтальная акустика/);
-    await sub.check();const fast=page.getByRole('button',{name:'Зарегистрировать и к инспекции'});
-    assert.equal(await fast.isEnabled(),true);
+    // Missing equipment can be selected in the current workflow only with
+    // an explicit deferral. Selecting it must not silently permit submission.
+    assert.equal(await front.isEnabled(),true);assert.match(await front.locator('..').innerText(),/Не указана фронтальная акустика/);
+    const fast=page.getByRole('button',{name:'Зарегистрировать и к инспекции'});
+    await front.check();await page.getByRole('checkbox',{name:'Оборудование для BFSPL Light заполнить позже'}).waitFor();
+    assert.equal(await fast.isDisabled(),true);
+    await front.uncheck();await sub.check();
+    await page.waitForFunction(()=>{const el=document.querySelector('.walk-in-fast-save');return !!el&&!el.disabled});assert.equal(await fast.isEnabled(),true);
     await classes.getByRole('button',{name:'Изменить конфигурацию'}).click();await version.selectOption('front-v1');
     await page.getByRole('button',{name:'Продолжить',exact:true}).click();
     assert.equal(await sub.isChecked(),true);assert.equal(await sub.isEnabled(),true);assert.equal(await fast.isDisabled(),true);
     await classes.getByRole('alert').waitFor();
-    await sub.uncheck();await front.check();assert.equal(await fast.isEnabled(),true);
+    await sub.uncheck();await front.check();await page.waitForFunction(()=>{const el=document.querySelector('.walk-in-fast-save');return !!el&&!el.disabled});assert.equal(await fast.isEnabled(),true);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
     const heights=await front.locator('..').evaluate(label=>({name:label.querySelector('b').getBoundingClientRect().bottom,note:label.querySelector('small').getBoundingClientRect().top}));
     assert.ok(heights.note>=heights.name,'class name and equipment text must be on distinct lines');

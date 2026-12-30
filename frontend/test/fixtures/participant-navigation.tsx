@@ -121,7 +121,7 @@ export async function runRegistrationJourney(mode='saved'){
  const car={id:'flow-car',brand:'Lada',model:'Vesta',isActive:true};
  const cls={id:'flow-class',name:'Limited 2.0',code:'LIMITED_2_0',direction:{name:'SPL'}};
  const version={id:'flow-version',version:1,audioComponents:[{direction:'SUB',type:'SUBWOOFER',brand:'Test',model:'12',quantity:1}]};
- let submissions=0;let readbackFailures=0;let submitted:any=null;let releaseOld:((value:any)=>void)|null=null;let firstConfigurationRequest=true;
+ let submissions=0;let readbackFailures=0;let submitted:any=null;let quoteCalls=0;let releaseQuote:((value:any)=>void)|undefined;const feeMode=mode.startsWith('fee-');const feeQuote=(digest:string,amount:string)=>({status:'QUOTED',quote:{version:1,stageId:stage.id,seasonId:'season',carId:car.id,seriesCode:'RU',hostCountryCode:'RU',currency:{code:'RUB',exponent:2},classIds:[cls.id],lines:[{kind:'BASE',quantity:1,unitMinor:amount,totalMinor:amount}],totalMinor:amount,status:'PAYMENT_REQUIRED',digest:digest.repeat(64)}});let releaseOld:((value:any)=>void)|null=null;let firstConfigurationRequest=true;
  state.__getPublic=async(path:string)=>{
   if(path==='/participants/me')return {participant:{id:'p1',firstName:'Иван',phone:'+79001111008'}};
   if(path==='/stages/public')return [stage];
@@ -130,7 +130,7 @@ export async function runRegistrationJourney(mode='saved'){
   if(path==='/registrations/me'){
    if(!submitted||mode==='unsaved'||mode==='invalid')return [];
    if(mode==='unavailable'||(mode==='lost-then-recovered'&&readbackFailures++===0))throw new Error('Не удалось проверить заявку');
-   return [{id:'flow-registration',participantId:'p1',source:'PRE_REGISTRATION',stage,stageId:mode==='other-stage'?'other-stage':stage.id,car,carId:mode==='other-car'?'other-car':car.id,configurationVersionId:mode==='other-configuration'?'stale-version':version.id,status:mode==='cancelled'?'CANCELLED':'ACTIVE',participant:{lastName:'Тестовый',firstName:'Иван'},participantNumber:7,numbers:[{id:'n7',number:7},{id:'n8',number:8}],classes:[{id:'c7',classId:mode==='other-classes'?'stale-class':cls.id,numberId:'n7',class:cls}]}];
+   return [{id:'flow-registration',participantId:'p1',source:'PRE_REGISTRATION',stage,stageId:mode==='other-stage'?'other-stage':stage.id,car,carId:mode==='other-car'?'other-car':car.id,configurationVersionId:mode==='other-configuration'?'stale-version':version.id,status:mode==='cancelled'?'CANCELLED':'ACTIVE',...(feeMode?{entryFee:{status:'UNPAID',cycleStatus:'ACTIVE',currencyCode:'RUB',currencyExponent:2,assessedMinor:'200000',collectedMinor:'0',dueMinor:'200000',creditMinor:'0',...(mode==='fee-lost-unknown'?{}:{quoteDigest:mode==='fee-lost-mismatch'?'c'.repeat(64):submitted.feeQuoteDigest})}}:{}),participant:{lastName:'Тестовый',firstName:'Иван'},participantNumber:7,numbers:[{id:'n7',number:7},{id:'n8',number:8}],classes:[{id:'c7',classId:mode==='other-classes'?'stale-class':cls.id,numberId:'n7',class:cls}]}];
   }
   if(path==='/stages/flow-stage/classes')return [{classId:cls.id,class:cls}];
   if(path==='/cars/flow-car/configurations'){if(firstConfigurationRequest){firstConfigurationRequest=false;return new Promise(resolve=>{releaseOld=resolve})}return [{id:'flow-configuration',name:'На сезон',versions:[version]}]}
@@ -140,9 +140,12 @@ export async function runRegistrationJourney(mode='saved'){
   return [];
  };
  state.__postAction=async(path:string,body:any)=>{
+  if(path==='/registrations/me/fee-quote'){quoteCalls++;assert.deepEqual(body,{stageId:stage.id,carId:car.id,classIds:[cls.id]});if(!feeMode||(mode==='fee-required'&&quoteCalls===1))return {status:'DISABLED'};if(mode==='fee-error'||(['fee-unavailable-after-quote','fee-venue-after-quote'].includes(mode)&&quoteCalls>1))throw Object.assign(new Error('Тариф недоступен'),{status:409});if(mode==='fee-stale'&&quoteCalls===1)return new Promise(resolve=>{releaseQuote=resolve});return feeQuote(quoteCalls===1?'a':'b',quoteCalls===1?'200000':'300000');}
   assert.equal(path,'/registrations/me');submissions++;submitted=body;
+  if(mode.startsWith('fee-lost'))throw new Error('Ответ потерян');
+  if(['fee-changed','fee-required','fee-unavailable-after-quote','fee-venue-after-quote'].includes(mode)&&submissions===1)throw Object.assign(new Error('Тариф изменился'),{status:409,responseBody:{code:mode==='fee-required'?'FEE_QUOTE_REQUIRED':mode==='fee-unavailable-after-quote'?'FEE_TARIFF_UNAVAILABLE':mode==='fee-venue-after-quote'?'FEE_VENUE_RECONCILIATION_REQUIRED':'FEE_QUOTE_CHANGED'}});
   if(mode==='invalid')return {};
-  if(mode!=='saved'){const error=Object.assign(new Error('Ответ сервера потерян'),mode==='rejected'?{status:409}:{});throw error;}
+  if(mode!=='saved'&&!feeMode){const error=Object.assign(new Error('Ответ сервера потерян'),mode==='rejected'?{status:409}:{});throw error;}
   return {id:'flow-registration'};
  };
  history.replaceState({},'','/participant/register?stageId=flow-stage');
@@ -169,21 +172,26 @@ export async function runRegistrationJourney(mode='saved'){
   assert.equal(document.querySelector('.registration-class-option')?.textContent?.includes('LIMITED_2_0'),false,
    'class code stays in the data model, not on registration cards');
   await click(document.querySelector<HTMLInputElement>('.registration-class-option input')!);
+  if(mode==='fee-stale'){for(let i=0;i<8&&!releaseQuote;i++)await flush();assert.ok(releaseQuote);await click(document.querySelector<HTMLInputElement>('.registration-class-option input')!);assert.equal(document.querySelector('.entry-fee-quote'),null);await click(document.querySelector<HTMLInputElement>('.registration-class-option input')!);for(let i=0;i<8&&quoteCalls<2;i++)await flush();assert.equal(quoteCalls,2);await act(async()=>releaseQuote!(feeQuote('a','200000')));await flush();assert.match(document.querySelector('.entry-fee-heading strong')?.textContent??'',/3\s000,00 RUB/);}
   await click(button('Проверить заявку'));
   assert.equal(button('Подтвердить регистрацию').disabled,true,'rules are required even when account legal consent is current');
   await click(button('Изменить классы'));assert.equal(document.querySelector<HTMLInputElement>('.registration-class-option input')!.checked,true);
   await click(button('Назад'));assert.equal(document.querySelectorAll<HTMLSelectElement>('.registration-field select')[1].value,version.id);
   await click(button('Перейти к классам'));await click(button('Проверить заявку'));
   await click(document.querySelector<HTMLInputElement>('.registration-rules-consent input')!);
-  assert.equal(button('Подтвердить регистрацию').disabled,false);await click(button('Подтвердить регистрацию'));
-  assert.deepEqual(submitted,{stageId:stage.id,participantId:'p1',carId:car.id,configurationVersionId:version.id,classIds:[cls.id],source:'PRE_REGISTRATION',rulesAccepted:true});
+  if(mode==='fee-error'){for(let i=0;i<8&&!document.querySelector('.entry-fee-status[role=alert]');i++)await flush();assert.ok(document.querySelector('.entry-fee-status[role=alert]'));assert.equal(button('Подтвердить регистрацию').disabled,true);assert.equal(submissions,0);return;}
+  for(let i=0;i<8&&button('Подтвердить регистрацию').disabled;i++)await flush();assert.equal(button('Подтвердить регистрацию').disabled,false);if(feeMode&&mode!=='fee-required')assert.match(document.querySelector('.registration-summary .entry-fee-heading strong')?.textContent??'',/\d\s000,00 RUB/);await click(button('Подтвердить регистрацию'));
+  const expected={stageId:stage.id,participantId:'p1',carId:car.id,configurationVersionId:version.id,classIds:[cls.id],source:'PRE_REGISTRATION',rulesAccepted:true,...(feeMode&&mode!=='fee-required'?{feeQuoteDigest:(mode==='fee-stale'?'b':'a').repeat(64)}:{})};assert.deepEqual(submitted,expected);
   assert.equal(submissions,1,'a lost response never automatically repeats the POST');
+  if(['fee-unavailable-after-quote','fee-venue-after-quote'].includes(mode)){if(mode==='fee-venue-after-quote')assert.match(document.querySelector('.form-error')?.textContent??'',/офлайн-журнал/);assert.equal(button('Подтвердить регистрацию').disabled,true);assert.equal(document.querySelector('.registration-summary .entry-fee-heading strong'),null);for(let i=0;i<8&&!document.querySelector('.registration-summary .entry-fee-status[role=alert]');i++)await flush();assert.ok(document.querySelector('.registration-summary .entry-fee-status[role=alert]'));assert.equal(button('Подтвердить регистрацию').disabled,true);assert.equal(submissions,1);assert.equal(location.pathname,'/participant/register');return;}
+  if(mode==='fee-changed'||mode==='fee-required'){assert.match(document.querySelector('.form-error')?.textContent??'',/Тариф изменился/);assert.equal(button('Подтвердить регистрацию').disabled,true);assert.equal(document.querySelector('.registration-summary .entry-fee-heading strong'),null);for(let i=0;i<8&&button('Подтвердить регистрацию').disabled;i++)await flush();assert.equal(submissions,1);assert.match(document.querySelector('.registration-summary .entry-fee-heading strong')?.textContent??'',/3\s000,00 RUB/);await click(button('Подтвердить регистрацию'));assert.equal(submissions,2);assert.deepEqual(submitted,{...expected,feeQuoteDigest:'b'.repeat(64)});}
   if(mode==='lost-then-recovered'){
    assert.equal(location.pathname,'/participant/register');
    await click(button('Проверить сохранение заявки'));
    assert.equal(submissions,1,'manual read-back is not a second POST');
   }
-  if(mode==='saved'||mode==='lost'||mode==='lost-then-recovered'){
+  if(mode==='fee-lost-unknown'||mode==='fee-lost-mismatch'){assert.equal(location.pathname,'/participant/registration');assert.equal(new URLSearchParams(location.search).get('feeCheck'),'unverified');assert.match(document.querySelector('.notice[role=status]')?.textContent??'',/Повторно отправлять заявку не нужно/);assert.equal(submissions,1);return;}
+  if(mode==='saved'||mode==='lost'||mode==='lost-then-recovered'||feeMode){
    assert.equal(location.pathname,'/participant/registration-success',mode);
    assert.equal(new URLSearchParams(location.search).get('registrationId'),'flow-registration');
    assert.match(document.querySelector('.usd-registration-success h1')?.textContent??'',/Регистрация успешно сохранена/);

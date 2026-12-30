@@ -1,0 +1,14 @@
+# Public performance UI candidate (default OFF)
+
+Separate lazy routes `/results?performance=regional` and `/records?performance=regional`, explicit `scope`, `seasonId`, `stageId` when selected. Both exact build gates required: `VITE_USD_PUBLIC_CALENDAR_RELEASE=ISOLATED_PUBLIC_CALENDAR_READ_V1` and `VITE_USD_PUBLIC_PERFORMANCE_RELEASE=ISOLATED_PUBLIC_CONSENTED_PERFORMANCE_READ_V1`; LAN denied. Build flags never affect backend authorization. Neither variable is enabled in production by this candidate.
+
+Calendar catalog/seasons/stages evidence is required before requesting performance. A direct stage URL must be located in the published, exact-series calendar response; at most five further cursor pages are automatically searched, with explicit further pagination available. No RU fallback, no registration, no operational/account links in the performance shell. Calendar stage cards add links only for completed stages when both frontend flags match, with explicit “при публикации” wording; calendar stage status does not establish results publication, backend still proves it. If backend performance route or series is disabled/unpublished, show unavailable with retry and no legacy endpoint traffic. No fabricated counts.
+
+Exact response capability `PUBLIC_CONSENTED_PERFORMANCE_PARTIAL_V1` is enforced, including partial/not official/not registration authorized and no activation flags. Unknown fields (e.g. identities, totals or official metadata) are rejected rather than rendered. Only consented first/last names, class and direction, measurement/unit and stored placement/best or current record flag. Stored placements are explicitly not recomputed; no podium or complete ranking. Up to 20 pages, explicit next/previous and window-limit notice, no totals. No session credentials in requests, no resource cache, stale data removed immediately on scope/page changes or refresh, abort superseded fetches, reload on return to visible browser. Separate lazy CSS, no existing calendar CSS changes.
+
+Verification:
+- `node --experimental-strip-types --test frontend/test/public-performance-v1.test.mjs`: model route, calendar proof, exact response allowlist and pagination contract.
+- Strict frontend TypeScript candidate.
+- `scripts/public-performance-v1-browser-qa.mjs`: integrated gate-on/off fixtures only, seven viewport widths, both Chromium/WebKit. Use `USD_PERFORMANCE_DIST`, `USD_BROWSER_TOOLING`, `USD_BROWSER_ENGINE`, `USD_QA_WIDTHS`, `USD_PERFORMANCE_UI_GATE_EXPECTED`, `USD_QA_OUT`. Includes exact completed calendar card link, delayed stale stage response, unavailable/invalid/empty, route off, no legacy/operational or write requests. Browser script requires coordinated gated build; no browser test claim from this isolated implementation.
+
+Production activation, approved legal policy, full sporting protocol, backend release and end-to-end rollout remain HOLD.

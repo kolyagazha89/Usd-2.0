@@ -1,0 +1,871 @@
+{
+  "version": 1,
+  "activationAuthorized": false,
+  "files": {
+    "registrations/registrations.controller.ts": "748bdf04669ec288ca2239d54372b5ffd45c478d41dd4d0a6fffd2aa95174e62",
+    "registrations/registrations.service.ts": "1e92b23649ff9f291432497becf2fde25bb89324501530ac59234106553bc8da",
+    "registrations/registrations.module.ts": "315664ce07f4276a74312576cdecd3559989b2333a3a3fd3bcc07f26001a6352",
+    "inspections/inspections.controller.ts": "c69613c37e38428ed98c71cff3bfaa664d4c90933e398790b0d5753dc50f4477",
+    "inspections/inspections.service.ts": "92feff3aeb7dd7b479b747f16fd2a8c86119f9cd0dbfe319596b5112ffc3be5a",
+    "inspections/inspections.module.ts": "41903ff2e8eb38fa1846336039d1156695017e0ad01f9c57843d81c0bc763234",
+    "results/results.controller.ts": "c8eb40138f518e42ffa200a4b6b67a2dc45d7a25f99f6782ce72e3eb3ef93d50",
+    "results/results.service.ts": "10af530f5986af361119a8b5492de9869726e196187ae5c8f5d3c35f0e6b0f60",
+    "results/results.module.ts": "261abfb4a9d46f37306327639fbec42d207aa4fbdafc840b19a838ffd1d50adc",
+    "auth/roles.guard.ts": "b21782a019e44cf37e4ae541f7df947a006b1395e822794f563335089a910216",
+    "auth/jwt-auth.guard.ts": "9a581c14604daf8e68e152fcd580bf764982aff8360285e9ef265f2ef3f3113f",
+    "auth/venue-route-policy.ts": "13a64400ba37f2a9029707a7d1a66a3934cff69d40612b8ea86537f7c9d49aa6",
+    "common/sporting-scope.ts": "60a0d3d272e4a38cb57a877ba434237b923480d4e93f1cd4fb78984b271c6e20",
+    "common/sport-authority-db.ts": "fcbc5db27faa5d29fb74be06e2edfae2d15dbd2391a7ac175845de1c1a5d8009",
+    "common/regional-staff-role-templates.ts": "c5d92dbe37d39e9d4d136965257734ecfded06af6cb9260867eff68cfd920c9e",
+    "registrations/entry-fee-registration.ts": "a6dcf42d285f5dfec7c75d75dffd7ee57a9a455033cab36bef8d57aec6359317",
+    "entry-fees/entry-fee-identity-lock.ts": "e00b49bf0fbd202c32b2218e9c4aa38406498016a902605b7d306f7b53a9eeb2",
+    "classes/catalog-admission-lock.ts": "e430c06a75561e88a9b75d22cf4b4933cbb38ca8bddd2a10cf2ae4b606ca1e13",
+    "registrations/registration-class-numbering.ts": "9daf796bbc123677efff7463c654d14d95c7ec8d65ed4b2a93aeb436e93fafb2",
+    "registrations/equipment-admission.ts": "530353d40ae4103f829023eef06858837cd36547aa0777769101923f306e152c",
+    "results/results-ranking.service.ts": "b5f81d6c3c1f350487b81aadffc5fdf546d098fe49d399e2c43bb6c554ab6120",
+    "results/bassrace-text-import.service.ts": "1f3c2f17ce8b1a1a4760097fbe0e19a241756eeb74924d77901dc90e10f9a21a",
+    "results/result-deletion.service.ts": "bc624cb059d55c47bd9966d270f09c5093c569936adb20692a84aad02d09a897",
+    "records/records.service.ts": "094f5d173e644b423d170f8b11140266940b10cfa5e70f249acdd2e2e0001ae1",
+    "records/record-writer-scope.ts": "021c59703e2465eaaf074f091d29b6a138fa6ac5db95fd6418766ec9325043bd",
+    "mail/email-notifications.service.ts": "077823afb0dfb249a64bdd0f29a9499fb114198ae9571873052232733d0d655e",
+    "common/inspection-concurrency.ts": "1cd71ebc9dbc9f74d46017faddd68295ee88f7c9ab3c4bbf973b6917f5ada6af",
+    "common/prisma-write-conflict.ts": "9bc3b5b8e8c871ee25d2f288baa1651026dba5b867b13a506fc24e00d444434b"
+  },
+  "routes": [
+    {
+      "controller": "InspectionsController",
+      "handler": "create",
+      "verb": "POST",
+      "path": "/inspections",
+      "controllerRoles": [
+        "ADMIN"
+      ],
+      "handlerRoles": [],
+      "public": false,
+      "calls": [
+        "inspectionsService.create"
+      ],
+      "decision": "HOLD",
+      "target": "REGISTRATION",
+      "operation": "inspections.create",
+      "scopeAndLocks": "RU registrationScope + venue check, Serializable create/status/team snapshot/audit. Current RU repair: now BassRace→stage→sorted registration advisory locks + actual RU registration row locks; vehicle/shared mutation exact row lock and bounded fresh READ COMMITTED state evidence before writing under Serializable; 409 on stale state.",
+      "blocker": "Need canonical registration and fresh managed judge grant in same transaction; preserve verified current RU lock protocol, central admission, creator identity and notifications."
+    },
+    {
+      "controller": "InspectionsController",
+      "handler": "createClassInspection",
+      "verb": "POST",
+      "path": "/inspections/class",
+      "controllerRoles": [
+        "ADMIN"
+      ],
+      "handlerRoles": [],
+      "public": false,
+      "calls": [
+        "inspectionsService.createClassInspection"
+      ],
+      "decision": "HOLD",
+      "target": "REGISTRATION_CLASS",
+      "operation": "inspections.create",
+      "scopeAndLocks": "RU classScope + class linkage, preliminary identity then bassrace-import:stage → stage → registration lock, class/number validation, venue and audit. Current RU repair: actual registration/class/number/inspection row locks, exact fresh read under shared mutexes before writes, explicit retryable 409 for stale evidence or recognized lock timeout.",
+      "blocker": "Canonical class lineage and fresh grant after locks, exact stage active policy and no global custom role reliance."
+    },
+    {
+      "controller": "InspectionsController",
+      "handler": "failPending",
+      "verb": "POST",
+      "path": "/inspections/stage/:stageId/fail-pending",
+      "controllerRoles": [
+        "ADMIN"
+      ],
+      "handlerRoles": [],
+      "public": false,
+      "calls": [
+        "inspectionsService.failPending"
+      ],
+      "decision": "EXCLUDED",
+      "target": "STAGE bulk",
+      "operation": null,
+      "scopeAndLocks": "RU; pendingRegistrationRows filters stage and active list, processPending calls individual create transactions. Individual create now has the verified RU lock/fresh read protocol, but the bulk operation is still non-atomic.",
+      "blocker": "Bulk partial commit and stale membership/revocation risk; template single-object inspection does not grant mass failure."
+    },
+    {
+      "controller": "InspectionsController",
+      "handler": "findByRegistration",
+      "verb": "GET",
+      "path": "/inspections/registration/:registrationId",
+      "controllerRoles": [
+        "ADMIN"
+      ],
+      "handlerRoles": [],
+      "public": false,
+      "calls": [
+        "inspectionsService.findByRegistration"
+      ],
+      "decision": "HOLD",
+      "target": "REGISTRATION",
+      "operation": "inspections.view",
+      "scopeAndLocks": "RU registrationScope, active venue restriction; returns existing vehicle/shared inspection and relations.",
+      "blocker": "Require canonical registration proof and managed scoped read, minimize private notes/participant data."
+    },
+    {
+      "controller": "InspectionsController",
+      "handler": "findByRegistrationClass",
+      "verb": "GET",
+      "path": "/inspections/class/:registrationClassId",
+      "controllerRoles": [
+        "ADMIN"
+      ],
+      "handlerRoles": [],
+      "public": false,
+      "calls": [
+        "inspectionsService.findByRegistrationClass"
+      ],
+      "decision": "HOLD",
+      "target": "REGISTRATION_CLASS",
+      "operation": "inspections.view",
+      "scopeAndLocks": "RU classScope and class/number coherence; active venue restrictions.",
+      "blocker": "Require canonical class lineage and managed read authorization at same snapshot."
+    },
+    {
+      "controller": "InspectionsController",
+      "handler": "findOne",
+      "verb": "GET",
+      "path": "/inspections/:id",
+      "controllerRoles": [
+        "ADMIN"
+      ],
+      "handlerRoles": [],
+      "public": false,
+      "calls": [
+        "inspectionsService.findOne"
+      ],
+      "decision": "HOLD",
+      "target": "INSPECTION ID (vehicle/shared polymorphic)",
+      "operation": "inspections.view",
+      "scopeAndLocks": "RU vehicleInspectionScope or sharedInspectionScope with linked registration coherence.",
+      "blocker": "Generic resolver lacks inspection target kind; resolve exact vehicle/shared identity and reject collisions/cross-stage relations in trusted authority transaction."
+    },
+    {
+      "controller": "InspectionsController",
+      "handler": "localSportsPass",
+      "verb": "GET",
+      "path": "/inspections/venue-pass",
+      "controllerRoles": [
+        "ADMIN"
+      ],
+      "handlerRoles": [],
+      "public": false,
+      "calls": [
+        "inspectionsService.resolveUsdId"
+      ],
+      "decision": "EXCLUDED",
+      "target": "VENUE stage + sensitive locator",
+      "operation": null,
+      "scopeAndLocks": "LAN mode only, header locator, resolveUsdId enforces pinned stage and signed venue snapshot.",
+      "blocker": "Explicit offline venue capability not regional central access; do not broaden locator lookup."
+    },
+    {
+      "controller": "InspectionsController",
+      "handler": "passPending",
+      "verb": "POST",
+      "path": "/inspections/stage/:stageId/pass-pending",
+      "controllerRoles": [
+        "ADMIN"
+      ],
+      "handlerRoles": [],
+      "public": false,
+      "calls": [
+        "inspectionsService.passPending"
+      ],
+      "decision": "EXCLUDED",
+      "target": "STAGE bulk",
+      "operation": null,
+      "scopeAndLocks": "RU; pendingRegistrationRows stage and active filter then individual create transactions. Individual create now has the verified RU lock/fresh read protocol, but the bulk operation is still non-atomic.",
+      "blocker": "Bulk pass requires separate reviewed authorization, bounded batches and grant revocation handling."
+    },
+    {
+      "controller": "InspectionsController",
+      "handler": "remove",
+      "verb": "DELETE",
+      "path": "/inspections/:id",
+      "controllerRoles": [
+        "ADMIN"
+      ],
+      "handlerRoles": [
+        "ADMIN"
+      ],
+      "public": false,
+      "calls": [
+        "inspectionsService.remove"
+      ],
+      "decision": "EXCLUDED",
+      "target": "INSPECTION ID (vehicle/shared)",
+      "operation": null,
+      "scopeAndLocks": "RU scopes, ADMIN metadata with existing legacy custom-role delete permission path and transaction/audit with result guards. Current RU repair: now BassRace→stage→sorted registration advisory locks + actual RU registration row locks; vehicle/shared mutation exact row lock and bounded fresh READ COMMITTED state evidence before writing under Serializable; 409 on stale state.",
+      "blocker": "Deletion is not in regional template; retain existing legacy route policy separately, do not alias update. No authority change in this repair."
+    },
+    {
+      "controller": "InspectionsController",
+      "handler": "removeClassInspection",
+      "verb": "DELETE",
+      "path": "/inspections/class/:id",
+      "controllerRoles": [
+        "ADMIN"
+      ],
+      "handlerRoles": [
+        "ADMIN"
+      ],
+      "public": false,
+      "calls": [
+        "inspectionsService.removeClassInspection"
+      ],
+      "decision": "EXCLUDED",
+      "target": "CLASS_INSPECTION ID",
+      "operation": null,
+      "scopeAndLocks": "RU class scope; ADMIN metadata with existing legacy custom-role delete permission path, BassRace then stage and registration advisory locks, result guard and audit. Current RU repair: actual registration/class/number/inspection row locks, exact fresh read under shared mutexes before writes, explicit retryable 409 for stale evidence or recognized lock timeout.",
+      "blocker": "Deletion is not in regional template; do not alias update. Permanent ADMIN-only behavior is not currently proven for this legacy controller because RolesGuard can accept a custom inspections.delete permission."
+    },
+    {
+      "controller": "InspectionsController",
+      "handler": "resolveUsdId",
+      "verb": "GET",
+      "path": "/inspections/usd-id/:token",
+      "controllerRoles": [
+        "ADMIN"
+      ],
+      "handlerRoles": [],
+      "public": false,
+      "calls": [
+        "inspectionsService.resolveUsdId"
+      ],
+      "decision": "EXCLUDED",
+      "target": "Sensitive token + optional stage",
+      "operation": null,
+      "scopeAndLocks": "RU, service scope and venue branch; token is a permanent locator; stage optional in central paths.",
+      "blocker": "Require a separate exact-stage, consent/minimized-response locator protocol; no global identity search in regional template."
+    },
+    {
+      "controller": "InspectionsController",
+      "handler": "syncOfflineInspection",
+      "verb": "POST",
+      "path": "/inspections/offline/sync",
+      "controllerRoles": [
+        "ADMIN"
+      ],
+      "handlerRoles": [],
+      "public": false,
+      "calls": [
+        "inspectionsService.syncOfflineInspection"
+      ],
+      "decision": "EXCLUDED",
+      "target": "STAGE + REGISTRATION + offline operation UUID",
+      "operation": null,
+      "scopeAndLocks": "RU, actor ID equality, 72h/future bound, exact stage binding, operation advisory lock, hash/audit idempotency and stale-state guards. Current RU repair: now BassRace→stage→sorted registration advisory locks + actual RU registration row locks; vehicle/shared mutation exact row lock and bounded fresh READ COMMITTED state evidence before writing under Serializable; 409 on stale state.",
+      "blocker": "Offline receipt and venue package authority require separate protocol and managed grant revalidation; operation UUID lock is not target lock."
+    },
+    {
+      "controller": "InspectionsController",
+      "handler": "update",
+      "verb": "PATCH",
+      "path": "/inspections/:id",
+      "controllerRoles": [
+        "ADMIN"
+      ],
+      "handlerRoles": [],
+      "public": false,
+      "calls": [
+        "inspectionsService.update"
+      ],
+      "decision": "HOLD",
+      "target": "INSPECTION ID (vehicle/shared)",
+      "operation": "inspections.update",
+      "scopeAndLocks": "RU vehicle/shared scope, creator-or-ADMIN checks before and inside transaction; status/result checks, audit. Current RU repair: now BassRace→stage→sorted registration advisory locks + actual RU registration row locks; vehicle/shared mutation exact row lock and bounded fresh READ COMMITTED state evidence before writing under Serializable; 409 on stale state.",
+      "blocker": "Resolve real inspection target and enforce ownership+fresh judge grant in same transaction; preserve verified RU result/inspection lock protocol, historical shared rules and regional ledger."
+    },
+    {
+      "controller": "InspectionsController",
+      "handler": "updateClassInspection",
+      "verb": "PATCH",
+      "path": "/inspections/class/:id",
+      "controllerRoles": [
+        "ADMIN"
+      ],
+      "handlerRoles": [],
+      "public": false,
+      "calls": [
+        "inspectionsService.updateClassInspection"
+      ],
+      "decision": "HOLD",
+      "target": "CLASS_INSPECTION ID → REGISTRATION_CLASS",
+      "operation": "inspections.update",
+      "scopeAndLocks": "RU class scope, exact class lineage, bassrace-import then stage and registration advisory locks, creator-or-ADMIN check inside transaction and audit. Current RU repair: actual registration/class/number/inspection row locks, exact fresh read under shared mutexes before writes, explicit retryable 409 for stale evidence or recognized lock timeout.",
+      "blocker": "Resolve inspection record to canonical class—not caller class/stage—and replace legacy custom-role actor predicate only with attested managed grant, preserving own-check edits."
+    },
+    {
+      "controller": "InspectionsController",
+      "handler": "updateRegistrationClasses",
+      "verb": "PATCH",
+      "path": "/inspections/registration/:registrationId/classes",
+      "controllerRoles": [
+        "ADMIN"
+      ],
+      "handlerRoles": [],
+      "public": false,
+      "calls": [
+        "inspectionsService.updateRegistrationClasses"
+      ],
+      "decision": "HOLD",
+      "target": "REGISTRATION + requested classes",
+      "operation": "inspections.update",
+      "scopeAndLocks": "RU registrationScope; optional fee identity/catalog/stage context, stage allocation lock then registration lock; class/number, inspection/results and fee revision checks.",
+      "blocker": "Generic stage class catalog, coherent active participant/registration and fee currency context, exact judge authority in same lock/transaction; do not grant independent tariff mutation."
+    },
+    {
+      "controller": "RegistrationsController",
+      "handler": "availableOnSiteCars",
+      "verb": "POST",
+      "path": "/registrations/on-site/available-cars",
+      "controllerRoles": [],
+      "handlerRoles": [
+        "ADMIN"
+      ],
+      "public": false,
+      "calls": [
+        "registrationsService.availableOnSiteCars"
+      ],
+      "decision": "HOLD",
+      "target": "STAGE + participant existing active visit",
+      "operation": "registrations.availableCars",
+      "scopeAndLocks": "RU stage filter, venue pin, fresh legacy role with registration create + inspection/participant view; repeatable-read existing visit/inspection/admission/past equipment checks.",
+      "blocker": "Regional template lacks global participant/garage rights; must bind exact active visit and use projected ID-only response with fresh managed grant."
+    },
+    {
+      "controller": "RegistrationsController",
+      "handler": "cancel",
+      "verb": "DELETE",
+      "path": "/registrations/:id",
+      "controllerRoles": [],
+      "handlerRoles": [
+        "ADMIN",
+        "PARTICIPANT"
+      ],
+      "public": false,
+      "calls": [
+        "registrationsService.cancel",
+        "registrationsService.findOne"
+      ],
+      "decision": "EXCLUDED",
+      "target": "REGISTRATION + owner or staff",
+      "operation": null,
+      "scopeAndLocks": "RU, controller participant owner check, service registrationMutationScope; identity read, stage then registration advisory locks; serial admission and fee close.",
+      "blocker": "Regional judge template has no cancellation operation; keep current self-service and explicit ADMIN path, do not alias update."
+    },
+    {
+      "controller": "RegistrationsController",
+      "handler": "cancelMyRegistration",
+      "verb": "DELETE",
+      "path": "/registrations/me/:id",
+      "controllerRoles": [],
+      "handlerRoles": [
+        "ADMIN",
+        "PARTICIPANT"
+      ],
+      "public": false,
+      "calls": [
+        "registrationsService.cancel",
+        "registrationsService.findOne"
+      ],
+      "decision": "EXCLUDED",
+      "target": "REGISTRATION + self",
+      "operation": null,
+      "scopeAndLocks": "RU, participant owner checked then asParticipant removes custom role; same stage→registration locks and fee closure.",
+      "blocker": "Personal-account route, not a regional staff grant."
+    },
+    {
+      "controller": "RegistrationsController",
+      "handler": "confirmOnSiteConfiguration",
+      "verb": "PATCH",
+      "path": "/registrations/:id/configuration",
+      "controllerRoles": [],
+      "handlerRoles": [
+        "ADMIN",
+        "PARTICIPANT"
+      ],
+      "public": false,
+      "calls": [
+        "registrationsService.confirmOnSiteConfiguration"
+      ],
+      "decision": "EXCLUDED",
+      "target": "REGISTRATION + version and owner",
+      "operation": null,
+      "scopeAndLocks": "RU registrationMutationScope; registration advisory lock; ownership or legacy role and historical configuration checks; audit.",
+      "blocker": "Personal configuration ownership is separate from sport staff template; create dedicated decision before enabling staff confirmation."
+    },
+    {
+      "controller": "RegistrationsController",
+      "handler": "create",
+      "verb": "POST",
+      "path": "/registrations",
+      "controllerRoles": [],
+      "handlerRoles": [
+        "ADMIN",
+        "PARTICIPANT"
+      ],
+      "public": false,
+      "calls": [
+        "registrationsService.create"
+      ],
+      "decision": "HOLD",
+      "target": "STAGE + participant/car/configuration/classes",
+      "operation": "registrations.create",
+      "scopeAndLocks": "RU and import blocked; registerOrQuote uses stage number advisory lock, optional fee identity/catalog/stage locks, existing registration lock and ReadCommitted; consent/admission/fee snapshots.",
+      "blocker": "This handler also accepts participant self-registration. Need separate authenticated staff pathway, active on-site source only, in-transaction managed grant and canonical scope for all allocation and fee dependencies."
+    },
+    {
+      "controller": "RegistrationsController",
+      "handler": "createMyRegistration",
+      "verb": "POST",
+      "path": "/registrations/me",
+      "controllerRoles": [],
+      "handlerRoles": [
+        "ADMIN",
+        "PARTICIPANT"
+      ],
+      "public": false,
+      "calls": [
+        "registrationsService.create"
+      ],
+      "decision": "EXCLUDED",
+      "target": "STAGE + self",
+      "operation": null,
+      "scopeAndLocks": "RU; asParticipant and own participant ID; same registerOrQuote allocation and consent checks.",
+      "blocker": "Personal pre-registration must not inherit regional judge permissions."
+    },
+    {
+      "controller": "RegistrationsController",
+      "handler": "createOnSiteCar",
+      "verb": "POST",
+      "path": "/registrations/on-site/car",
+      "controllerRoles": [],
+      "handlerRoles": [
+        "ADMIN"
+      ],
+      "public": false,
+      "calls": [
+        "registrationsService.createOnSiteCar"
+      ],
+      "decision": "EXCLUDED",
+      "target": "GLOBAL participant/car identity",
+      "operation": null,
+      "scopeAndLocks": "RU request scope only; legacy staff gate, venue checks, legal consent, plate advisory lock and global car uniqueness.",
+      "blocker": "No required canonical stage or existing scoped visit in payload; mutates shared identity, not part of judge regional template."
+    },
+    {
+      "controller": "RegistrationsController",
+      "handler": "createOnSiteProfile",
+      "verb": "POST",
+      "path": "/registrations/on-site/profile",
+      "controllerRoles": [],
+      "handlerRoles": [
+        "ADMIN"
+      ],
+      "public": false,
+      "calls": [
+        "registrationsService.createOnSiteProfile"
+      ],
+      "decision": "EXCLUDED",
+      "target": "GLOBAL identity",
+      "operation": null,
+      "scopeAndLocks": "RU request scope only, legacy staff gate, legal consent; name and plate advisory locks; global duplicate check and audit.",
+      "blocker": "No required canonical stage; creates global profile and car. Must not derive rights from country host or UI selection."
+    },
+    {
+      "controller": "RegistrationsController",
+      "handler": "findAll",
+      "verb": "GET",
+      "path": "/registrations",
+      "controllerRoles": [],
+      "handlerRoles": [
+        "ADMIN"
+      ],
+      "public": false,
+      "calls": [
+        "registrationsService.findAll"
+      ],
+      "decision": "HOLD",
+      "target": "STAGE exact, not optional global list",
+      "operation": "registrations.view",
+      "scopeAndLocks": "RU registrationScope, optional stageId and status; legacy RolesGuard allows module view.",
+      "blocker": "Require stage ID on separate regional endpoint; no unbounded global list or full legacy PII projection."
+    },
+    {
+      "controller": "RegistrationsController",
+      "handler": "findMyRegistrations",
+      "verb": "GET",
+      "path": "/registrations/me",
+      "controllerRoles": [],
+      "handlerRoles": [
+        "PARTICIPANT"
+      ],
+      "public": false,
+      "calls": [
+        "registrationsService.findByParticipant"
+      ],
+      "decision": "EXCLUDED",
+      "target": "SELF participant",
+      "operation": null,
+      "scopeAndLocks": "RU registrationScope and own participantId; personal authenticated controller.",
+      "blocker": "Personal account history is separate from operational delegation."
+    },
+    {
+      "controller": "RegistrationsController",
+      "handler": "findOne",
+      "verb": "GET",
+      "path": "/registrations/:id",
+      "controllerRoles": [],
+      "handlerRoles": [],
+      "public": false,
+      "calls": [
+        "registrationsService.findOne"
+      ],
+      "decision": "HOLD",
+      "target": "REGISTRATION",
+      "operation": "registrations.view",
+      "scopeAndLocks": "RU registrationScope; controller enforces own participant when participant role; broad custom role path uses RolesGuard.",
+      "blocker": "Cannot reuse mixed self-service route for SCOPED participant; separate gate and minimized sensitive response."
+    },
+    {
+      "controller": "RegistrationsController",
+      "handler": "prepareVoice",
+      "verb": "POST",
+      "path": "/registrations/on-site/voice/prepare",
+      "controllerRoles": [],
+      "handlerRoles": [
+        "ADMIN"
+      ],
+      "public": false,
+      "calls": [
+        "prepareOnSiteVoice"
+      ],
+      "decision": "EXCLUDED",
+      "target": "NO canonical sporting target",
+      "operation": null,
+      "scopeAndLocks": "RU input scope; legacy ADMIN/custom staff gate and local model preload, no sporting write.",
+      "blocker": "Voice preflight has no stage relation and separate resource/security policy."
+    },
+    {
+      "controller": "RegistrationsController",
+      "handler": "previewStageRegistration",
+      "verb": "GET",
+      "path": "/registrations/stage/:stageId/preview",
+      "controllerRoles": [],
+      "handlerRoles": [
+        "ADMIN",
+        "PARTICIPANT"
+      ],
+      "public": false,
+      "calls": [
+        "registrationsService.previewStageRegistration"
+      ],
+      "decision": "EXCLUDED",
+      "target": "STAGE self-service preview",
+      "operation": null,
+      "scopeAndLocks": "RU stage/registration/number filters; aggregate review, authenticated ADMIN/PARTICIPANT.",
+      "blocker": "Existing self-service preview is not permission to inspect others or allocate numbers."
+    },
+    {
+      "controller": "RegistrationsController",
+      "handler": "quoteMyRegistration",
+      "verb": "POST",
+      "path": "/registrations/me/fee-quote",
+      "controllerRoles": [],
+      "handlerRoles": [
+        "ADMIN",
+        "PARTICIPANT"
+      ],
+      "public": false,
+      "calls": [
+        "registrationsService.quoteFee"
+      ],
+      "decision": "EXCLUDED",
+      "target": "STAGE + self",
+      "operation": null,
+      "scopeAndLocks": "RU, owned participant, asParticipant with PRE_REGISTRATION source; same fee quote and allocation validation.",
+      "blocker": "Personal quote must not be reachable through delegated staff permission."
+    },
+    {
+      "controller": "RegistrationsController",
+      "handler": "quoteOnSiteRegistration",
+      "verb": "POST",
+      "path": "/registrations/on-site/fee-quote",
+      "controllerRoles": [],
+      "handlerRoles": [
+        "ADMIN"
+      ],
+      "public": false,
+      "calls": [
+        "registrationsService.quoteFee"
+      ],
+      "decision": "HOLD",
+      "target": "STAGE + participant/car/classes",
+      "operation": "registrations.create",
+      "scopeAndLocks": "RU; source forced ON_SITE; registerOrQuote validates fee identity/catalog/stage locking, active stage, actor/consent/admission.",
+      "blocker": "Need scoped quote operation under managed grant, no financial custody, tariff/currency readiness and explicit quote semantics before on-site registration."
+    },
+    {
+      "controller": "RegistrationsController",
+      "handler": "recognizeVoice",
+      "verb": "POST",
+      "path": "/registrations/on-site/voice",
+      "controllerRoles": [],
+      "handlerRoles": [
+        "ADMIN"
+      ],
+      "public": false,
+      "calls": [
+        "transcribeOnSiteVoice"
+      ],
+      "decision": "EXCLUDED",
+      "target": "NO canonical sporting target",
+      "operation": null,
+      "scopeAndLocks": "RU scope, legacy staff permission, voice consent and local worker; no sporting write.",
+      "blocker": "No stage target; processing voice is separate sensitive capability."
+    },
+    {
+      "controller": "ResultsController",
+      "handler": "commitBassRace",
+      "verb": "POST",
+      "path": "/results/admin/bassrace/commit",
+      "controllerRoles": [],
+      "handlerRoles": [
+        "ADMIN"
+      ],
+      "public": false,
+      "calls": [
+        "bassRaceTextImport.commit"
+      ],
+      "decision": "EXCLUDED",
+      "target": "STAGE import",
+      "operation": null,
+      "scopeAndLocks": "RU controller scope, confirmation, dedicated BassRace import service, permanent ADMIN RolesGuard exception. Current RU repair: BassRace→stage→sorted registration locks; exact independently fresh preview before any class/result writes; stale snapshot → 409.",
+      "blocker": "Bulk import is explicitly ADMIN; initial result permission cannot imply import/commit."
+    },
+    {
+      "controller": "ResultsController",
+      "handler": "create",
+      "verb": "POST",
+      "path": "/results",
+      "controllerRoles": [],
+      "handlerRoles": [
+        "ADMIN"
+      ],
+      "public": false,
+      "calls": [
+        "resultsService.create"
+      ],
+      "decision": "HOLD",
+      "target": "REGISTRATION_CLASS + exact REGISTRATION",
+      "operation": "results.create",
+      "scopeAndLocks": "RU service and custom role/ADMIN gate; registration advisory lock then record pair hardcoded RU; Serializable create and audit; post-commit record/ranking/email and findOneAdmin. Current RU repair: locks the record pair before exact governing PASSED shared/vehicle inspection and registration rows FOR SHARE; stale Serializable snapshot maps to 409 before insert/audit. BassRace class admission also locks exact class/number and any existing inspection then checks bounded fresh exact class state, including previously absent inspection.",
+      "blocker": "Fresh managed grant and exact registration/class/number with stage admission/class/inspection checks; replace RU record lock, ranking and notifications/response; coordinate inspection locks and idempotent downstream effects."
+    },
+    {
+      "controller": "ResultsController",
+      "handler": "delete",
+      "verb": "POST",
+      "path": "/results/:id/delete",
+      "controllerRoles": [],
+      "handlerRoles": [
+        "ADMIN"
+      ],
+      "public": false,
+      "calls": [
+        "resultDeletionService.delete"
+      ],
+      "decision": "EXCLUDED",
+      "target": "RESULT",
+      "operation": null,
+      "scopeAndLocks": "RU scope and ResultDeletionService; explicit permanent ADMIN restriction in RolesGuard.",
+      "blocker": "Result deletion remains independent ADMIN custody, never delegated initial-entry operation."
+    },
+    {
+      "controller": "ResultsController",
+      "handler": "findByRegistration",
+      "verb": "GET",
+      "path": "/results/registration/:registrationId",
+      "controllerRoles": [],
+      "handlerRoles": [],
+      "public": true,
+      "calls": [
+        "resultsService.findByRegistration"
+      ],
+      "decision": "EXCLUDED",
+      "target": "REGISTRATION public",
+      "operation": null,
+      "scopeAndLocks": "RU exact registration, published stage/registration/class checks, public projection and no-store.",
+      "blocker": "Public publication is independent; do not expose unpublished judge data by broadening this route."
+    },
+    {
+      "controller": "ResultsController",
+      "handler": "findByRegistrationClass",
+      "verb": "GET",
+      "path": "/results/registration-class/:registrationClassId",
+      "controllerRoles": [],
+      "handlerRoles": [],
+      "public": true,
+      "calls": [
+        "resultsService.findByRegistrationClass"
+      ],
+      "decision": "EXCLUDED",
+      "target": "REGISTRATION_CLASS public",
+      "operation": null,
+      "scopeAndLocks": "RU stage published filters and public projection; public no-store route.",
+      "blocker": "Public publication is independent; dedicated private scoped staff path needed."
+    },
+    {
+      "controller": "ResultsController",
+      "handler": "findByStage",
+      "verb": "GET",
+      "path": "/results/stage/:stageId",
+      "controllerRoles": [],
+      "handlerRoles": [],
+      "public": true,
+      "calls": [
+        "resultsService.findByStage"
+      ],
+      "decision": "EXCLUDED",
+      "target": "STAGE public",
+      "operation": null,
+      "scopeAndLocks": "RU published exact stage and public sanitization.",
+      "blocker": "Do not use regional staff proof to expose unpublished results through public route."
+    },
+    {
+      "controller": "ResultsController",
+      "handler": "findByStageAdmin",
+      "verb": "GET",
+      "path": "/results/admin/stage/:stageId",
+      "controllerRoles": [],
+      "handlerRoles": [
+        "ADMIN"
+      ],
+      "public": false,
+      "calls": [
+        "resultsService.findByStageAdmin"
+      ],
+      "decision": "HOLD",
+      "target": "STAGE",
+      "operation": "results.view",
+      "scopeAndLocks": "RU stage and result/class projections; ADMIN/custom role guard permits view.",
+      "blocker": "Separate scoped read with actual grant and minimized response to operational scope, including publication distinctions."
+    },
+    {
+      "controller": "ResultsController",
+      "handler": "findOne",
+      "verb": "GET",
+      "path": "/results/:id",
+      "controllerRoles": [],
+      "handlerRoles": [],
+      "public": true,
+      "calls": [
+        "resultsService.findOne"
+      ],
+      "decision": "EXCLUDED",
+      "target": "RESULT public",
+      "operation": null,
+      "scopeAndLocks": "RU published stage and class lineage with public sanitization.",
+      "blocker": "Public result eligibility/consent is separate from staff access."
+    },
+    {
+      "controller": "ResultsController",
+      "handler": "findOneAdmin",
+      "verb": "GET",
+      "path": "/results/admin/:id",
+      "controllerRoles": [],
+      "handlerRoles": [
+        "ADMIN"
+      ],
+      "public": false,
+      "calls": [
+        "resultsService.findOneAdmin"
+      ],
+      "decision": "HOLD",
+      "target": "RESULT",
+      "operation": "results.view",
+      "scopeAndLocks": "RU result filter and admin projection; broad legacy role gate.",
+      "blocker": "Require canonical result/registration/class/number proof and managed grant; do not reuse rich legacy projection indiscriminately."
+    },
+    {
+      "controller": "ResultsController",
+      "handler": "previewBassRace",
+      "verb": "POST",
+      "path": "/results/admin/bassrace/preview",
+      "controllerRoles": [],
+      "handlerRoles": [
+        "ADMIN"
+      ],
+      "public": false,
+      "calls": [
+        "bassRaceTextImport.preview"
+      ],
+      "decision": "EXCLUDED",
+      "target": "STAGE import preview",
+      "operation": null,
+      "scopeAndLocks": "RU controller scope, read parser and specialized import preview; dedicated permanent ADMIN exception.",
+      "blocker": "Preview is part of privileged import, no regional initial-result authority."
+    },
+    {
+      "controller": "ResultsController",
+      "handler": "publicSeasonBoard",
+      "verb": "GET",
+      "path": "/results/season-board",
+      "controllerRoles": [],
+      "handlerRoles": [],
+      "public": true,
+      "calls": [
+        "resultsService.publicSeasonBoard"
+      ],
+      "decision": "EXCLUDED",
+      "target": "RU season public board",
+      "operation": null,
+      "scopeAndLocks": "RU seasons, published stages, consent-aware aggregate scan and current legal version.",
+      "blocker": "Regional public projection has independent policy/gates; no judge mutation/read grant changes this API."
+    },
+    {
+      "controller": "ResultsController",
+      "handler": "update",
+      "verb": "PATCH",
+      "path": "/results/:id",
+      "controllerRoles": [],
+      "handlerRoles": [
+        "ADMIN"
+      ],
+      "public": false,
+      "calls": [
+        "resultsService.update"
+      ],
+      "decision": "EXCLUDED",
+      "target": "RESULT correction",
+      "operation": null,
+      "scopeAndLocks": "RU, permanent ADMIN policy, result/registration context and record pair locks, audit plus downstream ranking.",
+      "blocker": "Correction is explicit ADMIN-only; never alias initial create permission to update."
+    },
+    {
+      "controller": "ResultsController",
+      "handler": "venueLive",
+      "verb": "GET",
+      "path": "/results/venue-live",
+      "controllerRoles": [],
+      "handlerRoles": [],
+      "public": true,
+      "calls": [
+        "resultsService.findVenueLive"
+      ],
+      "decision": "EXCLUDED",
+      "target": "VENUE pinned stage public LAN",
+      "operation": null,
+      "scopeAndLocks": "RU scope, explicit venue LAN gate/pinned active stage; unpublished result live projection.",
+      "blocker": "Local venue access is separate from central regional staff; never broaden public unpublished route."
+    }
+  ]
+}

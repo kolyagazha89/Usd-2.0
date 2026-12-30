@@ -11,13 +11,33 @@ describe('login verification privacy', () => {
   beforeEach(() => {
     account = {
       id: 'synthetic-user', email, passwordHash: hash, isActive: true,
-      emailVerifiedAt: null, role: 'PARTICIPANT', customRole: null,
+      emailVerifiedAt: null, role: 'PARTICIPANT', sportAuthorityMode:'LEGACY_RU',customRole: null,
     };
     db = {
       user: { findUnique: jest.fn(async () => account) },
       refreshSession: { create: jest.fn(async () => ({})) },
+      $queryRaw: jest.fn(async (_sql:unknown,id:string)=>[{id}]),
+      $transaction:jest.fn(async(fn:any)=>fn(db)),
     };
     service = new AuthService(db, {} as never, {} as never);
+  });
+
+  it('login never emits global staff authority for scoped users',async()=>{
+    account.emailVerifiedAt=new Date();account.sportAuthorityMode='SCOPED';
+    account.role='ADMIN';account.customRoleId='global';account.customRole={id:'global'};
+    const signer=jest.fn<(...args:unknown[])=>Promise<string>>().mockResolvedValue('synthetic-access');
+    service=new AuthService(db,{signAsync:signer} as never,{} as never);
+    const result=await service.login(email,correctPassword);
+    expect(result.user).toMatchObject({role:'PARTICIPANT',customRoleId:null,customRole:null,sportAuthorityMode:'SCOPED'});
+    expect(signer).toHaveBeenCalledWith(expect.objectContaining({role:'PARTICIPANT'}),expect.any(Object));
+  });
+
+  it('fresh locked login observes authority or credential changes instead of issuing a stale family',async()=>{
+    account.emailVerifiedAt=new Date();const before={...account,role:'ADMIN'};db.user.findUnique.mockImplementationOnce(async()=>before);account.role='PARTICIPANT';
+    const signer=jest.fn<(...args:unknown[])=>Promise<string>>().mockResolvedValue('synthetic-access');service=new AuthService(db,{signAsync:signer} as never,{} as never);
+    expect((await service.login(email,correctPassword)).user.role).toBe('PARTICIPANT');expect(db.$queryRaw.mock.calls[0][0].join('')).toContain('FOR SHARE');
+    expect(signer).toHaveBeenCalledWith(expect.objectContaining({role:'PARTICIPANT'}),expect.any(Object));db.refreshSession.create.mockClear();
+    db.user.findUnique.mockImplementationOnce(async()=>before);account.isActive=false;await expect(service.login(email,correctPassword)).rejects.toThrow('Неверный email или пароль');expect(db.refreshSession.create).not.toHaveBeenCalled();
   });
 
   it('does not reveal that an unverified account exists when password is wrong', async () => {

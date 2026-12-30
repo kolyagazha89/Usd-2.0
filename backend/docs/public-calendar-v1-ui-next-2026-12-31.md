@@ -1,0 +1,17 @@
+# Calendar-only UI consumption — release remains OFF
+
+This candidate connects the separate public calendar API to the real public route before the legacy RU readers mount. It does not activate the full sports switch. Existing `/stages` remains the RU calendar, including existing registration behavior. A deliberate link from that page appears only in an explicitly enabled calendar UI build. The new route has no registration/results/detail links; standard sporting destinations are excluded from its navigation and the return to Russia is explicitly labeled.
+
+## Independent gates and routes
+
+- Build gate: `VITE_USD_PUBLIC_CALENDAR_RELEASE=ISOLATED_PUBLIC_CALENDAR_READ_V1` (never set in production for this task). Venue LAN mode denies the UI. Even an explicitly requested calendar-only marker when the build gate is OFF renders unavailable, not RU.
+- Existing adapter's server gate: `USD_PUBLIC_CALENDAR_RELEASE=ISOLATED_PUBLIC_CALENDAR_READ_V1`, plus canonical explicit `USD_PUBLIC_CALENDAR_SERIES_CODES` list excluding RU and enabled actual DB registry. Including RU fails closed for this whole gate; RU continues exclusively through its legacy public calendar.
+- `/stages?calendar=regional` is the deliberate neutral calendar-only landing with no assumed series.
+- `/stages?calendar=regional&scope=USD_BY&seasonId=<exact-id>` is a canonical scoped reader URL. `/stages?scope=USD_BY` also selects the isolated reader only when its gate is enabled. Duplicate, malformed or incompatible route parameters are rejected. The country code is not substituted for the actual series code. Other scoped sporting paths remain unavailable.
+- `GET /competition-contexts/public/calendar-v1/catalog` is separately gated by the same real calendar adapter, queries only allowlisted and actual enabled series/countries, returns validated code/kind/countryCode/label and the exact `PUBLIC_CALENDAR_ONLY_V1` envelope. It cannot grant full sports authority and rejects query parameters. No foundation-only catalog is accepted as a reader capability.
+
+## Client safety and design
+
+Typed parser independently validates the capability and exact series/country pairing on every page, selected canonical season ID, published/completed stage and host, cursor size, safe explicit display fields and corroborated local date. It drops unrelated response fields and rebuilds schedules; malformed times cannot imply Moscow. A dynamic selector is populated only by the actual gated catalog, never hardcoded or guessed. Selected series/season are URL-bound; switching series clears season. Paged scopes are keyed, all reads use AbortController plus generation guards, repeated/overlapping/cycling cursor pages are rejected, and an unavailable/error state clears old results instead of showing the wrong scope. Each request is anonymous (`credentials:omit`) and non-cached. Loading, empty, retry and explicit unavailable states use existing USD components; calendar cards use the established dark site style, responsive geometry and accessible semantic headings. No full sporting registration/record capability is inferred. This page uses noindex and clears stale RU share/canonical data while isolated.
+
+The fixture browser script `scripts/public-calendar-v1-browser-qa.mjs` accepts `USD_CALENDAR_DIST` and `USD_CALENDAR_UI_GATE_EXPECTED=OFF` for the default build; for the gated build the exact build gate is supplied only to an isolated build command. Browser fixture APIs are synthetic. No production config, migration, switch, real data or deployment is included.

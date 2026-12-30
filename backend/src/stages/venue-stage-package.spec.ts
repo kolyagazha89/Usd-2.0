@@ -88,6 +88,7 @@ describe('Signed LAN stage export',()=>{
     }],
    }])},
    $executeRaw:jest.fn<() => Promise<any>>().mockResolvedValue(0),
+   $queryRaw:jest.fn<any>().mockImplementation(async(parts:TemplateStringsArray)=>parts.join('?').includes('"EntryFeeParticipationCycle"')?[{blocked:false}]:[{id:stageId}]),
    venueSyncAuthorization:{create:jest.fn<() => Promise<any>>().mockResolvedValue({id:'grant1'})},
    auditLog:{create:jest.fn<() => Promise<any>>().mockResolvedValue({id:'log1'})},
    $transaction:async(fn:(tx:any)=>Promise<any>)=>fn(prisma),
@@ -100,6 +101,19 @@ describe('Signed LAN stage export',()=>{
     contentType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
    })};
    const service=new VenueStageService(prisma,media as any);
+   const feeEnv=process.env.USD_ENTRY_FEES_ENABLED;
+   process.env.USD_ENTRY_FEES_ENABLED='1';
+   try{
+    await expect(service.exportStage(stageId,admin as any,false)).rejects.toMatchObject({status:409,response:{code:'VENUE_V1_FEES_ENABLED'}});
+    await expect(service.exportStage(stageId,admin as any,true)).rejects.toMatchObject({status:409,response:{code:'VENUE_V1_FEES_ENABLED'}});
+    expect(prisma.stage.findFirst).not.toHaveBeenCalled();expect(prisma.venueSyncAuthorization.create).not.toHaveBeenCalled();
+   }finally{if(feeEnv===undefined)delete process.env.USD_ENTRY_FEES_ENABLED;else process.env.USD_ENTRY_FEES_ENABLED=feeEnv}
+   prisma.$queryRaw.mockResolvedValueOnce([{blocked:true}]);
+   await expect(service.exportStage(stageId,admin as any)).rejects.toMatchObject({status:409,response:{code:'VENUE_V1_FEE_STAGE'}});
+   expect(prisma.stage.findFirst).not.toHaveBeenCalled();expect(prisma.venueSyncAuthorization.create).not.toHaveBeenCalled();
+   prisma.$queryRaw.mockResolvedValueOnce([{blocked:false}]).mockResolvedValueOnce([{id:stageId}]).mockResolvedValueOnce([{blocked:true}]);
+   await expect(service.exportStage(stageId,admin as any)).rejects.toMatchObject({status:409,response:{code:'VENUE_V1_FEE_STAGE'}});
+   expect(prisma.venueSyncAuthorization.create).not.toHaveBeenCalled();expect(prisma.auditLog.create).not.toHaveBeenCalled();
    const legacy=await service.exportStage(stageId,admin as any);
    expect(legacy.snapshot.venueUsdIds).toBeUndefined(); // accepted by previous Windows kits
    const pkg=await service.exportStage(stageId,admin as any,false,false,true);
@@ -137,7 +151,7 @@ describe('Signed LAN stage export',()=>{
    for(const forbidden of ['passwordHash','phone','birthDate','refreshToken','usdIdToken','DO_NOT_EXPORT'])
     expect(data).not.toContain(forbidden);
    expect(prisma.stage.findFirst).toHaveBeenCalledWith(expect.objectContaining({
-    where:{id:stageId,isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},
+    where:{id:stageId,season:{OR:[{seriesCode:'RU'},{seriesCode:null}]},isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},
    }));
    expect(prisma.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
     data:expect.objectContaining({action:'VENUE_STAGE_PACKAGE_EXPORTED',entityId:stageId}),

@@ -29,7 +29,7 @@ integration(
       );
       const tag = randomUUID();
       year = 7000 + Math.floor(Math.random() * 2000);
-      while (await db.season.findUnique({ where: { year } })) year++;
+      while (await db.season.findFirst({ where: { year } })) year++;
       const admin = await db.user.create({
         data: {
           email: tag + '@history-test.invalid',

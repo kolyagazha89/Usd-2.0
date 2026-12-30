@@ -144,3 +144,40 @@ test('owner passport links and authority have permanent Chromium/WebKit and isol
   }
   assert.doesNotMatch(dedicated,/continue-on-error/);
 });
+
+test('combined regional role QA remains independent, normal and fixture-gated on both engines',()=>{
+ const roleJob=workflow.split('  candidate-regional-role-authorities:')[1]?.split('  candidate-partner-central-review:')[0];
+ assert.ok(roleJob);
+ assert.match(workflow,/candidate-regional-staff-calendar:/);
+ assert.match(roleJob,/engine: \[chromium, webkit\]/);
+ assert.match(roleJob,/mode: \[normal, gated\]/);
+ assert.match(roleJob,/USD_QA_WIDTHS: '375,390,430,768,1024,1440,1920'/);
+ assert.match(roleJob,/if: matrix.mode == 'normal'/);
+ assert.match(roleJob,/env -u VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE -u VITE_USD_REGIONAL_STAFF_ACTIVE_READ_RELEASE -u VITE_USD_REGIONAL_JUDGE_INSPECTION_CREATE_RELEASE -u VITE_USD_PARTNER_EVENT_DRAFT_RELEASE/);
+ assert.match(roleJob,/if: matrix.mode == 'gated'/);
+ assert.match(roleJob,/VITE_USD_REGIONAL_STAFF_ACTIVE_READ_RELEASE: active-readonly-v1/);
+ assert.match(roleJob,/VITE_USD_REGIONAL_JUDGE_INSPECTION_CREATE_RELEASE: vehicle-inspection-create-v1/);
+ assert.match(roleJob,/VITE_USD_PARTNER_EVENT_DRAFT_RELEASE: partner-event-draft-v1/);
+ assert.match(roleJob,/node scripts\/public-entry-budget\.mjs/);
+ for(const script of ['regional-judge-inspection-authority-browser-qa','regional-judge-inspection-recipient-browser-qa','partner-event-draft-browser-qa','regional-calendar-authority-browser-qa','regional-staff-draft-browser-qa'])assert.ok(roleJob.includes('run: node scripts/'+script+'.mjs'),script);
+ assert.doesNotMatch(roleJob,/continue-on-error|self-hosted|api\.usd-russia\.ru/);
+ assert.match(roleJob,/if: always\(\)/);
+});
+
+
+test('central proposal review has an independent normal and gated browser matrix with exact recipient proof',()=>{
+ const reviewJob=workflow.split('  candidate-partner-central-review:')[1]?.split('  candidate-market-commercial:')[0];
+ assert.ok(reviewJob);
+ assert.match(reviewJob,/engine: \[chromium, webkit\]/);
+ assert.match(reviewJob,/mode: \[normal, gated\]/);
+ assert.match(reviewJob,/USD_QA_WIDTHS: '375,390,430,768,1024,1440,1920'/);
+ assert.match(reviewJob,/if: matrix.mode == 'normal'/);
+ assert.match(reviewJob,/env -u VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE -u VITE_USD_REGIONAL_STAFF_ACTIVE_READ_RELEASE -u VITE_USD_REGIONAL_JUDGE_INSPECTION_CREATE_RELEASE -u VITE_USD_PARTNER_EVENT_DRAFT_RELEASE/);
+ assert.match(reviewJob,/VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE: proposal-central-review-v1/);
+ assert.match(reviewJob,/VITE_USD_PARTNER_EVENT_DRAFT_RELEASE: partner-event-draft-v1/);
+ assert.match(reviewJob,/node scripts\/public-entry-budget\.mjs/);
+ assert.match(reviewJob,/USD_QA_PARTNER_PROPOSAL_REVIEW_UI:[^\n]+\n\s+USD_QA_OUT: candidate-partner-review\/central\n\s+run: node scripts\/partner-proposal-review-browser-qa\.mjs/);
+ assert.match(reviewJob,/USD_QA_PARTNER_EVENT_DRAFT_UI:[^\n]+\n\s+USD_QA_PARTNER_PROPOSAL_REVIEW_UI:[^\n]+\n\s+USD_QA_OUT: candidate-partner-review\/recipient\n\s+run: node scripts\/partner-event-draft-browser-qa\.mjs/);
+ assert.doesNotMatch(reviewJob,/continue-on-error|self-hosted|api\.usd-russia\.ru/);
+ assert.match(reviewJob,/if: always\(\)/);
+});

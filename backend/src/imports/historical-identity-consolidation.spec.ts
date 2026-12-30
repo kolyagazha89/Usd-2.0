@@ -54,6 +54,7 @@ function setup(people: any[], opts: { sameStageInspections?: boolean; conflictin
       deleteMany: jest.fn(async () => ({})),
     },
     $queryRaw: jest.fn(async () => []),
+    $executeRaw:jest.fn(async()=>0),entryFeeParticipationCycle:{findFirst:jest.fn(async()=>null)},
   };
   db.$transaction = jest.fn(async (cb: (tx: any) => Promise<unknown>) => cb(db));
   return { db, updates, participant };
@@ -82,6 +83,15 @@ describe('historical identity consolidation', () => {
   });
 
 
+  it('skips archive alias consolidation when either profile has fee history, preserving all rows',async()=>{
+    const items=[p('a','34sound','2026-01-01'),p('b','34 Sound','2026-01-02')];
+    const {db,updates}=setup(items);
+    db.entryFeeParticipationCycle.findFirst.mockResolvedValue({id:'existing-cycle'});
+    const result=await consolidateApprovedHistoricalIdentities(db,names);
+    expect(result.profilesMerged).toBe(0);
+    expect(result.skipped[0].reason).toContain('стоимости участия');
+    expect(updates).toEqual([]);
+  });
   it('repairs existing archive-only misspellings without deleting results or registrations', async () => {
     const original = {
       ...p('a', 'unused', '2026-06-01'),

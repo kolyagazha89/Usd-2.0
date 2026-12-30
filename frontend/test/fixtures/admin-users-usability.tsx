@@ -13,7 +13,7 @@ const flush=async()=>act(async()=>{await new Promise(resolve=>setTimeout(resolve
 export async function runAdminUserUsability(){
  const host=document.createElement('div');document.body.appendChild(host);
  const root=createRoot(host);
- const Harness=()=> <UsersPage PageFrame={PageFrame} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} EntityForm={EntityForm} EntityDetailModal={EntityDetailModal} formatDate={String} go={()=>{}}/>;
+ const Harness=({canPlanRegionalStaff=false}:{canPlanRegionalStaff?:boolean})=> <UsersPage canPlanRegionalStaff={canPlanRegionalStaff} PageFrame={PageFrame} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} EntityForm={EntityForm} EntityDetailModal={EntityDetailModal} formatDate={String} go={()=>{}}/>;
  const button=(name:string)=>[...host.querySelectorAll('button')].find(el=>el.textContent?.trim()===name) as HTMLButtonElement|undefined;
  const click=async(el:HTMLElement|undefined)=>{assert.ok(el,'expected clickable control');await act(async()=>el.click());await flush()};
  const choose=async(el:HTMLSelectElement,value:string)=>{
@@ -21,6 +21,7 @@ export async function runAdminUserUsability(){
  };
  await act(async()=>root.render(<Harness/>));await flush();
  assert.equal(host.querySelectorAll('.data-table tbody tr').length,1,'test participant is listed');
+ assert.equal(host.querySelector('[aria-label="Региональная роль и страна participant@usd.test"]'),null,'no regional control for noncentral view');
  const system=()=>host.querySelector('select[aria-label="Системная роль participant@usd.test"]') as HTMLSelectElement;
  await choose(system(),'ADMIN');
  assert.equal((globalThis as any).__userPatches.length,0,'selecting ADMIN must not immediately persist access');
@@ -81,5 +82,22 @@ export async function runAdminUserUsability(){
  assert.equal(host.querySelectorAll('tbody tr').length,1,'full name filters immediately');assert.match(host.querySelector('tbody tr')!.textContent!,/linked-verified/);
  await click(button('Очистить'));assert.equal(host.querySelectorAll('tbody tr').length,4);
  assert.equal(emailFilter.value,'ALL');assert.equal(profileFilter.value,'ALL');
+ (globalThis as any).__userRecords.find((row:any)=>row.id==='u2').regionalStaffDraft={role:'JUDGE',countryCode:'BY',seriesCode:'USD_BY',stageId:'sample-stage',series:{code:'USD_BY',kind:'NATIONAL',countryCode:'BY',country:{code:'BY',name:'Беларусь'}}};
+ (globalThis as any).__userRecords.find((row:any)=>row.id==='u3').regionalStaffDraft={role:'PARTNER',countryCode:'RU',seriesCode:'RU',stageId:null,series:{code:'RU',kind:'NATIONAL',countryCode:'RU',country:{code:'RU',name:'Россия'}}};
+ (globalThis as any).__userRecords.find((row:any)=>row.id==='u4').regionalStaffDraft=null;
+ await act(async()=>root.render(<Harness canPlanRegionalStaff/>));await flush();
+ await click(host.querySelector('[aria-label="Обновить список пользователей"]') as HTMLElement);
+ const regionRole=host.querySelector('[aria-label="Фильтр региональной роли"]') as HTMLSelectElement;
+ const regionCountry=host.querySelector('[aria-label="Фильтр страны назначения"]') as HTMLSelectElement;
+ await choose(regionRole,'JUDGE');assert.equal(host.querySelectorAll('tbody tr').length,1);assert.match(host.querySelector('tbody tr')!.textContent!,/Судья · Беларусь/);assert.match(host.querySelector('tbody tr')!.textContent!,/Этап требует сверки/);
+ await choose(regionCountry,'RU');assert.equal(host.querySelectorAll('tbody tr').length,0);
+ await click(button('Сбросить фильтры пользователей'));assert.equal(host.querySelectorAll('tbody tr').length,4);
+ await choose(regionCountry,'BY');await choose(regionRole,'NONE');assert.equal(regionCountry.value,'');assert.equal(regionCountry.disabled,true);assert.equal(host.querySelectorAll('tbody tr').length,1);
+ await click(button('Сбросить фильтры пользователей'));
+
+ const regional=host.querySelector('[aria-label="Региональная роль и страна linked-verified@usd.test"]') as HTMLButtonElement;
+ assert.ok(regional,'central administrator has a direct role/country entry point');
+ await click(regional);assert.ok(host.querySelector('article h2'),'explicit assignment entry opens the user detail');
+ await click(button('К списку'));
  await act(async()=>root.unmount());host.remove();
 }

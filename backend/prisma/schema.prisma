@@ -18,6 +18,8 @@ model Role {
   createdAt   DateTime @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @db.Timestamptz(3)
   users       User[]
+  seriesRoleGrants UserSeriesRoleGrant[]
+  stageRoleGrants UserStageRoleGrant[]
 
   @@index([isSystem])
 }
@@ -29,6 +31,25 @@ model User {
   passwordHash             String
   name                     String?
   role                     UserRole                 @default(PARTICIPANT)
+  // Expand-only: keep existing authority unchanged; SCOPED is not activated yet.
+  // SQL CHECK User_sportAuthorityMode_admin_check requires permanent ADMIN to remain LEGACY_RU.
+  sportAuthorityMode       SportAuthorityMode       @default(LEGACY_RU)
+  seriesRoleGrants         UserSeriesRoleGrant[]
+  stageRoleGrants          UserStageRoleGrant[]
+  regionalStaffDraft       RegionalStaffAssignmentDraft?
+  regionalStaffActivationHolds RegionalStaffActivationHold[] @relation("RegionalStaffHoldTarget")
+  regionalStaffActivationActs RegionalStaffActivationHold[] @relation("RegionalStaffHoldActor")
+  regionalReadAuthorityRevision String? @db.Uuid
+  regionalStaffReadAuthorityReceipts RegionalStaffReadAuthority[] @relation("RegionalStaffReadTarget")
+  regionalStaffReadAuthorityActs RegionalStaffReadAuthority[] @relation("RegionalStaffReadActor")
+  regionalJudgeInspectionReceipts RegionalJudgeInspectionAuthority[] @relation("RegionalJudgeInspectionTarget")
+  regionalJudgeInspectionActs RegionalJudgeInspectionAuthority[] @relation("RegionalJudgeInspectionActor")
+  partnerEventDraftAuthorityReceipts PartnerEventDraftAuthority[] @relation("PartnerDraftAuthorityTarget")
+  partnerEventDraftAuthorityActs PartnerEventDraftAuthority[] @relation("PartnerDraftAuthorityActor")
+  partnerEventDraftReviewsOwned PartnerEventDraftReview[] @relation("PartnerDraftReviewOwner")
+  partnerEventDraftReviewsActed PartnerEventDraftReview[] @relation("PartnerDraftReviewActor")
+  partnerEventDraftProposals PartnerEventDraftProposal[]
+  partnerEventDraftOperations PartnerEventDraftOperation[]
   isActive                 Boolean                  @default(true)
   createdAt                DateTime                 @default(now()) @db.Timestamptz(3)
   updatedAt                DateTime                 @updatedAt @db.Timestamptz(3)
@@ -739,6 +760,60 @@ model PasswordResetToken {
   @@index([usedAt])
 }
 
+// Physical countries are separate from sports series (INT is not an ISO country).
+enum CompetitionSeriesKind {
+  NATIONAL
+  INTERNATIONAL
+}
+
+model Country {
+  code                 String                  @id @db.VarChar(2)
+  name                 String
+  currencyCode         String                  @db.VarChar(3)
+  // Deliberately null until the country tariff currency is explicitly configured.
+  currencyExponent     Int?
+  locales              String[]                @default([])
+  isEnabled            Boolean                 @default(false)
+  nationalSeries       CompetitionSeries?
+  hostedStages         Stage[]
+  eligibleSeasons      SeasonEligibleCountry[]
+  entryFeeParticipationCycles EntryFeeParticipationCycle[]
+  entryFeeTariffVersions CountryEntryFeeTariffVersion[]
+  stageEntryFeeTariffVersions StageEntryFeeTariffVersion[]
+  entryFeeTariffCurrents CountryEntryFeeTariffCurrent[]
+  stageEntryFeeTariffCurrents StageEntryFeeTariffCurrent[]
+  entryFeeTariffOperations EntryFeeTariffOperation[]
+
+  @@unique([code, currencyCode, currencyExponent], map: "Country_entry_fee_currency_key")
+}
+
+model CompetitionSeries {
+  code                 String                  @id @db.VarChar(32)
+  name                 String
+  kind                 CompetitionSeriesKind
+  countryCode          String?                 @unique @db.VarChar(2)
+  country              Country?                @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  isEnabled            Boolean                 @default(false)
+  seasons              Season[]
+  records              Record[]
+  userRoleGrants       UserSeriesRoleGrant[]
+  regionalStaffDrafts  RegionalStaffAssignmentDraft[]
+  partnerEventDraftProposals PartnerEventDraftProposal[]
+
+  @@unique([code, countryCode], map: "CompetitionSeries_regional_staff_scope_key")
+  entryFeeParticipationCycles EntryFeeParticipationCycle[]
+}
+
+model SeasonEligibleCountry {
+  seasonId             String
+  countryCode          String                  @db.VarChar(2)
+  season               Season                  @relation(fields: [seasonId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  country              Country                 @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([seasonId, countryCode])
+  @@index([countryCode])
+}
+
 model Season {
   id                String             @id @default(uuid())
   name              String
@@ -753,6 +828,18 @@ model Season {
   stages            Stage[]
   sportClassifications SeasonClassification[]
   activeFinal       SeasonActiveFinal?
+  // Nullable during expand-only migration; legacy readers remain RU-only.
+  seriesCode        String?            @db.VarChar(32)
+  series            CompetitionSeries? @relation(fields: [seriesCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  eligibleCountries SeasonEligibleCountry[]
+  // Draft configuration only; not an authority for admissions until validated.
+  qualificationRules Json?
+
+  entryFeeParticipationCycles EntryFeeParticipationCycle[]
+
+  partnerEventDraftProposals PartnerEventDraftProposal[]
+
+  @@index([seriesCode])
 }
 
 model Stage {
@@ -763,6 +850,11 @@ model Stage {
   city                 String?
   date                 DateTime
   startTimeMsk         String?
+  // The host country is independent from the series in which results count.
+  hostCountryCode      String?             @db.VarChar(2)
+  hostCountry          Country?            @relation(fields: [hostCountryCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  eventTimeZone        String?             @db.VarChar(64)
+  startsAt             DateTime?           @db.Timestamptz(3)
   description          String?
   venue                String?
   address              String?
@@ -794,14 +886,113 @@ model Stage {
   registrationNumbers   RegistrationNumber[]
   participantInspections ParticipantStageInspection[]
 
+  partnerEventDraftReview PartnerEventDraftReview?
   @@unique([seasonId, stageNumber])
   @@index([seasonId])
   @@index([date])
   @@index([registrationOpen])
   @@index([status])
+  @@index([hostCountryCode])
+  @@unique([id, hostCountryCode], map: "Stage_entry_fee_host_key")
+  @@unique([id, seasonId], map: "Stage_entry_fee_season_key")
+  entryFeeParticipationCycles EntryFeeParticipationCycle[]
+  entryFeeTariffVersions StageEntryFeeTariffVersion[]
+  entryFeeTariffCurrents StageEntryFeeTariffCurrent[]
+  entryFeeTariffOperations EntryFeeTariffOperation[]
   venueSyncAuthorizations VenueSyncAuthorization[]
   marketOfflineBatches MarketOfflineBatch[]
+  userRoleGrants       UserStageRoleGrant[]
+  regionalStaffDrafts  RegionalStaffAssignmentDraft[]
 
+}
+
+// Expand-only pricing. Version rows are append-only (SQL trigger); a pointer
+// represents the active complete policy, including an explicit disabled policy.
+// No implicit legacy amount, currency exponent, or fee cycle is created.
+model CountryEntryFeeTariffVersion {
+  id                   String   @id
+  countryCode          String   @db.VarChar(2)
+  revision             Int
+  currencyCode         String   @db.VarChar(3)
+  currencyExponent     Int
+  enabled              Boolean
+  baseMinor            BigInt
+  additionalClassMinor BigInt
+  createdAt            DateTime @default(now()) @db.Timestamptz(3)
+  country              Country  @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  currentPointers      CountryEntryFeeTariffCurrent[]
+  participationCycles EntryFeeParticipationCycle[]
+
+  @@unique([countryCode, revision], map: "CountryEntryFeeTariffVersion_revision_key")
+  @@unique([id, countryCode, currencyCode, currencyExponent], map: "CountryEntryFeeTariffVersion_scope_key")
+}
+
+model StageEntryFeeTariffVersion {
+  id                   String   @id
+  stageId              String
+  countryCode          String   @db.VarChar(2)
+  revision             Int
+  currencyCode         String   @db.VarChar(3)
+  currencyExponent     Int
+  enabled              Boolean
+  baseMinor            BigInt
+  additionalClassMinor BigInt
+  createdAt            DateTime @default(now()) @db.Timestamptz(3)
+  stage                Stage    @relation(fields: [stageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  country              Country  @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  currentPointers      StageEntryFeeTariffCurrent[]
+  participationCycles EntryFeeParticipationCycle[]
+
+  @@unique([stageId, revision], map: "StageEntryFeeTariffVersion_revision_key")
+  @@unique([id, stageId, countryCode, currencyCode, currencyExponent], map: "StageEntryFeeTariffVersion_scope_key")
+  @@index([countryCode], map: "StageEntryFeeTariffVersion_countryCode_idx")
+}
+
+model CountryEntryFeeTariffCurrent {
+  countryCode      String @id @db.VarChar(2)
+  versionId        String
+  currencyCode     String @db.VarChar(3)
+  currencyExponent Int
+  country          Country @relation(fields: [countryCode, currencyCode, currencyExponent], references: [code, currencyCode, currencyExponent], onDelete: Restrict, onUpdate: Restrict, map: "CountryEntryFeeTariffCurrent_currency_fkey")
+  version          CountryEntryFeeTariffVersion @relation(fields: [versionId, countryCode, currencyCode, currencyExponent], references: [id, countryCode, currencyCode, currencyExponent], onDelete: Restrict, onUpdate: Restrict, map: "CountryEntryFeeTariffCurrent_version_fkey")
+}
+
+model StageEntryFeeTariffCurrent {
+  stageId          String @id
+  countryCode      String @db.VarChar(2)
+  versionId        String
+  currencyCode     String @db.VarChar(3)
+  currencyExponent Int
+  stage            Stage @relation(fields: [stageId, countryCode], references: [id, hostCountryCode], onDelete: Restrict, onUpdate: Restrict, map: "StageEntryFeeTariffCurrent_host_fkey")
+  country          Country @relation(fields: [countryCode, currencyCode, currencyExponent], references: [code, currencyCode, currencyExponent], onDelete: Restrict, onUpdate: Restrict, map: "StageEntryFeeTariffCurrent_currency_fkey")
+  version          StageEntryFeeTariffVersion @relation(fields: [versionId, stageId, countryCode, currencyCode, currencyExponent], references: [id, stageId, countryCode, currencyCode, currencyExponent], onDelete: Restrict, onUpdate: Restrict, map: "StageEntryFeeTariffCurrent_version_fkey")
+
+  @@index([countryCode], map: "StageEntryFeeTariffCurrent_countryCode_idx")
+}
+
+// Permanent idempotency receipt, independent of the mutable/deletable general audit log.
+// SQL-only checks and trigger validate target and referenced immutable versions.
+model EntryFeeTariffOperation {
+  id                       String   @id
+  actorId                  String
+  scopeKind                String   @db.VarChar(8)
+  mode                     String   @db.VarChar(8)
+  countryCode              String   @db.VarChar(2)
+  stageId                  String?
+  seasonId                 String?
+  seriesCode               String?  @db.VarChar(32)
+  currencyCode             String   @db.VarChar(3)
+  currencyExponent         Int
+  requestDigest            String   @db.VarChar(64)
+  expectedCurrentVersionId String?
+  originalVersionId        String?
+  resultVersionId          String?
+  createdAt                DateTime @default(now()) @db.Timestamptz(3)
+  country                  Country @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  stage                    Stage? @relation(fields: [stageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([countryCode, createdAt])
+  @@index([stageId, createdAt])
 }
 
 model StageMetadata {
@@ -944,6 +1135,9 @@ model Registration {
 
   // Keep the composite unique key required by Prisma's generated client.
   // Cancelled rows receive a negative archival number so positive sticker numbers can be reused.
+  entryFeeParticipationCycles EntryFeeParticipationCycle[]
+
+  @@unique([id, stageId, carId], map: "Registration_entry_fee_scope_key")
   @@unique([stageId, participantNumber])
   @@unique([stageId, carId])
   @@index([configurationVersionId])
@@ -953,6 +1147,147 @@ model Registration {
   @@index([carId])
   @@index([status])
   @@index([source])
+}
+
+// Financial evidence is independent of inspection PASS and current tariff edits.
+// Existing registrations have no participation cycle until an authorized flow
+// explicitly freezes a quote; no historical amounts or receipts are inferred.
+enum EntryFeeCycleSource {
+  PRE_REGISTRATION
+  ON_SITE
+}
+
+enum EntryFeePolicySource {
+  COUNTRY
+  STAGE
+}
+
+enum EntryFeeCycleStatus {
+  ACTIVE
+  CANCELLED
+  ARCHIVED
+}
+
+enum EntryFeeAssessmentSource {
+  REGISTRATION
+  CLASS_CHANGE
+}
+
+enum EntryFeeReceiptKind {
+  COLLECTION
+  CORRECTION_REVERSAL
+  REFUND
+}
+
+enum EntryFeeTender {
+  CASH
+  CARD
+  BANK_TRANSFER
+  OTHER
+}
+
+model EntryFeeParticipationCycle {
+  id                     String @id
+  registrationId         String
+  cycleNumber            Int
+  stageId                String
+  seasonId               String
+  carId                  String
+  seriesCode             String @db.VarChar(32)
+  countryCode            String @db.VarChar(2)
+  currencyCode           String @db.VarChar(3)
+  currencyExponent       Int
+  source                 EntryFeeCycleSource
+  policySource           EntryFeePolicySource
+  countryTariffVersionId String?
+  stageTariffVersionId   String?
+  createdAt              DateTime @default(now()) @db.Timestamptz(3)
+  registration           Registration @relation(fields: [registrationId, stageId, carId], references: [id, stageId, carId], onDelete: Restrict, onUpdate: Restrict, map: "EntryFeeCycle_registration_fkey")
+  stage                  Stage @relation(fields: [stageId, seasonId], references: [id, seasonId], onDelete: Restrict, onUpdate: Restrict, map: "EntryFeeCycle_stage_fkey")
+  season                 Season @relation(fields: [seasonId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "EntryFeeCycle_season_fkey")
+  series                 CompetitionSeries @relation(fields: [seriesCode], references: [code], onDelete: Restrict, onUpdate: Restrict, map: "EntryFeeCycle_series_fkey")
+  country                Country @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Restrict, map: "EntryFeeCycle_country_fkey")
+  countryPolicy          CountryEntryFeeTariffVersion? @relation(fields: [countryTariffVersionId, countryCode, currencyCode, currencyExponent], references: [id, countryCode, currencyCode, currencyExponent], onDelete: Restrict, onUpdate: Restrict, map: "EntryFeeCycle_country_policy_fkey")
+  stagePolicy            StageEntryFeeTariffVersion? @relation(fields: [stageTariffVersionId, stageId, countryCode, currencyCode, currencyExponent], references: [id, stageId, countryCode, currencyCode, currencyExponent], onDelete: Restrict, onUpdate: Restrict, map: "EntryFeeCycle_stage_policy_fkey")
+  assessments            EntryFeeAssessment[]
+  // One durable state/current-assessment row per cycle; partial active unique
+  // index is SQL-only, so a superseded/cancelled cycle cannot be reused.
+  state                  EntryFeeCycleState?
+
+  @@unique([registrationId, cycleNumber], map: "EntryFeeCycle_number_key")
+  @@unique([id, registrationId], map: "EntryFeeCycle_registration_key")
+  @@index([stageId, seriesCode], map: "EntryFeeCycle_stage_series_idx")
+  @@index([seasonId], map: "EntryFeeCycle_season_idx")
+  @@index([countryCode], map: "EntryFeeCycle_country_idx")
+  @@index([seriesCode], map: "EntryFeeCycle_series_idx")
+  @@index([countryTariffVersionId], map: "EntryFeeCycle_country_policy_idx")
+  @@index([stageTariffVersionId], map: "EntryFeeCycle_stage_policy_idx")
+}
+
+model EntryFeeAssessment {
+  id                   String @id
+  cycleId              String
+  revision             Int
+  source               EntryFeeAssessmentSource
+  quoteVersion         Int
+  quoteDigest          String @db.VarChar(64)
+  classIds             String[]
+  baseMinor            BigInt
+  additionalClassMinor BigInt
+  totalMinor           BigInt
+  createdByActorId     String
+  createdAt            DateTime @default(now()) @db.Timestamptz(3)
+  cycle                EntryFeeParticipationCycle @relation(fields: [cycleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  currentState         EntryFeeCycleState[]
+  receipts             EntryFeeReceipt[]
+
+  @@unique([cycleId, revision], map: "EntryFeeAssessment_revision_key")
+  @@unique([id, cycleId, revision], map: "EntryFeeAssessment_scope_key")
+}
+
+model EntryFeeCycleState {
+  cycleId              String @id
+  registrationId       String
+  currentAssessmentId  String
+  currentRevision      Int
+  status               EntryFeeCycleStatus
+  closedAt             DateTime? @db.Timestamptz(3)
+  closedByActorId      String?
+  closeReason          String?
+  cycle                EntryFeeParticipationCycle @relation(fields: [cycleId, registrationId], references: [id, registrationId], onDelete: Restrict, onUpdate: Restrict, map: "EntryFeeState_cycle_fkey")
+  currentAssessment    EntryFeeAssessment @relation(fields: [currentAssessmentId, cycleId, currentRevision], references: [id, cycleId, revision], onDelete: Restrict, onUpdate: Restrict, map: "EntryFeeState_assessment_fkey")
+
+  @@index([registrationId, status], map: "EntryFeeState_registration_status_idx")
+  @@unique([cycleId, registrationId], map: "EntryFeeState_cycle_registration_key")
+}
+
+model EntryFeeReceipt {
+  id                   String @id
+  operationId          String @unique(map: "EntryFeeReceipt_operation_key")
+  requestDigest        String @db.VarChar(64)
+  cycleId              String
+  assessmentId         String
+  assessmentRevision   Int
+  kind                 EntryFeeReceiptKind
+  amountMinor          BigInt
+  actorId              String
+  tender               EntryFeeTender?
+  occurredAt           DateTime? @db.Timestamptz(3)
+  evidenceRef          String?
+  reason               String?
+  originalCollectionId String?
+  originalKind         EntryFeeReceiptKind?
+  recordedAt           DateTime @default(now()) @db.Timestamptz(3)
+  // Evidence references one exact assessment and, for reversal/refund, one
+  // actual original collection in the same cycle. Currency is cycle-frozen.
+  assessment           EntryFeeAssessment @relation(fields: [assessmentId, cycleId, assessmentRevision], references: [id, cycleId, revision], onDelete: Restrict, onUpdate: Restrict, map: "EntryFeeReceipt_assessment_fkey")
+  originalCollection   EntryFeeReceipt? @relation("EntryFeeOriginalCollection", fields: [originalCollectionId, cycleId, originalKind], references: [id, cycleId, kind], onDelete: Restrict, onUpdate: Restrict, map: "EntryFeeReceipt_original_fkey")
+  adjustments          EntryFeeReceipt[] @relation("EntryFeeOriginalCollection")
+
+  @@unique([id, cycleId, kind], map: "EntryFeeReceipt_original_key")
+  @@index([cycleId, recordedAt], map: "EntryFeeReceipt_cycle_recorded_idx")
+  @@index([assessmentId], map: "EntryFeeReceipt_assessment_idx")
+  @@index([originalCollectionId], map: "EntryFeeReceipt_original_idx")
 }
 
 model RegistrationNumber {
@@ -1090,6 +1425,8 @@ model Result {
 model Record {
   id            String     @id @default(uuid())
   classId       String
+  // Nullable until proven legacy provenance is backfilled and all writers are scoped.
+  seriesCode    String?    @db.VarChar(32)
   seasonId      String?
   stageId       String?
   participantId String?
@@ -1103,6 +1440,7 @@ model Record {
   notes         String?
   createdAt     DateTime   @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime   @updatedAt @db.Timestamptz(3)
+  series        CompetitionSeries? @relation(fields: [seriesCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
   class         Class      @relation(fields: [classId], references: [id])
   result        Result?    @relation(fields: [resultId], references: [id])
   stage         Stage?     @relation(fields: [stageId], references: [id])
@@ -1110,6 +1448,7 @@ model Record {
   @@unique([resultId])
   @@index([classId])
   @@index([classId, isCurrent])
+  @@index([seriesCode, classId, isCurrent])
   @@index([seasonId])
   @@index([stageId])
   @@index([participantId])
@@ -1483,6 +1822,281 @@ enum ComponentCatalogRequestStatus {
 enum UserRole {
   ADMIN
   PARTICIPANT
+}
+
+// Expansion is inert until the authority-aware authentication and service
+// gates are deployed. Do not populate SCOPED or any grants in this migration.
+enum SportAuthorityMode {
+  LEGACY_RU
+  SCOPED
+}
+
+model UserSeriesRoleGrant {
+  userId String
+  seriesCode String @db.VarChar(32)
+  roleId String
+  grantedAt DateTime @default(now()) @db.Timestamptz(3)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  series CompetitionSeries @relation(fields: [seriesCode], references: [code], onDelete: Cascade, onUpdate: Restrict)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([userId, seriesCode, roleId])
+  @@index([seriesCode, roleId])
+  @@index([roleId])
+}
+
+model UserStageRoleGrant {
+  userId String
+  stageId String
+  roleId String
+  grantedAt DateTime @default(now()) @db.Timestamptz(3)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  stage Stage @relation(fields: [stageId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([userId, stageId, roleId])
+  @@index([stageId, roleId])
+  @@index([roleId])
+}
+
+// Central planning only. No relation to effective Role or authority grants.
+// One draft per user; stage FK is restrictive (never broaden to the country
+// if a specific stage disappears), user erasure cascades.
+enum RegionalStaffDraftRole {
+  PARTNER
+  JUDGE
+}
+
+model RegionalStaffAssignmentDraft {
+  userId String @id
+  role RegionalStaffDraftRole
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  stageId String?
+  revision String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  series CompetitionSeries @relation(fields: [seriesCode, countryCode], references: [code, countryCode], onDelete: Restrict, onUpdate: Restrict, map: "RegionalStaffAssignmentDraft_series_scope_fkey")
+  stage Stage? @relation(fields: [stageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([seriesCode, countryCode])
+  @@index([stageId])
+}
+
+// Durable chronological preparation/cancellation receipts, never effective authority.
+enum RegionalStaffActivationHoldKind {
+  PREPARED_HOLD
+  CANCELLED_HOLD
+}
+
+model RegionalStaffActivationHold {
+  operationId String @id @db.Uuid
+  userId String
+  actorId String?
+  generation Int
+  kind RegionalStaffActivationHoldKind
+  previousOperationId String? @db.Uuid
+  previousReceiptDigest String? @db.Char(64)
+  role RegionalStaffDraftRole
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  stageId String?
+  draftRevision String @db.Uuid
+  policyDigest String @db.Char(64)
+  requestDigest String @db.Char(64)
+  sessionObservationDigest String @db.Char(64)
+  observedSessionCount Int
+  observedFamilyCount Int
+  receiptDigest String @db.Char(64)
+  createdAt DateTime @db.Timestamptz(3)
+  user User @relation("RegionalStaffHoldTarget", fields:[userId], references:[id], onDelete:Cascade, onUpdate:Restrict)
+  actor User? @relation("RegionalStaffHoldActor", fields:[actorId], references:[id], onDelete:SetNull, onUpdate:Restrict)
+
+  @@unique([userId,generation])
+  @@index([actorId])
+}
+
+// Exact active calendar-read receipt, never global Role or write authority.
+enum RegionalStaffReadAuthorityKind {
+  ACTIVE_READ_ONLY
+  REVOKED_READ_ONLY
+}
+
+model RegionalStaffReadAuthority {
+  operationId String @id @db.Uuid
+  userId String
+  actorId String?
+  generation Int
+  kind RegionalStaffReadAuthorityKind
+  previousOperationId String? @db.Uuid
+  previousReceiptDigest String? @db.Char(64)
+  holdOperationId String @db.Uuid
+  holdReceiptDigest String @db.Char(64)
+  role RegionalStaffDraftRole
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  stageId String?
+  draftRevision String @db.Uuid
+  readPolicyDigest String @db.Char(64)
+  activationReleaseSha String @db.Char(40)
+  requestDigest String @db.Char(64)
+  revokedSessionCount Int
+  receiptDigest String @db.Char(64)
+  createdAt DateTime @db.Timestamptz(3)
+  user User @relation("RegionalStaffReadTarget", fields:[userId], references:[id], onDelete:Cascade, onUpdate:Restrict)
+  actor User? @relation("RegionalStaffReadActor", fields:[actorId], references:[id], onDelete:SetNull, onUpdate:Restrict)
+
+  @@unique([userId,generation])
+  @@index([actorId])
+}
+
+
+// Exact stage-only vehicle inspection creation, independently activated.
+enum RegionalJudgeInspectionAuthorityKind {
+  ACTIVE_INSPECTION_CREATE
+  REVOKED_INSPECTION_CREATE
+}
+
+model RegionalJudgeInspectionAuthority {
+  operationId String @id @db.Uuid
+  userId String
+  actorId String?
+  generation Int
+  kind RegionalJudgeInspectionAuthorityKind
+  previousOperationId String? @db.Uuid
+  previousReceiptDigest String? @db.Char(64)
+  calendarOperationId String @db.Uuid
+  calendarReceiptDigest String @db.Char(64)
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  stageId String
+  draftRevision String @db.Uuid
+  policyDigest String @db.Char(64)
+  activationReleaseSha String @db.Char(40)
+  requestDigest String @db.Char(64)
+  revokedSessionCount Int
+  receiptDigest String @db.Char(64)
+  createdAt DateTime @db.Timestamptz(3)
+  user User @relation("RegionalJudgeInspectionTarget", fields:[userId], references:[id], onDelete:Cascade, onUpdate:Restrict)
+  actor User? @relation("RegionalJudgeInspectionActor", fields:[actorId], references:[id], onDelete:SetNull, onUpdate:Restrict)
+
+  @@unique([userId,generation])
+  @@index([actorId])
+}
+
+// Proposal-only delegated capability, separate from calendar read and Stage.
+enum PartnerEventDraftAuthorityKind {
+  ACTIVE_DRAFT_ONLY
+  REVOKED_DRAFT_ONLY
+}
+enum PartnerEventDraftOperationKind {
+  CREATE
+  EDIT
+}
+model PartnerEventDraftAuthority {
+  operationId String @id @db.Uuid
+  userId String
+  actorId String?
+  generation Int
+  kind PartnerEventDraftAuthorityKind
+  previousOperationId String? @db.Uuid
+  previousReceiptDigest String? @db.Char(64)
+  calendarOperationId String @db.Uuid
+  calendarReceiptDigest String @db.Char(64)
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  draftRevision String @db.Uuid
+  policyDigest String @db.Char(64)
+  activationReleaseSha String @db.Char(40)
+  requestDigest String @db.Char(64)
+  revokedSessionCount Int
+  receiptDigest String @db.Char(64)
+  createdAt DateTime @db.Timestamptz(3)
+  user User @relation("PartnerDraftAuthorityTarget",fields:[userId],references:[id],onDelete:Cascade,onUpdate:Restrict)
+  actor User? @relation("PartnerDraftAuthorityActor",fields:[actorId],references:[id],onDelete:SetNull,onUpdate:Restrict)
+  @@unique([userId,generation])
+  @@index([actorId])
+}
+model PartnerEventDraftProposal {
+  id String @id @db.Uuid
+  ownerId String
+  seasonId String
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  authorityOperationId String @db.Uuid
+  name String @db.VarChar(160)
+  city String? @db.VarChar(120)
+  calendarDate DateTime @db.Date
+  revision String @db.Uuid
+  generation Int
+  lastOperationId String @db.Uuid
+  receiptDigest String @db.Char(64)
+  createdAt DateTime @db.Timestamptz(3)
+  updatedAt DateTime @db.Timestamptz(3)
+  owner User @relation(fields:[ownerId],references:[id],onDelete:Cascade,onUpdate:Restrict)
+  season Season @relation(fields:[seasonId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  series CompetitionSeries @relation(fields:[seriesCode,countryCode],references:[code,countryCode],onDelete:Restrict,onUpdate:Restrict,map:"PartnerEventDraftProposal_series_scope_fkey")
+  operations PartnerEventDraftOperation[]
+  review PartnerEventDraftReview?
+  @@index([ownerId])
+  @@index([seasonId])
+  @@index([seriesCode,countryCode],map:"PartnerEventDraftProposal_series_scope_idx")
+}
+model PartnerEventDraftOperation {
+  operationId String @id @db.Uuid
+  proposalId String @db.Uuid
+  ownerId String
+  kind PartnerEventDraftOperationKind
+  authorityOperationId String @db.Uuid
+  seasonId String
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  generation Int
+  previousRevision String? @db.Uuid
+  previousReceiptDigest String? @db.Char(64)
+  revision String @db.Uuid
+  name String @db.VarChar(160)
+  city String? @db.VarChar(120)
+  calendarDate DateTime @db.Date
+  requestDigest String @db.Char(64)
+  receiptDigest String @db.Char(64)
+  createdAt DateTime @db.Timestamptz(3)
+  owner User @relation(fields:[ownerId],references:[id],onDelete:Cascade,onUpdate:Restrict)
+  proposal PartnerEventDraftProposal @relation(fields:[proposalId],references:[id],onDelete:Cascade,onUpdate:Restrict)
+  @@unique([proposalId,generation])
+  @@index([ownerId])
+}
+
+enum PartnerEventDraftReviewDecision {
+  APPROVED_DRAFT
+  REJECTED
+}
+model PartnerEventDraftReview {
+  operationId String @id @db.Uuid
+  proposalId String @unique @db.Uuid
+  ownerId String
+  reviewerId String?
+  decision PartnerEventDraftReviewDecision
+  proposalRevision String @db.Uuid
+  proposalGeneration Int
+  proposalReceiptDigest String @db.Char(64)
+  authorityOperationId String @db.Uuid
+  seasonId String
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  stageId String? @unique
+  stageNumber Int?
+  stageUpdatedAt DateTime? @db.Timestamptz(3)
+  reason String? @db.VarChar(1000)
+  releaseSha String @db.Char(40)
+  requestDigest String @db.Char(64)
+  receiptDigest String @db.Char(64)
+  createdAt DateTime @db.Timestamptz(3)
+  proposal PartnerEventDraftProposal @relation(fields:[proposalId],references:[id],onDelete:Cascade,onUpdate:Restrict)
+  owner User @relation("PartnerDraftReviewOwner",fields:[ownerId],references:[id],onDelete:Cascade,onUpdate:Restrict)
+  reviewer User? @relation("PartnerDraftReviewActor",fields:[reviewerId],references:[id],onDelete:SetNull,onUpdate:Restrict)
+  stage Stage? @relation(fields:[stageId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  @@index([ownerId])
+  @@index([reviewerId])
 }
 
 enum RegistrationSource {

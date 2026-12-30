@@ -1,3 +1,6 @@
+import {freshInspectionEvidence,inspectionConflict,inspectionTransactionConflict,setInspectionLockTimeout} from '../common/inspection-concurrency';
+import {assertFreshRawStageMutationAllowed,lockRawMutationStages} from '../entry-fees/entry-fee-mutation-guard';
+import { russianStageWhere } from '../common/sporting-scope';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { Prisma } from '../generated/prisma/client';
@@ -53,7 +56,7 @@ export class BassRaceTextImportService {
     }
 
     const stage = await tx.stage.findUnique({
-      where: { id: stageId },
+      where: { id: stageId,AND:[russianStageWhere()] },
       select: { id: true, seasonId: true, status: true, isDeleted: true },
     });
     if (!stage || stage.isDeleted) throw new NotFoundException('Этап не найден');
@@ -242,14 +245,27 @@ export class BassRaceTextImportService {
     if (!/^[0-9a-f]{64}$/i.test(previewHash ?? '')) throw new BadRequestException('Сначала проверьте текст протокола');
 
     return this.prisma.$transaction(async tx => {
+      await setInspectionLockTimeout(tx);
       // Serializes concurrent imports of the same stage, then rechecks all registrations/results.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'bassrace-import:' + stageId}))`;
+      await lockRawMutationStages(tx,[stageId]);
       const preview = await this.snapshot(tx, stageId, text);
       if (preview.previewHash !== previewHash) {
         throw new ConflictException('Данные изменились после предварительной проверки. Проверьте протокол заново.');
       }
       if (!preview.canCommit) throw new ConflictException('Протокол содержит ошибки. Ничего не импортировано.');
+      // Same BassRace -> stage -> sorted registration ordering as inspection.
+      // A Serializable snapshot acquired before a mutex wait can be stale.
+      // Rebuild the exact preview independently under these held mutexes, before writes.
+      const targetIds=[...new Set(preview.rows.filter(r=>r.status==='READY').map(r=>r.registrationId!))].sort();
+      for(const registrationId of targetIds)await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${registrationId}))`;
+      if(targetIds.length){
+        const fresh=await freshInspectionEvidence(this.prisma,current=>this.snapshot(current,stageId,text));
+        if(!fresh.canCommit||fresh.previewHash!==preview.previewHash)throw inspectionConflict();
+      }
 
+
+      if(preview.classUpdates.length)await assertFreshRawStageMutationAllowed(this.prisma,tx,stageId);
       // Apply the complete assignment before writing any result.
       for (const update of preview.classUpdates) {
         await tx.registrationClass.update({ where: { id: update.id }, data: update.data });
@@ -292,6 +308,6 @@ export class BassRaceTextImportService {
         });
       }
       return { success: true, importedCount: preview.readyCount, unchangedCount: preview.alreadyCount, classChangeCount: preview.classChangeCount };
-    }, { isolationLevel: 'Serializable', timeout: 30000 });
+    }, { isolationLevel: 'Serializable', timeout: 30000 }).catch(inspectionTransactionConflict);
   }
 }

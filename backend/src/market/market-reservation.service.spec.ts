@@ -177,7 +177,7 @@ function configureEvent(tx:ReturnType<typeof fixture>['tx']){
 test('cancelled event rolls back before order, inventory and movements; no fallback is chosen',async()=>{
  const {tx,service}=fixture();configureEvent(tx);tx.$stageRows.mockResolvedValueOnce([]);
  await expect(service.reserve(actor,eventReserve)).rejects.toMatchObject({response:{code:'MARKET_RECEIVING_UNAVAILABLE'}});
- expect(tx.$stageRows).toHaveBeenCalledWith(expect.stringContaining("status='PUBLISHED' FOR SHARE"),'published-event');
+ expect(tx.$stageRows).toHaveBeenCalledWith(expect.stringMatching(/JOIN "Season" s ON s\.id=g\."seasonId".*g\.status='PUBLISHED'.*s\."seriesCode" IS NULL.*s\."seriesCode"='RU'.*FOR SHARE OF g/),'published-event');
  expect(tx.marketInventory.findMany).not.toHaveBeenCalled();expect(tx.marketOrder.create).not.toHaveBeenCalled();
  expect(tx.marketStockMovement.create).not.toHaveBeenCalled();
 });
@@ -369,4 +369,11 @@ test('expiry locks and keeps a hold if provider payment starts after sweep selec
  expect(tx.marketOrder.updateMany).not.toHaveBeenCalled();
  expect(tx.marketStockMovement.create).not.toHaveBeenCalled();
  expect(tx.$queryRaw).toHaveBeenCalledWith(expect.arrayContaining(['SELECT id FROM "MarketOrder" WHERE id=',' FOR UPDATE']),order.id);
+});
+
+test.each(['KZ','INT'])('foreign series %s cannot create stock hold even when CMS and sandbox agree',async(series)=>{
+ const {tx,service}=fixture();configureEvent(tx);
+ tx.$stageRows.mockImplementation(async(statement:string)=>statement.includes('JOIN "Season" s')&&statement.includes('"seriesCode" IS NULL')&&statement.includes('"seriesCode"=\'RU\'')&&series!=='RU'?[]:[{id:'published-event'}]);
+ await expect(service.reserve(actor,eventReserve)).rejects.toMatchObject({response:{code:'MARKET_RECEIVING_UNAVAILABLE'}});
+ expect(tx.marketInventory.findMany).not.toHaveBeenCalled();expect(tx.marketOrder.create).not.toHaveBeenCalled();expect(tx.marketStockMovement.create).not.toHaveBeenCalled();
 });

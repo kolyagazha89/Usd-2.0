@@ -1,4 +1,6 @@
+import {requireRussianSportScope} from '../common/sporting-scope';
 import {
+  BadRequestException,
   Body,
   Req,
   Controller,
@@ -13,6 +15,13 @@ import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { DisqualificationsService } from './disqualifications.service';
 import { Roles } from '../auth/roles.decorator';
 import { CreateDisqualificationDto, RevokeDisqualificationDto } from './dto/disqualification.dto';
+
+// `scope` is the sanction kind, not a series/country. An explicit sportSeries
+// is only a capability assertion; it never narrows a global FORMAT sanction.
+function requireSanctionSportSeries(query:Record<string,unknown>={}) {
+  if(Object.keys(query).some(key=>key!=='sportSeries'&&/^sportSeries(?:$|\[|\.)/i.test(key)))throw new BadRequestException('Неверный параметр спортивной серии');
+  requireRussianSportScope(query.sportSeries);
+}
 
 @Controller('disqualifications')
 @Roles('ADMIN')
@@ -49,7 +58,9 @@ export class DisqualificationsController {
 
     @Query('search')
     search?: string,
+    @Query() sportQuery: Record<string,unknown>={},
   ) {
+    requireSanctionSportSeries(sportQuery);
     return this.disqualificationsService.findAll({
       participantId,
       scope,
@@ -67,7 +78,9 @@ export class DisqualificationsController {
 
     @Param('stageId')
     stageId: string,
+    @Query() sportQuery: Record<string,unknown>={},
   ) {
+    requireSanctionSportSeries(sportQuery);
     return this.disqualificationsService.getActiveForParticipantAtStage(
       participantId,
       stageId,
@@ -78,7 +91,9 @@ export class DisqualificationsController {
   getResultDisqualifications(
     @Param('resultId')
     resultId: string,
+    @Query() sportQuery: Record<string,unknown>={},
   ) {
+    requireSanctionSportSeries(sportQuery);
     return this.disqualificationsService.getResultDisqualifications(
       resultId,
     );
@@ -88,7 +103,9 @@ export class DisqualificationsController {
   findOne(
     @Param('id')
     id: string,
+    @Query() sportQuery: Record<string,unknown>={},
   ) {
+    requireSanctionSportSeries(sportQuery);
     return this.disqualificationsService.findOne(id);
   }
 
@@ -97,7 +114,9 @@ export class DisqualificationsController {
   create(
     @Req() request: AuthenticatedRequest,
     @Body() body: CreateDisqualificationDto,
+    @Query() sportQuery: Record<string,unknown>={},
   ) {
+    requireSanctionSportSeries(sportQuery);
     return this.disqualificationsService.create({ ...body, issuedByUserId: request.user.sub });
   }
 
@@ -110,7 +129,9 @@ export class DisqualificationsController {
     @Req() request: AuthenticatedRequest,
 
     @Body() body: RevokeDisqualificationDto,
+    @Query() sportQuery: Record<string,unknown>={},
   ) {
+    requireSanctionSportSeries(sportQuery);
     return this.disqualificationsService.revoke(id, {
       ...body,
       revokedByUserId: request.user.sub,

@@ -1,3 +1,4 @@
+import {russianStageWhere} from '../common/sporting-scope';
 import {assertOrdinaryInventoriesHaveNoMarkedUnits} from './market-marking-policy';
 import {createHash,createPrivateKey,createPublicKey,randomUUID} from 'node:crypto';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
@@ -54,7 +55,7 @@ export class MarketCustodyService{
  async options(actor:Actor,point?:string){
   admin(actor);
   const stageId=process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID||'';
-  const stage=stageId?await this.db.stage.findFirst({where:{id:stageId,isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},
+  const stage=stageId?await this.db.stage.findFirst({where:{id:stageId,...russianStageWhere(),isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},
    select:{id:true,name:true}}):null;
   if(!stage||!point)return {stage,items:[],simulation:true};
   const warehouseId=marketKey(point);
@@ -85,7 +86,7 @@ export class MarketCustodyService{
     throw new BadRequestException('Укажите окончание тестовой смены: от 5 секунд до 12 часов.');
    }
    const [stage,point,orders]=await Promise.all([
-    tx.stage.findFirst({where:{id:stageId,isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},select:{id:true}}),
+    tx.stage.findFirst({where:{id:stageId,...russianStageWhere(),isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},select:{id:true}}),
     tx.marketWarehouse.findFirst({where:{id:warehouseId,isActive:true},select:{id:true}}),
     tx.marketOrder.findMany({where:{id:{in:ids}},select,orderBy:{id:'asc'}}),
    ]);

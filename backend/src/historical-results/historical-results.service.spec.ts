@@ -1,3 +1,4 @@
+import {russianResultWhere} from '../common/sporting-scope';
 import { jest } from '@jest/globals';
 
 import { HistoricalResultsService } from './historical-results.service';
@@ -7,6 +8,7 @@ describe('HistoricalResultsService', () => {
   const records: any = {
     createFromResultIfEligible: jest.fn(),
     syncAfterResultUpdate: jest.fn(),
+    lockRecordPair:jest.fn().mockResolvedValue(undefined),
   };
   const ranking: any = { recalculateByStageClass: jest.fn() };
 
@@ -24,7 +26,7 @@ describe('HistoricalResultsService', () => {
     const response=await new HistoricalResultsService(prisma,records,ranking).findAllAdmin({season:'2025',page:'2',limit:'50',status:'PENDING'});
     expect(response).toEqual({items:[{id:'r1'}],total:151,pending:101,seasons:['2026','2025'],page:2,limit:50});
     const query=prisma.result.findMany.mock.calls[0][0];expect(query.take).toBe(50);expect(query.skip).toBe(50);
-    expect(query.where).toEqual({isHistorical:true,verificationStatus:'PENDING',registration:{stage:{season:{year:2025}}}});
+    expect(query.where).toEqual({AND:[russianResultWhere()],isHistorical:true,verificationStatus:'PENDING',registration:{stage:{season:{year:2025}}}});
     expect(query.include).toBeUndefined();expect(query.select.registration.select.configurationSnapshot).toBeUndefined();expect(query.select.registration.select.stage.select.rulesSnapshot).toBeUndefined();
     expect(query.select.registration.select.participant.select.phone).toBeUndefined();
   });
@@ -38,13 +40,13 @@ describe('HistoricalResultsService', () => {
     prisma.$transaction.mockImplementation(async(fn:any)=>fn(tx));records.recalculateCurrentRecord=jest.fn().mockResolvedValue([]);ranking.recalculateByStageClass.mockResolvedValue([]);
     const result=await new HistoricalResultsService(prisma,records,ranking).verifyAll(admin1,'2025');
     expect(result.processed).toBe(1);expect(result.remaining).toBe(77);expect(prisma.result.findMany).toHaveBeenCalledWith(expect.objectContaining({take:100}));
-    expect(prisma.result.count).toHaveBeenCalledWith({where:{isHistorical:true,verificationStatus:'PENDING',registration:{stage:{season:{year:2025}}}}});
+    expect(prisma.result.count).toHaveBeenCalledWith({where:{AND:[russianResultWhere()],isHistorical:true,verificationStatus:'PENDING',registration:{stage:{season:{year:2025}}}}});
   });
   it('scopes bulk verification to the selected season', async () => {
     prisma.result.findMany.mockResolvedValue([]);
     await new HistoricalResultsService(prisma, records, ranking).verifyAll(admin1, '2025');
     expect(prisma.result.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: {isHistorical:true, verificationStatus:'PENDING', registration:{stage:{season:{year:2025}}}},
+      where: {AND:[russianResultWhere()],isHistorical:true, verificationStatus:'PENDING', registration:{stage:{season:{year:2025}}}},
     }));
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
@@ -66,6 +68,29 @@ describe('HistoricalResultsService', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it.each([true,false])('historical result on fee-backed stage requires exact existing class/number (%s)',async exact=>{
+    const tx:any={
+      $executeRaw:jest.fn(),$queryRaw:jest.fn(async()=>[{id:'registration-class'}]),
+      stage:{findUnique:jest.fn(async()=>({id:'stage',status:'COMPLETED',date:new Date('2026-01-01'),isDeleted:false}))},
+      participant:{findUnique:jest.fn(async()=>({id:'p'}))},
+      class:{findUnique:jest.fn(async()=>({id:'class',name:'SPL',unit:'DB',isActive:true}))},
+      stageClass:{findUnique:jest.fn(async()=>({id:'sc',isActive:true}))},
+      entryFeeParticipationCycle:{findFirst:jest.fn(async()=>({id:'existing-cycle'}))},
+      car:{findUnique:jest.fn(async()=>({id:'car',participantId:'p'})),create:jest.fn()},
+      registration:{findUnique:jest.fn(async()=>({id:'r',participantId:'p',participantNumber:10,status:'ACTIVE'})),create:jest.fn()},
+      registrationNumber:{findUnique:jest.fn(async()=>({id:'number',registrationId:'r'})),create:jest.fn()},
+      registrationClass:{findUnique:jest.fn(async()=>exact?{id:'registration-class',numberId:'number'}:null),upsert:jest.fn()},
+      result:{findUnique:jest.fn(async()=>null),create:jest.fn(async()=>({id:'result'}))},
+      auditLog:{create:jest.fn()},
+    };
+    prisma.$transaction.mockImplementation(async(fn:any)=>fn(tx));
+    const service=new HistoricalResultsService(prisma,records,ranking);
+    const attempt=service.create({stageId:'stage',participantId:'p',carId:'car',participantNumber:10,classId:'class',value:150} as any,admin1);
+    if(exact)await expect(attempt).resolves.toEqual({id:'result'});
+    else await expect(attempt).rejects.toMatchObject({response:{code:'FEE_STAGE_MUTATION_PROTECTED'}});
+    expect(tx.registration.create).not.toHaveBeenCalled();expect(tx.registrationNumber.create).not.toHaveBeenCalled();expect(tx.registrationClass.upsert).not.toHaveBeenCalled();
+    expect(tx.result.create).toHaveBeenCalledTimes(exact?1:0);
+  });
   it('allows the same ADMIN to verify a pending historical result', async () => {
     const verified = {
       id: 'result-1',
@@ -82,6 +107,7 @@ describe('HistoricalResultsService', () => {
           isHistorical: true,
           verificationStatus: 'PENDING',
           createdByUserId: 'admin-1',
+          registrationClass:{classId:'class-1'},
         }),
         update: jest.fn().mockResolvedValue(verified),
       },
@@ -94,7 +120,7 @@ describe('HistoricalResultsService', () => {
     await service.verify('result-1', admin1);
 
     expect(tx.result.update).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: 'result-1' },
+      where: { id: 'result-1',AND:[russianResultWhere()] },
       data: expect.objectContaining({
         verificationStatus: 'VERIFIED',
         verifiedByUserId: 'admin-1',
@@ -120,6 +146,7 @@ describe('HistoricalResultsService', () => {
           isHistorical: true,
           verificationStatus: 'PENDING',
           createdByUserId: 'admin-1',
+          registrationClass:{classId:'class-1'},
         }),
         update: jest.fn().mockResolvedValue(verified),
       },
@@ -132,7 +159,7 @@ describe('HistoricalResultsService', () => {
     await service.verify('result-1', admin2);
 
     expect(tx.result.update).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: 'result-1' },
+      where: { id: 'result-1',AND:[russianResultWhere()] },
       data: expect.objectContaining({
         verificationStatus: 'VERIFIED',
         verifiedByUserId: 'admin-2',
@@ -172,6 +199,7 @@ describe('HistoricalResultsService', () => {
           id: 'result-1',
           isHistorical: true,
           verificationStatus: 'VERIFIED',
+          registrationClass:{classId:'class-1'},
           value: { toString: () => '150.000' },
           place: 1,
           notes: 'old',

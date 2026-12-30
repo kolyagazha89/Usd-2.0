@@ -42,6 +42,14 @@ describe('RolesGuard', () => {
     expect(prisma.role.findUnique).not.toHaveBeenCalled();
   });
 
+  it('never promotes a SCOPED actor through a stale global role, including ADMIN',async()=>{
+    for(const role of ['ADMIN','PARTICIPANT']){
+      const actor={sub:'regional',role,sportAuthorityMode:'SCOPED',customRoleId:'global'};
+      await expect(guard.canActivate(context({method:'GET',path:'/stages',user:actor}))).rejects.toBeInstanceOf(ForbiddenException);
+      expect(prisma.role.findUnique).not.toHaveBeenCalled();
+    }
+  });
+
   it('keeps commercial buyers including staff in their own checkout and USD ID, never grants operator privileges', async()=>{
     const user={sub:'buyer-fixture',role:'PARTICIPANT',customRoleId:'role-1'};
     const check=(method:string,path:string,name:string)=>guard.canActivate(context({method,path,user},name));
@@ -227,6 +235,7 @@ describe('RolesGuard', () => {
       ['ParticipantsController','/cars/my-car','PATCH'],
       ['RegistrationsController','/registrations/me','GET'],
       ['RegistrationsController','/registrations/me','POST'],
+      ['RegistrationsController','/registrations/me/fee-quote','POST'],
       ['RegistrationsController','/registrations/me/reg-1','DELETE'],
       ['RegistrationsController','/registrations/reg-1/configuration','PATCH'],
       ['AuthController','/auth/legal-consent','PATCH'],

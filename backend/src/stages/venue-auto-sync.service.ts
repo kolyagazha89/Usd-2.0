@@ -1,3 +1,5 @@
+import {russianStageWhere} from '../common/sporting-scope';
+import {assertVenueV1ReplayStageAllowed} from '../entry-fees/venue-fee-readiness';
 import {withUtcVenueGrant} from './venue-grant-time';
 import {
  BadRequestException,ConflictException,ForbiddenException,Injectable,Logger,
@@ -12,6 +14,8 @@ import {VenueReturnReviewService} from './venue-return-review.service';
 
 const returnConflictMessages={
  RESULTS_ALREADY_PUBLISHED:'Результаты этапа уже опубликованы. Администратор может скрыть результаты в карточке этапа и повторить отправку.',
+ VENUE_V1_IDENTITY_RECONCILIATION_REQUIRED:'Изменение владельца автомобиля требует ручной сверки с администратором. Локальный журнал сохранён.',
+ VENUE_V1_FEE_STAGE:'Для этапа существует финансовая история. Формат v1 заблокирован; сохраните локальную БД и подписанный журнал для сверки с администратором.',
  STAGE_UNAVAILABLE:'Этап на сайте недоступен. Проверьте его состояние в онлайн-админке USD.',
  JOURNAL_MISMATCH:'Сайт уже получил другой журнал этого этапа. Передайте резервную копию администратору USD для сверки.',
  PARTICIPANT_NOT_ELIGIBLE:'Один из участников не допущен к этапу на сайте. Нужна проверка администратора USD.',
@@ -101,9 +105,10 @@ export class VenueAutoSyncService {
   const {openVenueReturn}=await import('../../scripts/venue-sync/venue-return-package.mjs');
   const {applyCompleteVenueJournal}=await import('../../scripts/venue-sync/full-return-apply.mjs');
   const {postgresAuthorizedVenueAdapter}=await import('../../scripts/venue-sync/venue-central-authority.mjs');
+  const {venueIdentityModeForSignedJournal}=await import('../../scripts/venue-sync/venue-fee-stage-guard.mjs');
   const token=match[1];
   const grant=await withUtcVenueGrant(this.prisma,tx=>tx.venueSyncAuthorization.findUnique({
-   where:{tokenHash:auth.tokenHash(token)},
+   where:{tokenHash:auth.tokenHash(token),AND:[{stage:russianStageWhere()}]},
   }));
   if(!grant)throw new UnauthorizedException('Доступ площадки не найден');
   let trusted:{fingerprint:string;baselineSha256:string};
@@ -118,6 +123,7 @@ export class VenueAutoSyncService {
     trustedFingerprint:trusted.fingerprint,now:Date.now(),
    });
   }catch{throw new BadRequestException('Подпись или целостность журнала не подтверждены')}
+  await assertVenueV1ReplayStageAllowed(this.prisma,grant.stageId);
   // Pair first Ed25519 key on successful signature verification. Other laptops
   // cannot silently replace it, even when a copy of the stage file leaks.
   const publicKeyPem=body.publicKeyPem;
@@ -141,7 +147,7 @@ export class VenueAutoSyncService {
    connected=true;
    const database=(await client.query('SELECT current_database() AS db')).rows[0]?.db;
    if(/^usd_venue(?:_|$)/.test(database??''))throw new Error('Not central DB');
-   const adapter=postgresAuthorizedVenueAdapter(client,{...grant,venueFingerprint:trusted.fingerprint});
+   const adapter=postgresAuthorizedVenueAdapter(client,{...grant,venueFingerprint:trusted.fingerprint},venueIdentityModeForSignedJournal(snapshot));
    report=await retryVenueTransaction(()=>applyCompleteVenueJournal(snapshot,adapter,{
     apply:true,stageId:body.stageId,baselineSha256:trusted.baselineSha256,
     baselineIssuedAt:grant.createdAt,

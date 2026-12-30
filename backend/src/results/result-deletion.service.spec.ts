@@ -3,7 +3,7 @@ import { ResultDeletionService } from './result-deletion.service';
 
 describe('ResultDeletionService', () => {
   const prisma: any = { $transaction: jest.fn() };
-  const records: any = { recalculateCurrentRecord: jest.fn() };
+  const records: any = { recalculateCurrentRecord: jest.fn(),detachRecordForResult:jest.fn().mockResolvedValue(undefined) };
   const ranking: any = { recalculateByStageClass: jest.fn() };
   const service = new ResultDeletionService(prisma, records, ranking);
   const adminRequest: any = {
@@ -52,8 +52,8 @@ describe('ResultDeletionService', () => {
           place: 1,
           notes: 'test',
           isHistorical: false,
-          registration: { id: 'registration-1', stageId: 'stage-1', participantId: 'participant-1' },
-          registrationClass: { classId: 'class-1', class: { name: 'Limited 2.0' } },
+          registration: { id: 'registration-1', stageId: 'stage-1', participantId: 'participant-1',stage:{id:'stage-1',seasonId:'season-1',season:{id:'season-1',seriesCode:null}} },
+          registrationClass: { id:'registration-class-1',registrationId:'registration-1',numberId:'number-1',number:{id:'number-1',registrationId:'registration-1',stageId:'stage-1'},classId: 'class-1', class: { name: 'Limited 2.0' } },
         }),
         delete: jest.fn().mockResolvedValue({ id: 'result-1' }),
       },
@@ -68,10 +68,7 @@ describe('ResultDeletionService', () => {
       adminRequest,
     );
 
-    expect(tx.record.updateMany).toHaveBeenCalledWith({
-      where: { resultId: 'result-1' },
-      data: { resultId: null, isCurrent: false, isManualOverride: false },
-    });
+    expect(records.detachRecordForResult).toHaveBeenCalledWith(tx,'RU','class-1','result-1');
     expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         action: 'RESULT_DELETED',
@@ -79,8 +76,8 @@ describe('ResultDeletionService', () => {
         metadata: expect.objectContaining({ reason: 'Дублирующий результат', value: '152.500' }),
       }),
     }));
-    expect(tx.result.delete).toHaveBeenCalledWith({ where: { id: 'result-1' } });
-    expect(records.recalculateCurrentRecord).toHaveBeenCalledWith('class-1');
+    expect(tx.result.delete).toHaveBeenCalledWith({ where: expect.objectContaining({id:'result-1',AND:expect.any(Array)}) });
+    expect(records.recalculateCurrentRecord).toHaveBeenCalledWith('RU','class-1');
     expect(ranking.recalculateByStageClass).toHaveBeenCalledWith('stage-1', 'class-1');
     expect(response).toEqual({ success: true, deletedResultId: 'result-1', postProcessingWarnings: [] });
   });
