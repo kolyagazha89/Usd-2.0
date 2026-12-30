@@ -28,3 +28,16 @@ export function parseSeasonYearReadiness(value:unknown,expected:SeasonSeriesOpti
  if(value.status==='RU_AVAILABLE'&&!foreign&&(!global||!value.occupiedByOtherSeries))return {title:`Год ${year} свободен в России`,description:'Сезон создаётся в обычном разделе «Сезоны». Здесь только проверка.',status:'available'};
  return null;
 }
+
+type ScopedSeason={id:string;year:number;name:string;status:'DRAFT'|'ACTIVE'|'ARCHIVED';isActive:boolean;stageCount:number};
+export function parseScopedSeasonCatalog(value:unknown,expected:SeasonSeriesOption,page:number):{items:ScopedSeason[];total:number;pages:number}|null{
+ if(!obj(value)||value.version!==1||value.capability!=='READ_ONLY_SEASON_CATALOG'||value.readOnly!==true||!obj(value.series)||value.series.code!==expected.code||value.series.kind!==expected.kind||value.series.countryCode!==expected.countryCode||!obj(value.pagination)||value.pagination.page!==page||value.pagination.limit!==30||typeof value.pagination.total!=='number'||!Number.isSafeInteger(value.pagination.total)||value.pagination.total<0||value.pagination.pages!==Math.ceil(value.pagination.total/30)||!Array.isArray(value.items)||value.items.length>30||value.items.length>value.pagination.total)return null;
+ const expectedCount=Math.min(30,Math.max(0,value.pagination.total-(page-1)*30));
+ if(value.items.length!==expectedCount)return null;
+ const ids=new Set<string>(),years=new Set<number>(),items:ScopedSeason[]=[];
+ for(const row of value.items){
+  if(!obj(row)||row.seriesCode!==expected.code||typeof row.id!=='string'||row.id.length===0||row.id.length>256||ids.has(row.id)||typeof row.year!=='number'||!Number.isInteger(row.year)||row.year<2000||row.year>3000||years.has(row.year)||!name(row.name)||(row.status!=='DRAFT'&&row.status!=='ACTIVE'&&row.status!=='ARCHIVED')||typeof row.isActive!=='boolean'||typeof row.stageCount!=='number'||!Number.isSafeInteger(row.stageCount)||row.stageCount<0)return null;
+  ids.add(row.id);years.add(row.year);items.push({id:row.id,year:row.year,name:row.name,status:row.status,isActive:row.isActive,stageCount:row.stageCount});
+ }
+ return {items,total:value.pagination.total,pages:Math.ceil(value.pagination.total/30)};
+}

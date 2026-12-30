@@ -18,7 +18,7 @@ const failInput=()=>new BadRequestException({code:'SPORT_SEASON_DRAFT_INVALID',m
 const denied=()=>new ForbiddenException('Черновики серий доступны только центральному ADMIN');
 const schemaNotReady=()=>new ServiceUnavailableException({code:'SPORT_SEASON_YEAR_SCHEMA_NOT_READY',message:'Индекс спортивных сезонов ещё не готов'});
 const conflict=(code:string,message:string)=>new ConflictException({code,message});
-function isLockUnavailable(error:unknown):boolean{
+export function isScopedSeasonLockUnavailable(error:unknown):boolean{
  if(typeof error!=='object'||error===null)return false;
  const exactAdapter=(value:unknown)=>typeof value==='object'&&value!==null&&'cause' in value&&typeof value.cause==='object'&&value.cause!==null&&'originalCode' in value.cause&&value.cause.originalCode==='55P03';
  if('code' in error&&error.code==='P2010'&&'meta' in error&&typeof error.meta==='object'&&error.meta!==null){
@@ -53,7 +53,7 @@ function readInput(value:unknown):Input{
 }
 
 type Db=Pick<PrismaService,'$transaction'>;
-async function requireContract(tx:Prisma.TransactionClient){
+export async function requireScopedSeasonYearContract(tx:Prisma.TransactionClient){
  // SHARE ROW EXCLUSIVE conflicts with writes, CREATE INDEX (including
  // CONCURRENTLY) and ACCESS EXCLUSIVE rollback, so the positive catalog
  // evidence cannot be invalidated between the check and Season insertion.
@@ -96,7 +96,7 @@ export async function createScopedSeasonDraft(db:Db,actor:Actor,body:unknown,ipA
   // Fresh DB identity, not token role alone. Hold throughout the operation.
   const admin=await tx.$queryRaw<{id:string}[]>`SELECT id FROM public."User" WHERE id=${actor.sub} AND role='ADMIN' AND "sportAuthorityMode"='LEGACY_RU' AND "isActive"=true AND "emailVerifiedAt" IS NOT NULL FOR SHARE`;
   if(admin.length!==1||admin[0].id!==actor.sub)throw denied();
-  await requireContract(tx);
+  await requireScopedSeasonYearContract(tx);
   // Use the explicitly asserted expected country to preserve canonical lock
   // order (country, then series), never deriving authority from labels or codes
   // that happen to match. FOR SHARE excludes changes/enabling until commit.
@@ -115,7 +115,7 @@ export async function createScopedSeasonDraft(db:Db,actor:Actor,body:unknown,ipA
   await tx.auditLog.create({data:{userId:actor.sub,action:'SCOPED_SEASON_DRAFT_CREATED',entity:'Season',entityId:season.id,ipAddress:auditIp,metadata:{seriesCode:series.code,seriesKind:series.kind,countryCode:series.countryCode,year:season.year,name:season.name,status:'DRAFT',isActive:false}}});
   return season;
  },{isolationLevel:'ReadCommitted',maxWait:5000,timeout:15000});}catch(error){
-  if(isLockUnavailable(error))throw conflict('SPORT_SEASON_DRAFT_BUSY','Сезоны изменяются. Обновите каталог и повторите позже.');
+  if(isScopedSeasonLockUnavailable(error))throw conflict('SPORT_SEASON_DRAFT_BUSY','Сезоны изменяются. Обновите каталог и повторите позже.');
   if(isPrismaWriteConflict(error)||(typeof error==='object'&&error!==null&&'code' in error&&error.code==='P2002'))throw conflict('SPORT_SEASON_DRAFT_CONFLICT','Черновик изменился или занят. Обновите каталог.');
   throw error;
  }

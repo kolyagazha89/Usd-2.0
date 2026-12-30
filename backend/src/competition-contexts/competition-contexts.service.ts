@@ -1,4 +1,6 @@
+import {createScopedStageDraft} from './scoped-stage-draft';
 import {preflightSeasonYear} from './season-year-preflight';
+import {listScopedSeasons} from './scoped-season-catalog-read';
 import {createScopedSeasonDraft} from './scoped-season-draft';
 import {isPrismaWriteConflict} from '../common/prisma-write-conflict';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
@@ -69,8 +71,16 @@ async function hasStageHostHistory(tx:Prisma.TransactionClient,stageId:string){
 export class CompetitionContextsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  scopedSeasonCatalog(actor:AdminActor,body:unknown){
+    return listScopedSeasons(this.prisma,actor,body);
+  }
+
   seasonYearPreflight(actor:AdminActor,body:unknown){
    return preflightSeasonYear(this.prisma,actor,body);
+  }
+
+  createStageDraft(actor:AdminActor,body:unknown,ipAddress?:string){
+   return createScopedStageDraft(this.prisma,actor,body,ipAddress);
   }
 
   createSeasonDraft(actor:AdminActor,body:unknown,ipAddress?:string){

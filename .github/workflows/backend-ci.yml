@@ -357,6 +357,7 @@ jobs:
           node --test scripts/venue-sync/venue-fee-signature-v2.test.mjs
           node --test scripts/venue-sync/venue-fee-authority-v2.test.mjs
           node --test scripts/venue-sync/venue-fee-return-commitment-v2.test.mjs
+          node --test scripts/venue-sync/venue-fee-journal-v2.test.mjs
           createdb -T usd_market_template usd_venue_fee_guard_test
           trap 'dropdb --if-exists usd_venue_fee_guard_test' EXIT
           npm run test:e2e -- --runInBand --runTestsByPath test/venue-fee-readiness.e2e-spec.ts
@@ -394,6 +395,17 @@ jobs:
           createdb -T usd_market_template usd_scoped_season_draft_test
           trap 'dropdb --if-exists --force usd_scoped_season_draft_test' EXIT
           node --import ./node_modules/tsx/dist/loader.mjs test/scoped-season-draft-native-rehearsal.ts
+      - name: Verify disabled national stage draft and exact retry on PostgreSQL 18
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_scoped_stage_draft_test
+          USD_SCOPED_STAGE_NATIVE_TEST: '1'
+          CHECKPOINT_DISABLE: '1'
+          TSX_DISABLE_CACHE: '1'
+        run: |
+          set -eu
+          createdb -T usd_market_template usd_scoped_stage_draft_test
+          trap 'dropdb --if-exists --force usd_scoped_stage_draft_test' EXIT
+          node --import ./node_modules/tsx/dist/loader.mjs test/scoped-stage-draft-native-rehearsal.ts
       - name: Build the exact real Nest routes for authenticated HTTP fixtures
         run: npx --no-install nest build
       - name: Exercise isolated commercial stores on the exact production database major

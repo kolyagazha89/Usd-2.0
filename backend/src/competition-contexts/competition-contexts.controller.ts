@@ -34,6 +34,14 @@ export class CompetitionContextsController {
 
   @Roles('ADMIN')
   @Header('Cache-Control', 'no-store')
+  @Get('admin/seasons/catalog')
+  scopedSeasonCatalog(@Req() req:AuthenticatedRequest,@Query() query:Record<string,unknown>){
+   if(Object.keys(query).length!==2||!Object.hasOwn(query,'seriesCode')||!Object.hasOwn(query,'page')||typeof query.seriesCode!=='string'||typeof query.page!=='string'||!/^(?:[1-9]\d{0,4}|100000)$/.test(query.page))throw new BadRequestException('Укажите точную спортивную серию и страницу');
+   return this.contexts.scopedSeasonCatalog(req.user,{seriesCode:query.seriesCode,page:Number(query.page)});
+  }
+
+  @Roles('ADMIN')
+  @Header('Cache-Control', 'no-store')
   @Get('admin/seasons/preflight')
   seasonYearPreflight(@Req() req:AuthenticatedRequest,@Query() query:Record<string,unknown>){
    if(Object.keys(query).length!==2||!Object.hasOwn(query,'seriesCode')||!Object.hasOwn(query,'year')||typeof query.seriesCode!=='string'||typeof query.year!=='string'||!/^\d{4}$/.test(query.year))throw new BadRequestException('Укажите точный код спортивной серии и год');
@@ -53,6 +61,13 @@ export class CompetitionContextsController {
   editDraft(@Req() req:AuthenticatedRequest,@Param('countryCode') countryCode:string,@Query() query:Record<string,unknown>,@Body() body:unknown){
    noQuery(query);return this.contexts.editDraft(req.user,countryCode,body);
   }
+  @Roles('ADMIN')
+  @Header('Cache-Control', 'no-store')
+  @Post('admin/stages/drafts')
+  createStageDraft(@Req() req:AuthenticatedRequest,@Query() query:Record<string,unknown>,@Body() body:unknown){
+   noQuery(query);return this.contexts.createStageDraft(req.user,body,req.ip);
+  }
+
   @Roles('ADMIN')
   @Header('Cache-Control', 'no-store')
   @Get('admin/stages/:stageId/host-country')

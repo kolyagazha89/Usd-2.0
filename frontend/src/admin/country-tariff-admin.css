@@ -61,3 +61,11 @@
 .usd-fee-schedule time strong{font-size:18px;color:#17233a;line-height:1.25}
 .usd-fee-schedule .usd-fee-zone{overflow-wrap:anywhere}
 .usd-fee-card[aria-label="Проверка сезона по серии"] form>.secondary-button{justify-self:start}
+
+.usd-fee-scope-seasons{display:grid;gap:10px;border-top:1px solid #e1e7ee;padding-top:12px;min-width:0}
+.usd-fee-scope-seasons .usd-fee-heading{align-items:center}
+.usd-fee-scope-seasons h3{margin:0;line-height:1.35}
+.usd-fee-season-list{display:grid;gap:6px;min-width:0}
+.usd-fee-season-list>div{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid #dce3eb;border-radius:9px;min-width:0}
+.usd-fee-season-list>div>div{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere;font-size:14px}
+.usd-fee-season-list small{color:#64748b;font-size:13px}

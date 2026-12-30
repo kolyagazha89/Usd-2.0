@@ -21,7 +21,7 @@ function setup() {
   const tx={
     $queryRaw:mock([{id:admin.sub}]),$executeRaw:mock(0),
     user:{findUnique:mock({id:admin.sub,role:'ADMIN',sportAuthorityMode:'LEGACY_RU',isActive:true,emailVerifiedAt:new Date()})},
-    season:{findMany:mock([]),findFirst:mock(null),create:mock(null)},
+    season:{count:mock(0),findMany:mock([]),findFirst:mock(null),create:mock(null)},
     country:{create:mock(country),findUnique:mock(row),findMany:mock([row]),updateMany:mock({count:1})},
     competitionSeries:{create:mock(series),findUnique:mock({...series,country:{code:'BY',isEnabled:false}}),findMany:mock([{code:'INT',name:'International',isEnabled:false}]),updateMany:mock({count:1})},
     auditLog:{create:mock({id:'audit'})},
@@ -167,6 +167,16 @@ describe('admin country draft HTTP route and exact guard boundary with an isolat
   expect(tx.country.create).toHaveBeenCalledTimes(1);
   expect(tx.country.updateMany).not.toHaveBeenCalled();
  });
+ it('scoped season catalog HTTP accepts only exact series and page, no cross-scope or writes',async()=>{
+  const http=request(app.getHttpServer()),base='/competition-contexts/admin/seasons/catalog';transaction.mockClear();tx.auditLog.create.mockClear();tx.season.create.mockClear();
+  await http.get(base+'?seriesCode=USD_BY&page=1').expect(401);
+  for(const query of ['', '?seriesCode=USD_BY','?seriesCode=USD_BY&page=01','?seriesCode=USD_BY&page=100001','?seriesCode=USD_BY&page=1&page=2','?seriesCode=USD_BY&page=1&scope=RU','?seriesCode[]=USD_BY&page=1','?seriesCode=usd_by&page=1'])await http.get(base+query).set('Authorization',token).expect(400);
+  expect(transaction).not.toHaveBeenCalled();tx.season.count.mockResolvedValueOnce(1);tx.season.findMany.mockResolvedValueOnce([{id:'synthetic-by',name:'Synthetic BY',year:2027,seriesCode:'USD_BY',status:'DRAFT',isActive:false,_count:{stages:2}}]);
+  const response=await http.get(base+'?seriesCode=USD_BY&page=1').set('Authorization',token).expect('Cache-Control','no-store').expect(200);
+  expect(response.body).toMatchObject({capability:'READ_ONLY_SEASON_CATALOG',readOnly:true,items:[{id:'synthetic-by',seriesCode:'USD_BY',stageCount:2}],pagination:{page:1,total:1}});
+  expect(tx.season.findMany.mock.calls.at(-1)?.[0].where).toEqual({seriesCode:'USD_BY'});expect(tx.season.create).not.toHaveBeenCalled();expect(tx.auditLog.create).not.toHaveBeenCalled();
+  tx.user.findUnique.mockResolvedValueOnce({...verified,isActive:false});await http.get(base+'?seriesCode=USD_BY&page=1').set('Authorization',token).expect(403);
+ });
  it('read-only season preflight: exact query, fresh actor, no-store, no create permission or writes',async()=>{
   const http=request(app.getHttpServer()),base='/competition-contexts/admin/seasons/preflight';
   transaction.mockClear();tx.auditLog.create.mockClear();tx.season.create.mockClear();
@@ -194,6 +204,18 @@ describe('admin country draft HTTP route and exact guard boundary with an isolat
    await http.post(base+'/enable').set('Authorization',token).send(body).expect(404);
    expect(transaction).not.toHaveBeenCalled();
   }finally{if(gate!==undefined)process.env.USD_FOREIGN_SEASON_DRAFT_RELEASE=gate;else delete process.env.USD_FOREIGN_SEASON_DRAFT_RELEASE;}
+ });
+ it('new stage draft HTTP route requires bearer, rejects query aliases and defaults off without DB mutation',async()=>{
+  const http=request(app.getHttpServer()),base='/competition-contexts/admin/stages/drafts',gate=process.env.USD_FOREIGN_STAGE_DRAFT_RELEASE;
+  delete process.env.USD_FOREIGN_STAGE_DRAFT_RELEASE;transaction.mockClear();
+  const body={operationId:'11111111-1111-4111-8111-111111111111',seasonId:'synthetic-season',expectedSeriesCode:'KZ',expectedSeasonYear:2028,hostCountryCode:'KZ',name:'Synthetic',city:null,calendarDate:'2028-02-29'};
+  try{
+   await http.post(base).send(body).expect(401);
+   const response=await http.post(base).set('Authorization',token).send(body).expect(409);expect(response.body.code).toBe('FOREIGN_STAGE_DRAFT_WRITES_NOT_ENABLED');
+   await http.post(base+'?scope=RU').set('Authorization',token).send(body).expect(400);
+   await http.post(base+'/publish').set('Authorization',token).send(body).expect(404);
+   expect(transaction).not.toHaveBeenCalled();
+  }finally{if(gate!==undefined)process.env.USD_FOREIGN_STAGE_DRAFT_RELEASE=gate;else delete process.env.USD_FOREIGN_STAGE_DRAFT_RELEASE;}
  });
  it('fresh actual role strips forged custom/global authority before service writes',async()=>{
   const http=request(app.getHttpServer()),base='/competition-contexts/admin';
