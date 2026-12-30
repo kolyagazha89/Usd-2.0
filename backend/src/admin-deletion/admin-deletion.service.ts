@@ -1,6 +1,8 @@
+import {isPrismaWriteConflict} from '../common/prisma-write-conflict';
 import {assertFreshRawStageMutationAllowed,lockRawMutationStages} from '../entry-fees/entry-fee-mutation-guard';
 import {russianStageWhere} from '../common/sporting-scope';
 import {lockSiteSettings} from '../site-settings/catalog-concurrency';
+import {assertCentralLegacyAuthority,isEligibleLegacyAdmin,legacyEligibleAdminWhere,lockLegacyAuthority,readFreshLegacyAdmin,requireLockedLegacyActorAndTarget,isLegacyRawLockConflict} from '../auth/legacy-authority-lock';
 import {
   BadRequestException,
   ConflictException,
@@ -124,6 +126,32 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
       throw new ConflictException('Не удалось проверить сохранность коммерческих заказов. Удаление не выполнено.');
     }
   }
+  private async assertFreshLegacyUserRemoval(tx:Tx,id:string,actorId:string){
+    // The outer SERIALIZABLE transaction already holds the authority gate and
+    // all existing stage/identity locks. Take actor/target row locks only now
+    // to preserve the established stage-before-User order. A conflicting row
+    // changed since the outer snapshot makes SERIALIZABLE abort safely.
+    if(!await requireLockedLegacyActorAndTarget(tx,actorId,id))throw new NotFoundException('Запись уже удалена или не найдена');
+    try {
+      // Waiting on an advisory lock does not refresh a SERIALIZABLE snapshot.
+      // Inspect current actor, target and eligible ADMIN count in a bounded
+      // independent READ COMMITTED read-only transaction. It must not acquire
+      // the authority gate or row locks already held by the outer transaction.
+      await this.prisma.$transaction(async fresh=>{
+        await fresh.$executeRaw`SET TRANSACTION READ ONLY`;
+        await fresh.$executeRaw`SET LOCAL statement_timeout = '3000ms'`;
+        await readFreshLegacyAdmin(fresh,actorId);
+        const target=await fresh.user.findUnique({where:{id},select:{id:true,role:true,sportAuthorityMode:true,isActive:true,emailVerifiedAt:true}});
+        if(!target||target.id!==id)throw new NotFoundException('Запись уже удалена или не найдена');
+        if(target.id===actorId)throw new ConflictException('Нельзя полностью удалить собственную учётную запись');
+        if(isEligibleLegacyAdmin(target)&&await fresh.user.count({where:legacyEligibleAdminWhere})<=1)throw new ConflictException('Нельзя удалить последнего активного администратора');
+      },{isolationLevel:'ReadCommitted',maxWait:3000,timeout:5000});
+    } catch (error) {
+      if(error instanceof ForbiddenException||error instanceof NotFoundException||error instanceof ConflictException)throw error;
+      throw new ConflictException('Не удалось проверить актуальные полномочия. Удаление не выполнено.');
+    }
+  }
+
   private async collect(
     tx: Tx,
     kind: Kind,
@@ -523,6 +551,15 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
     try {
       deleted = await this.prisma.$transaction(
         async (tx) => {
+          // No authority row lock is taken here: user deletion may also need
+          // IMPORT/site/stage locks. Gate first serializes central role/account
+          // writers (they do not take these domain locks), then keep the
+          // existing destructive lock order and check authority before writes.
+          if(kind==='user'){
+            if(request.user?.role!=='ADMIN')throw new ForbiddenException('Полное удаление доступно только ADMIN');
+            assertCentralLegacyAuthority(request.user.sub);
+            await lockLegacyAuthority(tx);
+          }
           // Serialize deletes and historical identity writes. Serializable isolation also
           // rolls back if a concurrent registration/result changes the confirmed scope.
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('USD_IMPORT_IDENTITIES'))`;
@@ -576,6 +613,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
           for(const classId of affectedClasses)await this.records.lockRecordPair(tx,'RU',classId);
           const confirmedClasses=await this.records.assertRussianDestructivePlan(tx,resultIds,ids(plan.records));
           if(JSON.stringify(confirmedClasses)!==JSON.stringify(affectedClasses))throw new ConflictException('Принадлежность рекордов изменилась');
+          if(kind==='user')await this.assertFreshLegacyUserRemoval(tx,id,request.user.sub);
           await tx.record.deleteMany({
             where: { id: { in: ids(plan.records) } },
           });
@@ -835,8 +873,9 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
         { isolationLevel: 'Serializable', timeout: 60000, maxWait: 10000 },
       );
     } catch (error) {
+      if(isPrismaWriteConflict(error)||isLegacyRawLockConflict(error))throw new ConflictException('Данные изменились во время удаления. Обновите подтверждение и повторите');
       if (error instanceof Prisma.PrismaClientKnownRequestError) {
-        if (error.code === 'P2034')
+        if (error.code === 'P2034'||error.code==='P2010'&&['55P03','40P01','40001'].includes(String(error.meta?.code)))
           throw new ConflictException(
             'Данные изменились во время удаления. Обновите подтверждение и повторите',
           );

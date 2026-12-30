@@ -41,6 +41,20 @@ jobs:
       - run: npx prisma generate
       - run: npx prisma migrate deploy
       - run: npx tsx prisma/seed.ts
+      - name: Verify concurrent legacy admin authority and session revocation on isolated PostgreSQL 18
+        env:
+          USD_LEGACY_AUTHORITY_TEST: '1'
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_identity_legacy_authority
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGUSER: postgres
+          PGPASSWORD: postgres
+        run: |
+          set -eu
+          createdb usd_identity_legacy_authority
+          trap 'dropdb --if-exists --force usd_identity_legacy_authority' EXIT
+          npx prisma migrate deploy
+          npm run test:e2e -- --runInBand --runTestsByPath test/legacy-authority-concurrency.e2e-spec.ts
       - name: Verify studio work order without changing articles or their public links on PostgreSQL 18
         env:
           USD_STUDIO_ORDER_TEST: '1'

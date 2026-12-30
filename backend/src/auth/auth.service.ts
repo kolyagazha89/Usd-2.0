@@ -25,6 +25,8 @@ import { currentProtocolConsentVersion, requiresProtocolRepresentative } from '.
 import { LOGIN_ATTEMPT_STORE, LoginAttemptLimiter } from './login-attempt-limiter';
 import type { LoginAttemptStore } from './login-attempt-limiter';
 import { passwordPolicyError } from './password-policy';
+import {isPrismaWriteConflict} from '../common/prisma-write-conflict';
+import {assertCentralLegacyAuthority,isEligibleLegacyAdmin,legacyEligibleAdminWhere,lockLegacyAuthority,lockLegacyRole,lockLegacyTargetUser,lockSessionIssuingUser,requireLockedLegacyActorAndTarget,requireLockedLegacyAdmin,isLegacyRawLockConflict} from './legacy-authority-lock';
 
 @Injectable()
 export class AuthService {
@@ -540,9 +542,14 @@ export class AuthService {
     const familyId = crypto.randomUUID();
     const refreshToken = this.generateToken();
 
-    await this.prisma.refreshSession.create({
+    const authenticatedUser=await this.prisma.$transaction(async tx=>{
+      if(!await lockSessionIssuingUser(tx,user.id))throw new UnauthorizedException('Неверный email или пароль');
+      const current=await tx.user.findUnique({where:{id:user.id},include:{customRole:{select:{id:true,key:true,name:true,permissions:true}}}});
+      if(!current||current.id!==user.id||current.email!==normalizedEmail||current.passwordHash!==user.passwordHash||!current.isActive)throw new UnauthorizedException('Неверный email или пароль');
+      if(!current.emailVerifiedAt)throw new UnauthorizedException('Email не подтверждён');
+      await tx.refreshSession.create({
       data: {
-        userId: user.id,
+        userId: current.id,
         familyId,
         tokenHash:
           this.hashToken(refreshToken),
@@ -553,12 +560,14 @@ export class AuthService {
         expiresAt:
           this.getRefreshExpiration(),
       },
-    });
+      });
+      return current;
+    },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
 
-    const authority=sessionAuthority(user);
+    const authority=sessionAuthority(authenticatedUser);
     const accessToken = await this.createAccessToken({
-      id: user.id,
-      email: user.email,
+      id: authenticatedUser.id,
+      email: authenticatedUser.email,
       role: authority.role,
     }, familyId);
 
@@ -566,15 +575,15 @@ export class AuthService {
       accessToken,
       refreshToken,
       user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
+        id: authenticatedUser.id,
+        email: authenticatedUser.email,
+        name: authenticatedUser.name,
         role: authority.role,
         sportAuthorityMode:authority.sportAuthorityMode,
         emailVerifiedAt:
-          user.emailVerifiedAt,
+          authenticatedUser.emailVerifiedAt,
         participantId:
-          user.participantId,
+          authenticatedUser.participantId,
         customRoleId: authority.customRoleId,
         customRole: authority.customRole,
       },
@@ -602,8 +611,13 @@ export class AuthService {
 
     const result = await this.prisma.$transaction(
       async (tx) => {
-        // READ COMMITTED takes a fresh snapshot after this lock is acquired.
-        // Logout uses the same lock, so it cannot miss a rotating successor.
+        // User SHARE is acquired BEFORE the family mutex. Administrative
+        // role/active changes or bulk revocation hold NO KEY UPDATE, so a
+        // concurrent successor must commit before their fresh revoke statement
+        // or observe the revoked/disabled account after they commit.
+        if(!await lockSessionIssuingUser(tx,identity.userId))throw new UnauthorizedException('Недействительная refresh-сессия');
+        // READ COMMITTED sees current session/account after both locks. Logout
+        // keeps the family lock and needs no User row write.
         await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('USD_AUTH_SESSION_FAMILY'), hashtext(${identity.familyId}))::text AS locked`;
         const session =
           await tx.refreshSession.findUnique({
@@ -611,7 +625,7 @@ export class AuthService {
             include: { user: { include: { customRole: { select: { id: true, key: true, name: true, permissions: true } } } } },
           });
 
-        if (!session) {
+        if (!session||session.userId!==identity.userId||session.familyId!==identity.familyId||session.user.id!==identity.userId) {
           throw new UnauthorizedException(
             'Недействительная refresh-сессия',
           );
@@ -989,6 +1003,27 @@ export class AuthService {
     });
   }
 
+  private async legacyAuthorityTransaction<T>(actorUserId:string,run:(tx:Prisma.TransactionClient)=>Promise<T>,target?:{userId:string;candidateRoleId?:string}):Promise<T>{
+    assertCentralLegacyAuthority(actorUserId);
+    try {
+      return await this.prisma.$transaction(async tx=>{
+        await tx.$executeRaw`SET LOCAL lock_timeout = '4000ms'`;
+        await lockLegacyAuthority(tx);
+        // Assignment must take Role KEY SHARE before either User row. Do not
+        // disclose a missing role until current actor authority is checked.
+        const roleFound=!target?.candidateRoleId||await lockLegacyRole(tx,target.candidateRoleId,'ASSIGN');
+        if(target){
+          if(!await requireLockedLegacyActorAndTarget(tx,actorUserId,target.userId))throw new NotFoundException('Пользователь не найден');
+        }else await requireLockedLegacyAdmin(tx,actorUserId);
+        if(!roleFound)throw new NotFoundException('Пользовательская роль не найдена');
+        return run(tx);
+      },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted,maxWait:3000,timeout:10000});
+    } catch (error) {
+      if(isPrismaWriteConflict(error)||isLegacyRawLockConflict(error)||error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2028')throw new ConflictException('Данные полномочий изменились или заняты. Повторите операцию');
+      throw error;
+    }
+  }
+
   async adminCreateRole(
     input: { key: string; name: string; description?: string | null; permissions: unknown },
     actorUserId: string,
@@ -1002,7 +1037,7 @@ export class AuthService {
     if (!name || name.length > 100) throw new BadRequestException('Название роли обязательно и должно быть не длиннее 100 символов');
     const permissions = this.normalizeRolePermissions(input.permissions);
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.legacyAuthorityTransaction(actorUserId,async (tx) => {
         const role = await tx.role.create({
           data: { key, name, description: input.description?.trim() || null, permissions },
         });
@@ -1025,9 +1060,6 @@ export class AuthService {
     actorUserId: string,
     ipAddress?: string,
   ) {
-    const current = await this.prisma.role.findUnique({ where: { id: roleId } });
-    if (!current) throw new NotFoundException('Роль не найдена');
-    if (current.isSystem) throw new ConflictException('Системную роль нельзя изменить');
     const data: { name?: string; description?: string | null; permissions?: Prisma.InputJsonValue } = {};
     if (input.name !== undefined) {
       const name = input.name.trim();
@@ -1036,7 +1068,11 @@ export class AuthService {
     }
     if (input.description !== undefined) data.description = input.description?.trim() || null;
     if (input.permissions !== undefined) data.permissions = this.normalizeRolePermissions(input.permissions) as Prisma.InputJsonValue;
-    return this.prisma.$transaction(async (tx) => {
+    return this.legacyAuthorityTransaction(actorUserId,async (tx) => {
+      if(!await lockLegacyRole(tx,roleId,'EDIT_OR_DELETE'))throw new NotFoundException('Роль не найдена');
+      const current=await tx.role.findUnique({where:{id:roleId}});
+      if(!current)throw new NotFoundException('Роль не найдена');
+      if(current.isSystem)throw new ConflictException('Системную роль нельзя изменить');
       const updated = await tx.role.update({ where: { id: roleId }, data });
       await tx.auditLog.create({
         data: { userId: actorUserId, action: 'ROLE_UPDATED', entity: 'Role', entityId: roleId, ipAddress, metadata: { changedFields: Object.keys(data) } },
@@ -1046,20 +1082,19 @@ export class AuthService {
   }
 
   async adminDeleteRole(roleId: string, actorUserId: string, ipAddress?: string) {
-    const role = await this.prisma.role.findUnique({
-      where: { id: roleId },
-      include: { _count: { select: { users: true,seriesRoleGrants:true,stageRoleGrants:true } } },
+    return this.legacyAuthorityTransaction(actorUserId,async tx=>{
+      if(!await lockLegacyRole(tx,roleId,'EDIT_OR_DELETE'))throw new NotFoundException('Роль не найдена');
+      // A separate READ COMMITTED statement sees assignments that committed
+      // while FOR UPDATE waited for their FK KEY SHARE. Later assignments
+      // cannot acquire that key-share lock until this transaction ends.
+      const role=await tx.role.findUnique({where:{id:roleId},include:{_count:{select:{users:true,seriesRoleGrants:true,stageRoleGrants:true}}}});
+      if(!role)throw new NotFoundException('Роль не найдена');
+      if(role.isSystem)throw new ConflictException('Системную роль нельзя удалить');
+      if(role._count.users>0||role._count.seriesRoleGrants>0||role._count.stageRoleGrants>0)throw new ConflictException('Нельзя удалить назначенную роль. Сначала отзовите назначения пользователей, серий и этапов.');
+      await tx.role.delete({where:{id:roleId}});
+      await tx.auditLog.create({data:{userId:actorUserId,action:'ROLE_DELETED',entity:'Role',entityId:roleId,ipAddress,metadata:{key:role.key,name:role.name}}});
+      return {success:true};
     });
-    if (!role) throw new NotFoundException('Роль не найдена');
-    if (role.isSystem) throw new ConflictException('Системную роль нельзя удалить');
-    if (role._count.users > 0 || role._count.seriesRoleGrants > 0 || role._count.stageRoleGrants > 0) throw new ConflictException('Нельзя удалить назначенную роль. Сначала отзовите назначения пользователей, серий и этапов.');
-    await this.prisma.$transaction([
-      this.prisma.role.delete({ where: { id: roleId } }),
-      this.prisma.auditLog.create({
-        data: { userId: actorUserId, action: 'ROLE_DELETED', entity: 'Role', entityId: roleId, ipAddress, metadata: { key: role.key, name: role.name } },
-      }),
-    ]);
-    return { success: true };
   }
 
   async adminSetCustomRole(
@@ -1068,33 +1103,18 @@ export class AuthService {
     actorUserId: string,
     ipAddress?: string,
   ) {
-    const target = await this.prisma.user.findUnique({
-      where: { id: targetUserId },
-      select: { id: true, role: true, customRoleId: true,sportAuthorityMode:true },
-    });
-    if (!target) throw new NotFoundException('Пользователь не найден');
-    if(customRoleId&&target.sportAuthorityMode==='SCOPED')throw new ConflictException('Региональному аккаунту нельзя назначить глобальную роль');
-    if (customRoleId) {
-      const role = await this.prisma.role.findUnique({ where: { id: customRoleId }, select: { id: true } });
-      if (!role) throw new NotFoundException('Пользовательская роль не найдена');
-    }
-    await this.prisma.$transaction([
-      this.prisma.user.update({ where: { id: targetUserId }, data: { customRoleId } }),
-      this.prisma.refreshSession.updateMany({
-        where: { userId: targetUserId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      }),
-      this.prisma.auditLog.create({
-        data: {
-          userId: actorUserId,
-          action: 'USER_CUSTOM_ROLE_CHANGED',
-          entity: 'User',
-          entityId: targetUserId,
-          ipAddress,
-          metadata: { before: target.customRoleId, after: customRoleId },
-        },
-      }),
-    ]);
+    await this.legacyAuthorityTransaction(actorUserId,async tx=>{
+      if(customRoleId){
+        const role=await tx.role.findUnique({where:{id:customRoleId},select:{id:true}});
+        if(!role)throw new NotFoundException('Пользовательская роль не найдена');
+      }
+      const target=await tx.user.findUnique({where:{id:targetUserId},select:{id:true,role:true,customRoleId:true,sportAuthorityMode:true}});
+      if(!target)throw new NotFoundException('Пользователь не найден');
+      if(customRoleId&&target.sportAuthorityMode==='SCOPED')throw new ConflictException('Региональному аккаунту нельзя назначить глобальную роль');
+      await tx.user.update({where:{id:targetUserId},data:{customRoleId}});
+      await tx.refreshSession.updateMany({where:{userId:targetUserId,revokedAt:null},data:{revokedAt:new Date()}});
+      await tx.auditLog.create({data:{userId:actorUserId,action:'USER_CUSTOM_ROLE_CHANGED',entity:'User',entityId:targetUserId,ipAddress,metadata:{before:target.customRoleId,after:customRoleId}}});
+    },{userId:targetUserId,candidateRoleId:customRoleId??undefined});
     return this.adminGetUser(targetUserId);
   }
 
@@ -1160,14 +1180,10 @@ export class AuthService {
     const policyError = passwordPolicyError(password);
     if (policyError) throw new BadRequestException(policyError);
 
-    const existing = await this.prisma.user.findUnique({
-      where: { email: normalizedEmail },
-      select: { id: true },
-    });
-    if (existing) throw new ConflictException('Пользователь с таким email уже существует');
-
     const passwordHash = await bcrypt.hash(password, 12);
-    const user = await this.prisma.$transaction(async (tx) => {
+    return this.legacyAuthorityTransaction(actorUserId,async (tx) => {
+      const existing=await tx.user.findUnique({where:{email:normalizedEmail},select:{id:true}});
+      if(existing)throw new ConflictException('Пользователь с таким email уже существует');
       const created = await tx.user.create({
         data: {
           email: normalizedEmail,
@@ -1202,9 +1218,12 @@ export class AuthService {
       });
 
       return created;
+    }).catch(error=>{
+      // Public signup is not an authority writer; its unique email constraint
+      // can still win the race after the checked legacy account lookup.
+      if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2002')throw new ConflictException('Пользователь с таким email уже существует');
+      throw error;
     });
-
-    return user;
   }
 
   async adminSetActive(
@@ -1213,50 +1232,15 @@ export class AuthService {
     actorUserId: string,
     ipAddress?: string,
   ) {
-    if (targetUserId === actorUserId && !active) {
-      throw new BadRequestException('Нельзя деактивировать собственную учётную запись');
-    }
-
-    const target = await this.prisma.user.findUnique({
-      where: { id: targetUserId },
-      select: { id: true, role: true, isActive: true },
-    });
-    if (!target) throw new NotFoundException('Пользователь не найден');
-
-    if (!active && target.isActive && target.role === 'ADMIN') {
-      const admins = await this.prisma.user.count({
-        where: { role: 'ADMIN', isActive: true },
-      });
-      if (admins <= 1) {
-        throw new ConflictException('Нельзя деактивировать последнего активного администратора');
-      }
-    }
-
-    await this.prisma.$transaction([
-      this.prisma.user.update({
-        where: { id: targetUserId },
-        data: { isActive: active },
-      }),
-      ...(active
-        ? []
-        : [
-            this.prisma.refreshSession.updateMany({
-              where: { userId: targetUserId, revokedAt: null },
-              data: { revokedAt: new Date() },
-            }),
-          ]),
-      this.prisma.auditLog.create({
-        data: {
-          userId: actorUserId,
-          action: active ? 'USER_ACTIVATED' : 'USER_DEACTIVATED',
-          entity: 'User',
-          entityId: targetUserId,
-          ipAddress,
-          metadata: { active },
-        },
-      }),
-    ]);
-
+    if(targetUserId===actorUserId&&!active)throw new BadRequestException('Нельзя деактивировать собственную учётную запись');
+    await this.legacyAuthorityTransaction(actorUserId,async tx=>{
+      const target=await tx.user.findUnique({where:{id:targetUserId},select:{id:true,role:true,sportAuthorityMode:true,isActive:true,emailVerifiedAt:true}});
+      if(!target)throw new NotFoundException('Пользователь не найден');
+      if(!active&&isEligibleLegacyAdmin(target)&&await tx.user.count({where:legacyEligibleAdminWhere})<=1)throw new ConflictException('Нельзя деактивировать последнего активного администратора');
+      await tx.user.update({where:{id:targetUserId},data:{isActive:active}});
+      if(!active)await tx.refreshSession.updateMany({where:{userId:targetUserId,revokedAt:null},data:{revokedAt:new Date()}});
+      await tx.auditLog.create({data:{userId:actorUserId,action:active?'USER_ACTIVATED':'USER_DEACTIVATED',entity:'User',entityId:targetUserId,ipAddress,metadata:{active}}});
+    },{userId:targetUserId});
     return this.adminGetUser(targetUserId);
   }
 
@@ -1266,47 +1250,16 @@ export class AuthService {
     actorUserId: string,
     ipAddress?: string,
   ) {
-    if (targetUserId === actorUserId && role !== 'ADMIN') {
-      throw new BadRequestException('Нельзя снять роль ADMIN с собственной учётной записи');
-    }
-
-    const target = await this.prisma.user.findUnique({
-      where: { id: targetUserId },
-      select: { id: true, role: true,sportAuthorityMode:true },
-    });
-    if (!target) throw new NotFoundException('Пользователь не найден');
-    if(role==='ADMIN'&&target.sportAuthorityMode==='SCOPED')throw new ConflictException('Региональный аккаунт нельзя повысить до глобального администратора');
-
-    if (target.role === 'ADMIN' && role !== 'ADMIN') {
-      const admins = await this.prisma.user.count({
-        where: { role: 'ADMIN', isActive: true },
-      });
-      if (admins <= 1) {
-        throw new ConflictException('Нельзя снять роль с последнего активного администратора');
-      }
-    }
-
-    await this.prisma.$transaction([
-      this.prisma.user.update({
-        where: { id: targetUserId },
-        data: { role },
-      }),
-      this.prisma.refreshSession.updateMany({
-        where: { userId: targetUserId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      }),
-      this.prisma.auditLog.create({
-        data: {
-          userId: actorUserId,
-          action: 'USER_ROLE_CHANGED',
-          entity: 'User',
-          entityId: targetUserId,
-          ipAddress,
-          metadata: { before: target.role, after: role },
-        },
-      }),
-    ]);
-
+    if(targetUserId===actorUserId&&role!=='ADMIN')throw new BadRequestException('Нельзя снять роль ADMIN с собственной учётной записи');
+    await this.legacyAuthorityTransaction(actorUserId,async tx=>{
+      const target=await tx.user.findUnique({where:{id:targetUserId},select:{id:true,role:true,sportAuthorityMode:true,isActive:true,emailVerifiedAt:true}});
+      if(!target)throw new NotFoundException('Пользователь не найден');
+      if(role==='ADMIN'&&target.sportAuthorityMode==='SCOPED')throw new ConflictException('Региональному аккаунту нельзя повысить до глобального администратора');
+      if(role!=='ADMIN'&&isEligibleLegacyAdmin(target)&&await tx.user.count({where:legacyEligibleAdminWhere})<=1)throw new ConflictException('Нельзя снять роль с последнего активного администратора');
+      await tx.user.update({where:{id:targetUserId},data:{role}});
+      await tx.refreshSession.updateMany({where:{userId:targetUserId,revokedAt:null},data:{revokedAt:new Date()}});
+      await tx.auditLog.create({data:{userId:actorUserId,action:'USER_ROLE_CHANGED',entity:'User',entityId:targetUserId,ipAddress,metadata:{before:target.role,after:role}}});
+    },{userId:targetUserId});
     return this.adminGetUser(targetUserId);
   }
 
@@ -1375,13 +1328,17 @@ export class AuthService {
     return this.revokeListedDevice(userId, sessionId);
   }
 
-  async revokeAllMySessions(userId: string) {
-    const result = await this.prisma.refreshSession.updateMany({
-      where: { userId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
+  private async revokeAllSessionsForUser(userId:string){
+    const count=await this.prisma.$transaction(async tx=>{
+      if(!await lockLegacyTargetUser(tx,userId))return 0;
+      const result=await tx.refreshSession.updateMany({where:{userId,revokedAt:null},data:{revokedAt:new Date()}});
+      return result.count;
+    },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
+    return {success:true,revoked:count};
+  }
 
-    return { success: true, revoked: result.count };
+  async revokeAllMySessions(userId: string) {
+    return this.revokeAllSessionsForUser(userId);
   }
 
   async listUserSessions(userId: string) {
@@ -1418,12 +1375,7 @@ export class AuthService {
   }
 
   async revokeAllUserSessions(userId: string) {
-    const result = await this.prisma.refreshSession.updateMany({
-      where: { userId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-
-    return { success: true, revoked: result.count };
+    return this.revokeAllSessionsForUser(userId);
   }
 
   async logout(
