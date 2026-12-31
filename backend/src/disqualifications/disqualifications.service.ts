@@ -1,3 +1,4 @@
+import {assertNationalFormatSanctionReconciled,isNationalSanctionReconciliationError,nationalSanctionReconciliationConflict} from './national-sanction-reconciliation';
 import {isPrismaWriteConflict} from '../common/prisma-write-conflict';
 import {russianStageWhere,russianSeasonWhere,russianResultWhere} from '../common/sporting-scope';
 import {
@@ -64,6 +65,7 @@ export class DisqualificationsService {
       const participant=await tx.participant.findUnique({where:{id:body.participantId},select:{id:true}});
       if(!participant||participant.id!==body.participantId)throw new NotFoundException('Участник не найден');
       await this.requireTarget(tx,scope,stageId,seasonId);
+      if(scope==='FORMAT')await assertNationalFormatSanctionReconciled(tx,body.participantId);
       // Keep the duplicate check and insert in one serializable transaction.
       // This avoids database-specific advisory-lock calls while still
       // preventing two concurrent requests from creating the same active DQ.
@@ -471,10 +473,11 @@ export class DisqualificationsService {
       await this.requireCurrentAdmin(tx,body.revokedByUserId,'отменять');
       const existing=await tx.disqualification.findUnique({
         where:{id,AND:[this.staffSanctionWhere()]},
-        select:{id:true,status:true,scope:true,stageId:true,seasonId:true,stage:{select:this.stageProofSelect},season:{select:{id:true,seriesCode:true}}},
+        select:{id:true,status:true,participantId:true,scope:true,stageId:true,seasonId:true,stage:{select:this.stageProofSelect},season:{select:{id:true,seriesCode:true}}},
       });
       if(!existing||existing.id!==id||!this.isStoredTargetRussian(existing))throw new NotFoundException('Дисквалификация не найдена');
       if(existing.status!=='ACTIVE')throw new ConflictException('Дисквалификация уже отменена');
+      if(existing.scope==='FORMAT')await assertNationalFormatSanctionReconciled(tx,existing.participantId);
       const updated = await tx.disqualification.update({
         where: {
           id,status:'ACTIVE',AND:[this.staffSanctionWhere()],
@@ -581,6 +584,7 @@ export class DisqualificationsService {
   private async runSerializable<T>(work:(tx:Prisma.TransactionClient)=>Promise<T>,revoking=false):Promise<T> {
     try{return await this.prisma.$transaction(work,{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});}
     catch(error){
+      if(isNationalSanctionReconciliationError(error))throw nationalSanctionReconciliationConflict();
       const code=typeof error==='object'&&error!==null&&'code' in error?error.code:undefined;
       if(isPrismaWriteConflict(error)||(revoking&&code==='P2025'))throw new ConflictException('Состояние дисквалификации изменилось. Обновите список.');
       throw error;

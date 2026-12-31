@@ -1,14 +1,16 @@
 import {flushSync} from 'react-dom';
-import {useEffect,useRef,useState} from 'react';
+import {useLayoutEffect,useEffect,useRef,useState} from 'react';
 import {ClipboardCheck,RefreshCw} from 'lucide-react';
 import {apiGet,apiPostOnce} from '../api';
 import {setupPath,parseStageSetup,openCommand,closeCommand,checkSetupWrite,type StageSetup} from './model';
 import '../partner-national-intake/style.css';
 type Command=NonNullable<ReturnType<typeof openCommand>|ReturnType<typeof closeCommand>>;
-export default function PartnerStageRegistrationSetup({stageId,stageName,onChange,disabled=false,onBusyChange}:{stageId:string;stageName:string;onChange:()=>void;disabled?:boolean;onBusyChange?:(value:boolean)=>void}){
+export default function PartnerStageRegistrationSetup({stageId,stageName,onChange,disabled=false,onBusyChange,onSetupState}:{stageId:string;stageName:string;onChange:()=>void;disabled?:boolean;onBusyChange?:(value:boolean)=>void;onSetupState?:(value:StageSetup|null)=>void}){
  const [data,setData]=useState<StageSetup|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[selected,setSelected]=useState<Record<string,string>>({}),[start,setStart]=useState(''),[end,setEnd]=useState(''),[confirm,setConfirm]=useState(false),[pendingUi,setPendingUi]=useState(false);
  const mounted=useRef(false),serial=useRef(0),invalid=useRef(false),locked=useRef(false),pending=useRef<Command|null>(null);
- useEffect(()=>{onBusyChange?.(busy||pendingUi);return()=>onBusyChange?.(false)},[busy,pendingUi,onBusyChange]);
+ useLayoutEffect(()=>{onBusyChange?.(busy||pendingUi)},[busy,pendingUi,onBusyChange]);
+ useLayoutEffect(()=>()=>onBusyChange?.(false),[onBusyChange]);
+ useEffect(()=>{onSetupState?.(data)},[data,onSetupState]);
  const current=(n:number)=>mounted.current&&!invalid.current&&serial.current===n;
  const clear=()=>{serial.current++;setData(null);setSelected({});setStart('');setEnd('');setConfirm(false);setError('');setNotice('')};
  async function load(){
@@ -43,12 +45,12 @@ export default function PartnerStageRegistrationSetup({stageId,stageName,onChang
  {error&&<p role="alert" className="national-msg error">{error}</p>}{notice&&<p role="status" className="national-msg">{notice}</p>}
  {pendingUi&&pending.current&&<button type="button" className="secondary-button" disabled={disabled||busy||invalid.current} onClick={()=>void save(pending.current!)}>Сверить ту же операцию</button>}
  {data&&<><h3>{data.status==='OPEN'?'Регистрация открыта':data.status==='CLOSE'?'Регистрация закрыта':'Регистрация не настроена'}</h3>
- {data.officialProtocolPublished&&<p className="national-msg" role="status">Официальный протокол опубликован.</p>}
+ {data.officialProtocolPublished&&<p className="national-msg" role="status">Официальный протокол опубликован{data.officialProtocolPublishedAt?' · '+data.officialProtocolPublishedAt.replace('T',' ').slice(0,16)+' UTC':''}.</p>}
  {data.configuredClasses.length>0&&<div className="national-amount"><h3>Настроенные классы</h3><dl>{data.configuredClasses.map(c=><div key={c.classId}><dt>{data.classes.find(item=>item.classId===c.classId)?.name??'Класс недоступен в текущем справочнике'}</dt><dd>{c.participantLimit===null?'Без лимита':c.participantLimit}</dd></div>)}</dl></div>}
  {data.registrationStartsAt&&data.registrationEndsAt&&<p>Период (UTC): {data.registrationStartsAt.replace('T',' ').slice(0,16)} — {data.registrationEndsAt.replace('T',' ').slice(0,16)}</p>}
  {data.canOpen?<fieldset disabled={disabled||busy||pendingUi||confirm}><legend>Классы и период</legend><p>Выберите классы и укажите лимит при необходимости.</p>{data.classes.map(c=><div key={c.classId} className="national-classes"><label><input type="checkbox" checked={Object.hasOwn(selected,c.classId)} onChange={event=>setSelected(prev=>{const next={...prev};if(event.target.checked)next[c.classId]='';else delete next[c.classId];return next})}/>{c.direction} · {c.name}</label>{Object.hasOwn(selected,c.classId)&&<label>Лимит (необязательно)<input type="number" min="1" step="1" max="10000" value={selected[c.classId]} onChange={e=>setSelected(old=>({...old,[c.classId]:e.target.value}))}/></label>}</div>)}
  <label>Начало (UTC, не местное время)<input type="datetime-local" value={start} onChange={e=>setStart(e.target.value)}/></label><label>Окончание (UTC, не местное время)<input type="datetime-local" value={end} onChange={e=>setEnd(e.target.value)}/></label></fieldset>:null}
- {!data.canOpen&&!data.canClose&&<p>Операция недоступна на текущем этапе. Проверяются полномочия, статус этапа и документы страны.</p>}
+ {!data.canOpen&&!data.canClose&&<p>{data.officialProtocolPublished?'Этап завершён. Официальный протокол подтверждён сервером; настройки и взносы недоступны.':'Операция недоступна на текущем этапе. Проверяются полномочия, статус этапа и документы страны.'}</p>}
  {valid&&!confirm&&<button className="primary-button" type="button" disabled={disabled||busy||pendingUi} onClick={()=>setConfirm(true)}>{data.canOpen?'Проверить открытие':'Проверить закрытие'}</button>}
  {confirm&&valid&&<div className="national-amount"><h3>{data.canOpen?'Открыть регистрацию?':'Окончательно закрыть регистрацию?'}</h3><p>{data.canOpen?'Период предварительной регистрации будет задан в UTC. Регистрация на месте доступна только в день этапа и при подтверждённых полномочиях. Деньги через сайт не принимаются.':'Новые заявки после закрытия недоступны. Существующие регистрации сохраняются. Повторное открытие не предусмотрено.'}</p><div className="national-actions"><button type="button" className="primary-button" disabled={disabled||busy||pendingUi} onClick={()=>void save({...valid,operationId:crypto.randomUUID()})}>Подтвердить</button><button type="button" className="secondary-button" disabled={disabled||busy||pendingUi} onClick={()=>setConfirm(false)}>Отмена</button></div></div>}
  </>}

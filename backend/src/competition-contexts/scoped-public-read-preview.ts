@@ -6,6 +6,7 @@ import type {PrismaService} from '../prisma/prisma.service';
 import {russianSeasonWhere} from '../common/sporting-scope';
 import {resolveScopedStageSchedule,resolveStageSchedule} from '../stages/stage-schedule';
 import {assertScopedCatalogAdmin,assertFreshScopedCatalogAdmin} from './scoped-season-catalog-read';
+import {countryStageTerminalProof} from './country-partner-stage-registration-proof';
 import {draftCountryCode,registeredIsoCountryCodes} from './draft-catalog-validation';
 
 type Db=Pick<PrismaService,'$transaction'>;
@@ -219,7 +220,19 @@ async function readCalendar(db:Db,{seriesCode,seasonId,cursor}:ReturnType<typeof
   const instantRows=ids.length?await tx.$queryRaw<{id:string;startsAt:string|null}[]>`SELECT id, CASE WHEN "startsAt" IS NULL THEN NULL WHEN isfinite("startsAt") AND "startsAt">='0001-01-01T00:00:00Z'::timestamptz AND "startsAt"<'10000-01-01T00:00:00Z'::timestamptz THEN to_char("startsAt" AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') ELSE 'INVALID' END AS "startsAt" FROM "Stage" WHERE "seasonId"=${seasonId} AND "isDeleted"=false AND status IN ('PUBLISHED','COMPLETED') AND id=ANY(${ids}::text[])`:[];
   const byId=new Map(instantRows.map(row=>[row.id,row.startsAt]));
   if(instantRows.length!==ids.length||byId.size!==ids.length||ids.some(id=>!byId.has(id))||instantRows.some(row=>row.startsAt!==null&&typeof row.startsAt!=='string'))throw inconsistent();
-  const page=rows.map(row=>stageProjection(row,seriesCode,seasonId,byId.get(row.id)!)),items=page.slice(0,limit),last=items.at(-1);
+  // Existing imported/historical calendar stages keep their published status.
+ // A newly direct-owned completed national stage has a stronger contract:
+ // never display a forged terminal status with only a mutable Stage stamp.
+ const completed=series.kind==='NATIONAL'&&seriesCode!=='RU'?rows.filter(row=>row.status==='COMPLETED').map(row=>row.id):[];
+ if(completed.length){
+  const schema=await tx.$queryRaw<{present:boolean}[]>`SELECT to_regclass('public."CountryPartnerStageCalendarPublication"') IS NOT NULL AS present`;
+  if(schema.length!==1||typeof schema[0].present!=='boolean')throw inconsistent();
+  if(schema[0].present){
+   const direct=await tx.$queryRaw<{stageId:string;operationId:string}[]>`SELECT "stageId","operationId"::text FROM "CountryPartnerStageCalendarPublication" WHERE "stageId"=ANY(${completed}::text[])`;
+   for(const stage of direct){const terminal=await countryStageTerminalProof(tx,stage.stageId);if(!terminal||terminal.publicationOperationId!==stage.operationId)throw inconsistent();}
+  }
+ }
+ const page=rows.map(row=>stageProjection(row,seriesCode,seasonId,byId.get(row.id)!)),items=page.slice(0,limit),last=items.at(-1);
   return {series,season,items,limit,nextCursor:page.length>limit&&last?encodeCursor([1,'CALENDAR',seriesCode,seasonId,last.date,last.stageNumber,last.id]):null};
  },{isolationLevel:'RepeatableRead'});
 }

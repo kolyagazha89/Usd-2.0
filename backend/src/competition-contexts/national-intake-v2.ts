@@ -1,3 +1,4 @@
+import {createCountryNationalAdmissionWitness,readCountryNationalAdmissionWitness} from './country-national-admission-witness';
 import {createHash,randomUUID} from 'node:crypto';
 import {BadRequestException,ConflictException,ForbiddenException,NotFoundException,ServiceUnavailableException} from '@nestjs/common';
 import type {Prisma} from '../generated/prisma/client';
@@ -129,6 +130,7 @@ export function quoteNationalIntakeV2(db:Db,req:CountryPartnerAdminCredential,ra
  const q=await prepare(tx,stage,revision,input,self?'PRE_REGISTRATION':'ON_SITE'),serialized=serializeFeeQuote(q.quote);return {...responseScope(stage),...input,quoteDigest:q.quote.digest,totalMinor:serialized.totalMinor,currencyCode:q.quote.currency.code,currencyExponent:q.quote.currency.exponent,lines:serialized.lines};},undefined,self?input.participantId:undefined);}
 async function findDetails(tx:Tx,stage:Stage,registrationId:string){
  const registration=await tx.registration.findFirst({where:{id:registrationId,stageId:stage.id,status:'ACTIVE'},select:{id:true,participantId:true,stageId:true,carId:true,participantNumber:true,classes:{select:{classId:true}}}});if(!registration)throw missing();
+ const witness=await readCountryNationalAdmissionWitness(tx,registrationId);if(!witness?.safe)throw stale();
  const cycles=await tx.entryFeeParticipationCycle.findMany({where:{registrationId,stageId:stage.id,seasonId:stage.seasonId,seriesCode:stage.seriesCode,countryCode:stage.hostCountryCode,carId:registration.carId,state:{status:'ACTIVE'}},include:{state:{include:{currentAssessment:true}}},take:2});
  const cycle=cycles[0],state=cycle?.state,assessment=state?.currentAssessment;
  if(cycles.length!==1||!state||!assessment||state.registrationId!==registrationId||assessment.cycleId!==cycle.id||assessment.revision!==state.currentRevision||assessment.classIds.length!==registration.classes.length||!registration.classes.every(r=>assessment.classIds.includes(r.classId)))throw stale();
@@ -142,7 +144,7 @@ function detailsProjection(stage:Stage,d:Awaited<ReturnType<typeof findDetails>>
 export function registerNationalIntakeV2(db:Db,req:CountryPartnerAdminCredential,raw:unknown,self=false){const input=readNationalIntakeV2Quote(raw,true) as RegisterInput;return scoped(db,req,input.stageId,async(tx,scope,stage,revision)=>{
  const requestDigest=hash(['national-intake-v2',scope.actorId,scope.operationId,scope.receiptDigest,input.stageId,input.participantId,input.carId,input.classIds,input.configurationVersionId,input.operationId,input.quoteDigest,input.rulesAccepted]);
  const previous=await tx.registration.findUnique({where:{id:input.operationId},select:{stageId:true,participantId:true,carId:true}});
- if(previous){if(previous.stageId!==stage.id||previous.participantId!==input.participantId||previous.carId!==input.carId)throw stale();const audit=await tx.auditLog.findFirst({where:{userId:scope.actorId,action:'NATIONAL_INTAKE_V2_CREATED',entity:'Registration',entityId:input.operationId,metadata:{path:['requestDigest'],equals:requestDigest}},select:{id:true}});if(!audit)throw stale();await person(tx,stage,revision,input.participantId);return {...detailsProjection(stage,await findDetails(tx,stage,input.operationId)),replayed:true,...(self?{paymentAuthorized:false}:{})};}
+ if(previous){if(previous.stageId!==stage.id||previous.participantId!==input.participantId||previous.carId!==input.carId)throw stale();const receipt=await readCountryNationalAdmissionWitness(tx,input.operationId);if(!receipt?.safe||receipt.requestDigest!==requestDigest)throw stale();await person(tx,stage,revision,input.participantId);return {...detailsProjection(stage,await findDetails(tx,stage,input.operationId)),replayed:true,...(self?{paymentAuthorized:false}:{})};}
  const source:IntakeSource=self?'PRE_REGISTRATION':'ON_SITE';const data=await prepare(tx,stage,revision,input,source);if(data.quote.digest!==input.quoteDigest)throw stale();
  const config=data.config;
  const used=await tx.registrationNumber.findMany({where:{stageId:stage.id},select:{number:true}}),legacy=await tx.registration.findMany({where:{stageId:stage.id},select:{participantNumber:true}});const occupied=new Set([...used.map(r=>r.number),...legacy.map(r=>r.participantNumber)]),numbers:{id:string;stageId:string;number:number;isPrimary:boolean;registrationId:string}[]=[];
@@ -152,6 +154,7 @@ export function registerNationalIntakeV2(db:Db,req:CountryPartnerAdminCredential
  await tx.registrationNumber.createMany({data:numbers});
  let bass=data.plan.bassOnPrimaryId?0:1;await tx.registrationClass.createMany({data:input.classIds.map(classId=>({registrationId:input.operationId,classId,numberId:(data.plan.bassRaceClassIds.includes(classId)?numbers[bass++]:numbers[0]).id}))});
  await freezeRegistrationFee(tx,input.operationId,1,source,scope.actorId,data.quote);
+ await createCountryNationalAdmissionWitness(tx,{registrationId:input.operationId,stageId:stage.id,seasonId:stage.seasonId,countryCode:stage.hostCountryCode,seriesCode:stage.seriesCode,quoteDigest:data.quote.digest,source,grantOperationId:self?null:scope.operationId,grantReceiptDigest:self?null:scope.receiptDigest,requestDigest,releaseSha:revision});
  await tx.auditLog.create({data:{userId:scope.actorId,action:'NATIONAL_INTAKE_V2_CREATED',entity:'Registration',entityId:input.operationId,metadata:{requestDigest,...responseScope(stage),quoteDigest:data.quote.digest,operationId:input.operationId}}});
  return {...detailsProjection(stage,await findDetails(tx,stage,input.operationId)),replayed:false,...(self?{paymentAuthorized:false}:{})};
 },undefined,self?input.participantId:undefined);}

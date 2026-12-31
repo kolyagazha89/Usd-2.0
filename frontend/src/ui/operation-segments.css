@@ -1,0 +1,34 @@
+.usd-operation-segments{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:5px;background:#edf2f7;border:1px solid #cbd5e1;border-radius:12px;padding:4px;width:100%;box-sizing:border-box}
+body .partner-admin-scope .usd-operation-segment{display:flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;min-width:0;min-height:48px;padding:8px 10px;border:1px solid transparent!important;border-radius:8px!important;background:#edf2f7!important;background-image:none!important;color:#43536a!important;font-weight:650;font-size:13px;text-align:left;white-space:normal;box-shadow:none!important}
+body .partner-admin-scope .usd-operation-segment.is-active{background:#fff!important;border-color:#acb9c9!important;color:#142338!important;box-shadow:0 2px 6px #24364e10!important;position:relative}
+body .partner-admin-scope .usd-operation-segment.is-active:before{content:'';position:absolute;inset:auto 10px 0;height:3px;background:#bf1036;border-radius:6px 6px 0 0}
+body .partner-admin-scope .usd-operation-segment:disabled{opacity:.55;cursor:not-allowed}
+body .partner-admin-scope .usd-operation-segment:focus-visible{outline:2px solid #a8092d;outline-offset:2px}
+.usd-operation-icon{display:inline-flex;flex:none;color:#40546c}
+.usd-operation-segment.is-active .usd-operation-icon{color:#a8092d}
+.usd-operation-label{display:grid;gap:2px;min-width:0}
+.usd-operation-label small{font-size:11px;line-height:1.2;color:#56677e;font-weight:500;overflow-wrap:anywhere}
+.usd-operation-pane{min-width:0}
+.usd-operation-pane[hidden]{display:none!important}
+.usd-operation-lock{margin:0!important;font-size:13px;line-height:1.4;color:#79520d;background:#fff3dc;border-radius:7px;padding:8px 10px}
+.usd-operation-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:#48586d;margin:0!important}
+.usd-operation-status span{color:#23374c;font-weight:650}
+.usd-operation-status .is-confirmed{color:#196647}
+.usd-operation-status .is-closed{color:#75500c}
+@media(min-width:768px){.usd-operation-segments{max-width:680px}.usd-operation-segment{justify-content:flex-start!important;padding:10px 14px!important}}
+@media(max-width:375px){.usd-operation-segments{grid-template-columns:repeat(2,minmax(0,1fr))}.usd-operation-segment{padding:7px 5px!important;gap:6px!important}.usd-operation-icon svg{width:15px;height:15px}}
+.usd-operation-deck{display:grid;gap:14px;min-width:0}
+.usd-operation-deck .national-operations{margin:0!important}
+.usd-operation-deck .national-operations h2,.national-stage-quick-select h2{margin:0!important;font-size:clamp(20px,3vw,26px);line-height:1.18}
+.usd-operation-deck .national-operations p{margin-block:0;line-height:1.45}
+.usd-operation-deck .national-operations .participant-section-head{gap:10px}
+.usd-operation-deck .national-operations .participant-section-head p{margin:5px 0 0!important}
+body .partner-admin-scope .usd-operation-deck .participant-section{padding:clamp(14px,2.5vw,24px)!important}
+body .partner-admin-scope .national-stage-quick-select{padding:clamp(14px,2.5vw,24px)!important}
+body .judge-operational-scope .judge-operation-deck .regional-inspection-workspace{margin:0!important}
+body .judge-operational-scope .judge-operation-deck .usd-operation-segments{max-width:680px}
+
+body .partner-admin-scope .usd-operation-segment::after{content:none!important;display:none!important}
+body .partner-admin-scope .usd-operation-deck .participant-section[aria-label="Операции выбранного этапа"],
+body .partner-admin-scope .usd-operation-deck .participant-section[aria-label="Операции судьи"]{padding:10px 12px!important;gap:8px!important}
+body .partner-admin-scope .usd-operation-deck .usd-operation-status{font-size:12px}

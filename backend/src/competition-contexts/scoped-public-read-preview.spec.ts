@@ -121,6 +121,16 @@ describe('future anonymous calendar-only adapter, not full sporting release',()=
   tx.$queryRaw.mockResolvedValueOnce([{id:stage.id,startsAt:'2027-06-05T05:00:00.000Z'}]);
   expect((await publicCalendarStages(db,{seriesCode:'INT',seasonId:season.id})).items[0].schedule).toEqual({status:'ZONED',calendarDate:'2027-06-05',timeZone:'Asia/Almaty',localTime:'10:00',startsAt:'2027-06-05T05:00:00.000Z',utcOffsetSeconds:18000});
  });
+ it('preserves imported historical completion and rejects direct completion without the immutable receipt schema',async()=>{
+  process.env[publicGate]=exactPublicGate;process.env[publicSeries]='USD_BY';
+  const imported=make();imported.tx.stage.findMany.mockResolvedValueOnce([{...stage,status:'COMPLETED'}]);
+  imported.tx.$queryRaw.mockResolvedValueOnce([{id:stage.id,startsAt:'2091-02-01T09:00:00.000Z'}]).mockResolvedValueOnce([{present:true}]).mockResolvedValueOnce([]);
+  const old=await publicCalendarStages(imported.db,{seriesCode:'USD_BY',seasonId:'season-by'});
+  expect(old.items).toMatchObject([{id:stage.id,status:'COMPLETED'}]);
+  const direct=make();direct.tx.stage.findMany.mockResolvedValueOnce([{...stage,status:'COMPLETED'}]);
+  direct.tx.$queryRaw.mockResolvedValueOnce([{id:stage.id,startsAt:'2091-02-01T09:00:00.000Z'}]).mockResolvedValueOnce([{present:true}]).mockResolvedValueOnce([{stageId:stage.id,operationId:'calendar-fixture'}]).mockResolvedValueOnce([{present:false}]);
+  await expect(publicCalendarStages(direct.db,{seriesCode:'USD_BY',seasonId:'season-by'})).rejects.toMatchObject({status:409,response:{code:'SPORT_CALENDAR_INCONSISTENT'}});
+ });
  it('allowlist cannot override disabled DB series/country or create fallback',async()=>{
   const {db,tx}=make();process.env[publicGate]=exactPublicGate;process.env[publicSeries]='USD_BY';
   for(const row of [{...series,isEnabled:false},{...series,country:{...series.country,isEnabled:false}},{...series,countryCode:'ZZ',country:{code:'ZZ',isEnabled:true}}]){

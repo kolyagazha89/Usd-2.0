@@ -1,5 +1,5 @@
 import {flushSync} from 'react-dom';
-import {useEffect,useRef,useState,lazy,Suspense} from 'react';
+import {useLayoutEffect,useEffect,useRef,useState,lazy,Suspense} from 'react';
 import {ClipboardCheck,ScanLine,RefreshCw,Wallet} from 'lucide-react';
 import {apiGet,apiPostOnce} from '../api';
 import {formatMinor,parseUsdIdToken} from '../national-intake/intake-model';
@@ -11,12 +11,14 @@ const fmt=(minor:string,money:{currencyExponent:number;currencyCode:string})=>fo
 const status=(e:unknown)=>(e as {status?:number}|null)?.status;
 type Command={path:'register'|'payment';body:Record<string,unknown>;expected:Quote|FeeDetails};
 
-export default function PartnerNationalIntakePanel({scope,stageName,disabled=false,onBusyChange}:{scope:Scope;stageName:string;disabled?:boolean;onBusyChange?:(value:boolean)=>void}){
+export default function PartnerNationalIntakePanel({scope,stageName,disabled=false,onBusyChange,active=true}:{scope:Scope;stageName:string;disabled?:boolean;onBusyChange?:(value:boolean)=>void;active?:boolean}){
  const [access,setAccess]=useState<ReturnType<typeof capability>>(null),[checking,setChecking]=useState(true),[error,setError]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
  const [token,setToken]=useState(''),[lookup,setLookup]=useState<ReturnType<typeof parseLookup>>(null),[scanner,setScanner]=useState(false),[carId,setCar]=useState(''),[config,setConfig]=useState(''),[classIds,setClasses]=useState<string[]>([]),[quote,setQuote]=useState<Quote|null>(null),[rules,setRules]=useState(false);
  const [reg,setReg]=useState(''),[details,setDetails]=useState<FeeDetails|null>(null),[tender,setTender]=useState<Tender|''>(''),[confirmed,setConfirmed]=useState(false),[uncertain,setUncertain]=useState(false);
  const serial=useRef(0),live=useRef(false),locked=useRef(false),invalid=useRef(false),pending=useRef<Command|null>(null);
- useEffect(()=>{onBusyChange?.(busy||uncertain);return()=>onBusyChange?.(false)},[busy,uncertain,onBusyChange]);
+ useLayoutEffect(()=>{onBusyChange?.(busy||uncertain)},[busy,uncertain,onBusyChange]);
+ useLayoutEffect(()=>()=>onBusyChange?.(false),[onBusyChange]);
+ useEffect(()=>{if(!active)setScanner(false)},[active]);
  const chosenCar=lookup?.cars.find(car=>car.id===carId);
  const request:QuoteInput|null=lookup&&chosenCar&&chosenCar.configurations.some(c=>c.id===config)&&classIds.length>0&&classIds.every(id=>lookup.classes.some(c=>c.id===id))?{stageId:scope.stageId,participantId:lookup.participant.id,carId,classIds:[...classIds].sort(),configurationVersionId:config}:null;
  const clearQuote=()=>{setQuote(null);setRules(false)};

@@ -15,9 +15,8 @@ import {canCreateSeasonStage,canEditStage,confirmsPartnerStageWrite,matchesStage
 import '../regional-calendar/regional-calendar.css';
 import '../partner-event-drafts/partner-event-draft.css';
 import './partner-national-stage.css';
-import PartnerNationalIntakePanel from '../partner-national-intake/PartnerNationalIntakePanel';
+import PartnerStageOperationDeck from './PartnerStageOperationDeck';
 import {countryIntakeUiAvailable} from '../partner-national-intake/gate';
-import PartnerStageRegistrationSetup from '../partner-national-stage-setup/PartnerStageRegistrationSetup';
 import {stageSetupUiAvailable} from '../partner-national-stage-setup/gate';
 import './partner-national-admin-light.css';
 
@@ -34,7 +33,7 @@ const stageLabels:Record<NationalStage['status'],string>={DRAFT:'Чернови�
 export default function PartnerNationalStageWorkspace({user,path,go,onLogout}:{user:User;path:string;go:(path:string)=>void;onLogout:()=>Promise<void>}){
  const headerRef=useHeaderSize('--usd-member-header-size');
  const enabled=(path===partnerNationalStagesPath||path===partnerEventDraftPath)&&partnerNationalStageUiAvailable()&&canProbeRegionalCalendar(user);
- const [intakeStageId,setIntakeStageId]=useState(''),[setupEpoch,setSetupEpoch]=useState(0),[intakeBusy,setIntakeBusy]=useState(false),[setupBusy,setSetupBusy]=useState(false);
+ const [intakeStageId,setIntakeStageId]=useState(''),[intakeBusy,setIntakeBusy]=useState(false),[setupBusy,setSetupBusy]=useState(false);
  const setupEnabled=enabled&&stageSetupUiAvailable();
  const intakeEnabled=enabled&&countryIntakeUiAvailable();
  const publishEnabled=enabled&&calendarPublicationUiAvailable();
@@ -129,9 +128,8 @@ export default function PartnerNationalStageWorkspace({user,path,go,onLogout}:{u
    {enabled&&state==='denied'&&<section className="participant-section" role="alert"><h2>Доступ не подтверждён</h2><p>Право на управление страной не выдано, отозвано или выпуск отключён. Войдите заново после изменения полномочий.</p></section>}
    {enabled&&state==='error'&&<section className="participant-section" role="alert"><h2>Не удалось загрузить этапы</h2><p>{error}</p><button type="button" className="secondary-button" onClick={()=>void refresh()}>Повторить загрузку</button></section>}
    {data&&state==='ready'&&<>
-    {(intakeEnabled||setupEnabled)&&data.stages.some(stage=>stage.status==='PUBLISHED')&&<section className="participant-section national-operations"><h2>Регистрация на месте</h2><label>Этап<select aria-label="Этап" disabled={intakeBusy||setupBusy} value={data.stages.some(s=>s.id===intakeStageId&&s.status==='PUBLISHED')?intakeStageId:''} onChange={event=>setIntakeStageId(event.target.value)}><option value="">Выберите опубликованный этап</option>{data.stages.filter(s=>s.status==='PUBLISHED').map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label></section>}
-    {setupEnabled&&data.stages.some(s=>s.id===intakeStageId&&s.status==='PUBLISHED')&&<PartnerStageRegistrationSetup key={'setup:'+user.id+':'+intakeStageId} stageId={intakeStageId} stageName={data.stages.find(s=>s.id===intakeStageId)!.name} onChange={()=>setSetupEpoch(epoch=>epoch+1)} disabled={intakeBusy} onBusyChange={setSetupBusy}/>}
-    {intakeEnabled&&data.stages.some(s=>s.id===intakeStageId&&s.status==='PUBLISHED')&&<PartnerNationalIntakePanel key={user.id+':'+intakeStageId+':'+setupEpoch} scope={{countryCode:data.countryCode,seriesCode:data.seriesCode,stageId:intakeStageId}} stageName={data.stages.find(s=>s.id===intakeStageId)!.name} disabled={setupBusy} onBusyChange={setIntakeBusy}/>} 
+    {(intakeEnabled||setupEnabled)&&data.stages.some(stage=>stage.status==='PUBLISHED'||setupEnabled&&stage.status==='COMPLETED')&&<section className="participant-section national-operations national-stage-quick-select"><h2>Рабочее место этапа</h2><label>Этап<select aria-label="Этап" disabled={intakeBusy||setupBusy} value={data.stages.some(s=>s.id===intakeStageId&&(s.status==='PUBLISHED'||setupEnabled&&s.status==='COMPLETED'))?intakeStageId:''} onChange={event=>setIntakeStageId(event.target.value)}><option value="">Выберите этап</option>{data.stages.filter(s=>s.status==='PUBLISHED'||setupEnabled&&s.status==='COMPLETED').map(s=><option key={s.id} value={s.id}>{s.name}{s.status==='COMPLETED'?' · завершён':''}</option>)}</select></label></section>}
+    {data.stages.filter(s=>s.id===intakeStageId&&(s.status==='PUBLISHED'&&(intakeEnabled||setupEnabled)||setupEnabled&&s.status==='COMPLETED')).map(stage=><PartnerStageOperationDeck key={user.id+':'+stage.id+':'+stage.status} accountId={user.id} stage={stage} countryCode={data.countryCode} seriesCode={data.seriesCode} setupEnabled={setupEnabled} intakeEnabled={intakeEnabled} onSetupBusy={setSetupBusy} onIntakeBusy={setIntakeBusy}/>)}
     <section className="participant-section partner-draft-list" aria-label="Национальные этапы">
      <header className="participant-section-head"><div><h2>Этапы страны</h2><p>{data.stages.length?'Показано: '+data.stages.length:'Список пока пуст'}</p></div><button type="button" className="primary-button compact" disabled={!canCreate} onClick={()=>{setEditor({prior:null,form:initial(null)});setNotice('');setError('')}}><Plus size={16} aria-hidden/>Создать этап</button></header>
      <p className="national-stage-notice"><ShieldCheck size={16} aria-hidden/><span>{(intakeEnabled||setupEnabled)?'Регистрация настраивается отдельно для опубликованного этапа. Доступ проверяется сервером; платежи через сайт не проводятся.':publishEnabled&&withdrawEnabled?'Создание, публикация и отмена этапов — отдельные проверяемые действия. Регистрация и оплата этим режимом не открываются.':publishEnabled?'Сохраняется настоящий черновик этапа. Публикация в календаре — отдельное действие; регистрация и оплата закрыты.':withdrawEnabled?'Новая публикация пока отключена. Для ранее опубликованных этапов можно проверить возможность окончательной отмены.':'Сохраняется настоящий черновик этапа. Публикация, регистрация и оплата пока отключены.'}</span></p>

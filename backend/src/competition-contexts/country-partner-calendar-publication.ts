@@ -9,7 +9,7 @@ import {type CountryPartnerAdminCredential,type CountryPartnerAdminScope,withCou
 import {countryPartnerCalendarDraftSource,countryPartnerCalendarHistoricalSource,lockCountryPartnerCalendarStage,readCountryPartnerCalendarStage} from './country-partner-stages';
 import {countryCalendarPublicationRevision,countryCalendarZonePolicyHead,knownCountryCalendarZone,lockCountryCalendarZonePolicy,requireCountryCalendarPublicationRelease} from './country-partner-calendar-zone-policy';
 import {isScopedSeasonLockUnavailable} from './scoped-season-draft';
-import {countryStageRegistrationProof} from './country-partner-stage-registration-proof';
+import {countryStageRegistrationProof,countryStageTerminalProof} from './country-partner-stage-registration-proof';
 import {countryCalendarWithdrawalReceipt,matchesCalendarWithdrawal} from './country-partner-calendar-withdrawal-proof';
 
 type Tx=Prisma.TransactionClient;type Db=Pick<PrismaService,'$transaction'>;
@@ -122,16 +122,20 @@ export function readCountryCalendarPublication(db:Db,req:CountryPartnerAdminCred
  return withCountryPartnerAdmin(db,req,false,async(tx,scope)=>{
   const stage=await readCountryPartnerCalendarStage(tx,scope,stageId);
   const prior=await countryCalendarPublicationReceipt(tx,stageId),policy=await countryCalendarZonePolicyHead(tx,scope);
-  let withdrawn=false,registrationConfigured=false,registrationOpen=false;
+  let withdrawn=false,registrationConfigured=false,registrationOpen=false,officialProtocolPublished=false,officialProtocolPublishedAt:string|null=null;
   if(prior){
    const withdrawal=await countryCalendarWithdrawalReceipt(tx,stageId,null,true);
    if(withdrawal){
     if(!await matchesCalendarWithdrawal(tx,scope,stage,prior,withdrawal))throw stale();
     withdrawn=true;
+   }else if(stage.status==='COMPLETED'){
+    const terminal=await countryStageTerminalProof(tx,stageId);
+    if(!terminal||terminal.revision!==stage.revision||terminal.publicationOperationId!==prior.operationId)throw stale();
+    registrationConfigured=true;officialProtocolPublished=true;officialProtocolPublishedAt=terminal.officialProtocolPublishedAt;
    }else if(!await matchesCountryCalendarPublication(tx,scope,stage,prior)){const operational=await countryStageRegistrationProof(tx,stageId);if(!operational||operational.safe!==true||operational.publicationOperationId!==prior.operationId)throw stale();registrationConfigured=true;registrationOpen=operational.action==='OPEN';}
   }
   const blocker=withdrawn?'ALREADY_WITHDRAWN':prior?'ALREADY_PUBLISHED':!countryCalendarPublicationRevision()?'RELEASE_DISABLED':!countryPartnerCalendarDraftSource(stage,scope)?'STAGE_HISTORY_PROTECTED':!policy?.zones.length?'COUNTRY_ZONE_POLICY_UNAVAILABLE':null;
-  return {stageId:stage.id,status:stage.status,revision:stage.revision,calendarDate:stage.calendarDate,zonePolicyRevision:policy?.operationId??null,zones:policy?.zones??[],publishAuthorized:blocker===null,blocker,publication:prior?projection(prior,false):null,registrationConfigured,registrationOpen,...flags};
+  return {stageId:stage.id,status:stage.status,revision:stage.revision,calendarDate:stage.calendarDate,zonePolicyRevision:policy?.operationId??null,zones:policy?.zones??[],publishAuthorized:blocker===null,blocker,publication:prior?projection(prior,false):null,registrationConfigured,registrationOpen,officialProtocolPublished,officialProtocolPublishedAt,...flags};
  });
 }
 /** One calendar-only transition. A country-level zone policy is independent

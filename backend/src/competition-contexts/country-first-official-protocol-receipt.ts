@@ -1,0 +1,25 @@
+import {createHash} from 'node:crypto';
+import {ConflictException} from '@nestjs/common';
+import type {Prisma} from '../generated/prisma/client';
+import {isCanonicalStageInstant} from './stage-draft-revision';
+export type FirstOfficialResultReceipt={resultId:string;registrationClassId:string;measurementOperationId:string;receiptDigest:string;admissionReceiptDigest:string;place:number;recordId:string|null};
+export type CountryFirstOfficialProtocolPublication={operationId:string;stageId:string;seasonId:string;countryCode:string;seriesCode:string;closeOperationId:string;calendarPublicationOperationId:string;actorId:string|null;previousRevision:string;revision:string;grantOperationId:string;grantReceiptDigest:string;legalEvidenceDigest:string;policyDigest:string;releaseSha:string;planDigest:string;results:FirstOfficialResultReceipt[];receiptDigest:string};
+const id=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
+const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v);
+const digest=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+const invalid=()=>new ConflictException('Нарушена неизменяемая история официального протокола');
+export function countryFirstOfficialProtocolReceiptHash(r:Omit<CountryFirstOfficialProtocolPublication,'receiptDigest'>){return createHash('sha256').update(JSON.stringify(['usd-country-first-official-protocol-receipt',1,r.operationId,r.stageId,r.seasonId,r.countryCode,r.seriesCode,r.closeOperationId,r.calendarPublicationOperationId,r.previousRevision,r.revision,r.grantOperationId,r.grantReceiptDigest,r.legalEvidenceDigest,r.policyDigest,r.releaseSha,r.planDigest,r.results.map(x=>[x.resultId,x.registrationClassId,x.measurementOperationId,x.receiptDigest,x.admissionReceiptDigest,x.place,x.recordId])])).digest('hex');}
+export function validCountryFirstOfficialProtocolReceipt(r:CountryFirstOfficialProtocolPublication|null):r is CountryFirstOfficialProtocolPublication{
+ if(!r||!uuid(r.operationId)||!id(r.stageId)||!id(r.seasonId)||typeof r.countryCode!=='string'||!/^[A-Z]{2}$/.test(r.countryCode)||r.countryCode==='RU'||typeof r.seriesCode!=='string'||!/^[A-Z][A-Z0-9_-]{1,31}$/.test(r.seriesCode)||['RU','INT'].includes(r.seriesCode)||!uuid(r.closeOperationId)||!uuid(r.calendarPublicationOperationId)||(r.actorId!==null&&!id(r.actorId))||!isCanonicalStageInstant(r.previousRevision)||!isCanonicalStageInstant(r.revision)||r.revision<=r.previousRevision||!uuid(r.grantOperationId)||![r.grantReceiptDigest,r.legalEvidenceDigest,r.policyDigest,r.planDigest,r.receiptDigest].every(digest)||typeof r.releaseSha!=='string'||!/^[a-f0-9]{40}$/.test(r.releaseSha)||!Array.isArray(r.results)||r.results.length<1||r.results.length>100)return false;
+ const keys=['resultId','registrationClassId','measurementOperationId','receiptDigest','admissionReceiptDigest','place','recordId'];
+ if(r.results.some(x=>!x||typeof x!=='object'||Array.isArray(x)||Object.keys(x).length!==keys.length||keys.some(k=>!Object.hasOwn(x,k))||!id(x.resultId)||!id(x.registrationClassId)||!uuid(x.measurementOperationId)||!digest(x.receiptDigest)||!digest(x.admissionReceiptDigest)||!Number.isSafeInteger(x.place)||x.place<1||x.place>100||(x.place===1?!id(x.recordId):x.recordId!==null)))return false;
+ return new Set(r.results.map(x=>x.resultId)).size===r.results.length&&new Set(r.results.map(x=>x.registrationClassId)).size===r.results.length&&new Set(r.results.map(x=>x.measurementOperationId)).size===r.results.length&&countryFirstOfficialProtocolReceiptHash(r)===r.receiptDigest;
+}
+/** Immutable publication lineage only; deliberately independent of current
+ * users, candidate/result rows and visibility, which lawful erasure can change.
+ * Callers separately validate exact Stage/CLOSE/calendar schedule lineage. */
+export async function readCountryFirstOfficialProtocolPublication(tx:Prisma.TransactionClient,stageId:string){
+ if(!id(stageId))throw invalid();const schema=await tx.$queryRaw<{present:boolean}[]>`SELECT to_regclass('public."CountryFirstOfficialProtocolPublication"') IS NOT NULL AS present`;if(schema.length!==1||typeof schema[0].present!=='boolean')throw invalid();if(!schema[0].present)return null;
+ const rows=await tx.$queryRaw<CountryFirstOfficialProtocolPublication[]>`SELECT "operationId"::text,"stageId","seasonId","countryCode","seriesCode","closeOperationId"::text,"calendarPublicationOperationId"::text,"actorId",to_char("previousRevision" AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "previousRevision",to_char(revision AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS revision,"grantOperationId"::text,"grantReceiptDigest","legalEvidenceDigest","policyDigest","releaseSha","planDigest",results,"receiptDigest" FROM "CountryFirstOfficialProtocolPublication" WHERE "stageId"=${stageId} LIMIT 2`;
+ if(rows.length>1||rows[0]&&(!validCountryFirstOfficialProtocolReceipt(rows[0])||rows[0].stageId!==stageId))throw invalid();return rows[0]??null;
+}

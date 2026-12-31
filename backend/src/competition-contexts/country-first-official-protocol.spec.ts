@@ -1,0 +1,11 @@
+import {describe,it,expect} from '@jest/globals';
+import {randomUUID} from 'node:crypto';
+import {readFirstProtocolPublishInput,readFirstProtocolPolicy,previewFirstOfficialProtocol,writeFirstOfficialProtocol} from './country-first-official-protocol';
+import type {CountryPartnerAdminCredential} from './country-partner-admin-authority';
+const r='a'.repeat(40),p={countryCode:'KZ',seriesCode:'KZ',rulesRevision:'document-1',legalEvidenceDigest:'b'.repeat(64),reconciliationEvidenceDigest:'c'.repeat(64),mode:'FIRST_EVER_NON_TIED_DB_MPS_ONLY'};
+const input={operationId:randomUUID(),expectedRevision:'2027-01-01T10:00:00.000Z',expectedPlanDigest:'d'.repeat(64),confirmed:true};
+describe('unmounted first official protocol',()=>{
+ it('requires explicit exact reviewed policy, no wildcard or cross-country',()=>{expect(readFirstProtocolPolicy({releaseRevision:r,countries:[p]},r)).toEqual([p]);for(const x of [{...p,countryCode:'RU'},{...p,seriesCode:'INT'},{...p,seriesCode:'*'},{...p,reconciliationEvidenceDigest:''},{...p,mode:'PUBLISH_ANY'},{...p,countryCode:'KZ',extra:true}])expect(readFirstProtocolPolicy({releaseRevision:r,countries:[x]},r)).toBeNull();expect(readFirstProtocolPolicy({releaseRevision:r,countries:[p,p]},r)).toBeNull();expect(readFirstProtocolPolicy({releaseRevision:'f'.repeat(40),countries:[p]},r)).toBeNull();});
+ it('accepts only CAS digest + confirmation, not result scores, placement, scope or publication time',()=>{expect(readFirstProtocolPublishInput(input)).toEqual(input);for(const x of [{...input,confirmed:false},{...input,place:1},{...input,results:[{value:'150.000'}]},{...input,countryCode:'KZ'},{...input,publishedAt:'now'},{...input,expectedPlanDigest:'invalid'}])expect(()=>readFirstProtocolPublishInput(x)).toThrow();});
+ it('with no image release/policy, neither review nor commit even opens a transaction',async()=>{const db={$transaction(){throw Error('must not run');}} as never,req={} as CountryPartnerAdminCredential;await expect(previewFirstOfficialProtocol(db,req,'stage')).rejects.toThrow('Публикация первого национального протокола отключена');await expect(writeFirstOfficialProtocol(db,req,'stage',input)).rejects.toThrow('Публикация первого национального протокола отключена');});
+});

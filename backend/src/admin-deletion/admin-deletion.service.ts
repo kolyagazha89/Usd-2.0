@@ -246,7 +246,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
     const regionalStaffHolds=user?await regionalStaffHoldErasureSnapshot(tx,id):[];
     const regionalStaffReadAuthorities=user?await regionalStaffReadErasureSnapshot(tx,id):[];
     const regionalJudgeInspection=user?await regionalJudgeInspectionErasureSnapshot(tx,id):[];
-    const partnerEventDrafts=user?await partnerEventDraftErasureSnapshot(tx,id):{authorities:[],proposals:[],operations:[],reviews:[],countryAdminAuthorities:[],countryStageActs:[],calendar:{zoneActs:[],publicationActs:[],withdrawalActs:[],registrationActs:[]}};
+    const partnerEventDrafts=user?await partnerEventDraftErasureSnapshot(tx,id):{authorities:[],proposals:[],operations:[],reviews:[],countryAdminAuthorities:[],countryStageActs:[],calendar:{zoneActs:[],publicationActs:[],withdrawalActs:[],registrationActs:[],officialProtocolActs:[]}};
     const measurements=await measurementErasureSnapshot(tx,kind,id);
     const judgeV2Assignments=user?await countryJudgeV2ErasureSnapshot(tx,id):[];
     if(stage){const review=await tx.$queryRaw<{operationId:string}[]>`SELECT "operationId"::text FROM "PartnerEventDraftReview" WHERE "stageId"=${id} LIMIT 1`;if(review.length)throw new ConflictException('Этап связан с решением по заявке партнёра');}
@@ -495,6 +495,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
       countryPartnerCalendarPublishActs:partnerEventDrafts.calendar.publicationActs.length,
       countryPartnerCalendarWithdrawActs:partnerEventDrafts.calendar.withdrawalActs.length,
       countryPartnerRegistrationActs:partnerEventDrafts.calendar.registrationActs.length,
+      countryFirstOfficialProtocolActs:partnerEventDrafts.calendar.officialProtocolActs.length,
       participants: participant ? 1 : 0,
       accounts: user ? 1 : 0,
       teamMemberships: teamMemberships.length,
@@ -919,6 +920,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
             if(plan.partnerEventDrafts.calendar.zoneActs.length)await tx.$executeRaw`DELETE FROM "AuditLog" a USING "CountryPartnerCalendarZonePolicy" h WHERE h."actorId"=${id} AND a.action='COUNTRY_CALENDAR_ZONE_POLICY_CHANGED' AND a.metadata->>'operationId'=h."operationId"::text`;
             if(plan.partnerEventDrafts.calendar.publicationActs.length)await tx.$executeRaw`DELETE FROM "AuditLog" a USING "CountryPartnerStageCalendarPublication" h WHERE h."actorId"=${id} AND a.action='COUNTRY_PARTNER_CALENDAR_PUBLISHED' AND a.metadata->>'operationId'=h."operationId"::text`;
             if(plan.partnerEventDrafts.calendar.withdrawalActs.length)await tx.$executeRaw`DELETE FROM "AuditLog" a USING "CountryPartnerStageCalendarWithdrawal" h WHERE h."actorId"=${id} AND a.action='COUNTRY_PARTNER_CALENDAR_WITHDRAWN' AND a.metadata->>'operationId'=h."operationId"::text`;
+            if(plan.partnerEventDrafts.calendar.officialProtocolActs.length)await tx.$executeRaw`DELETE FROM "AuditLog" a USING "CountryFirstOfficialProtocolPublication" h WHERE h."actorId"=${id} AND a.action IN ('COUNTRY_FIRST_OFFICIAL_PROTOCOL_PUBLISHED','STAGE_RESULTS_PUBLISHED') AND a.metadata->>'operationId'=h."operationId"::text`;
             if(plan.partnerEventDrafts.calendar.registrationActs.length)await tx.$executeRaw`DELETE FROM "AuditLog" a USING "CountryPartnerStageRegistrationOperation" h WHERE h."actorId"=${id} AND a.action IN ('COUNTRY_STAGE_REGISTRATION_OPEN','COUNTRY_STAGE_REGISTRATION_CLOSE') AND a.metadata->>'operationId'=h."operationId"::text`;
             await tx.user.delete({ where: { id } });
           }

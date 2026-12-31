@@ -54,3 +54,9 @@ test('country payment blockers use exact scoped V2 inspection transport, never l
  delete row.countryCode;delete row.seriesCode;
  assert.equal(parseInspectionTarget(row,scope,125),null);assert.equal(parseInspectionTarget(row,scope,125,true)?.blocker,'COUNTRY_JUDGE_FEE_NOT_SETTLED');assert.match(inspectionBlockerMessage(row.blocker),/оплаты взноса/);
 });
+test('durable registration witness blocker is only accepted by the exact V2 inspection path',async()=>{
+ const {parseInspectionTarget,inspectionBlockerMessage}=await import('../src/regional-inspection/inspection-recipient-model.ts');
+ const row={stageId:scope.stageId,capability:'NATIONAL_STAGE_VEHICLE_INSPECTION_CREATE_V1',registrationId:'registration',snapshotOnly:true,globalAuthority:false,resultWriteAuthorized:false,canCreate:false,blocker:'COUNTRY_JUDGE_ADMISSION_WITNESS_REQUIRED',matchedNumber:null,participantNumber:null,car:null,inspection:null};
+ assert.equal(parseInspectionTarget(row,scope,125),null);assert.equal(parseInspectionTarget(row,scope,125,true)?.blocker,'COUNTRY_JUDGE_ADMISSION_WITNESS_REQUIRED');assert.match(inspectionBlockerMessage(row.blocker),/история оформления регистрации/);
+ const {measurementTargetError}=await import('../src/regional-measurement/measurement-recipient-model.ts');assert.match(measurementTargetError(row.blocker),/история оформления регистрации/);
+});

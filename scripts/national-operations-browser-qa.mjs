@@ -11,13 +11,14 @@ const server=createServer(async(req,res)=>{try{
  const u=new URL(req.url,'http://127.0.0.1');
  if(u.pathname==='/usd-maintenance-status'||u.pathname==='/usd-maintenance-ready')return res.writeHead(204,{'X-USD-Maintenance':'idle'}).end();
  const p=resolve(dist,'.'+decodeURIComponent(u.pathname));if(p!==dist&&!p.startsWith(dist+sep))return res.writeHead(403).end();
- const f=p===dist||!extname(p)?join(dist,'index.html'):p;res.writeHead(200,{'Content-Type':mime[extname(f)]??'application/octet-stream'}).end(await readFile(f));
+ const f=p===dist||!extname(p)?join(dist,'index.html'):p;const bytes=await readFile(f);res.writeHead(200,{'Content-Type':mime[extname(f)]??'application/octet-stream'}).end(bytes);
 }catch{res.writeHead(404).end()}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
 const pw=createRequire(join(process.env.USD_BROWSER_TOOLING,'package.json'))('playwright'),engine=process.env.USD_BROWSER_ENGINE??'chromium',browser=await pw[engine].launch(getBrowserLaunchOptions());
 const uid=n=>'12345678-9abc-4def-8abc-'+String(n).padStart(12,'0'),uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const time='2027-05-01T10:00:00.000Z',scope={countryCode:'KZ',seriesCode:'KZ',stageId:'stage-kz'};
 const initialStage={id:scope.stageId,seasonId:'season',stageNumber:1,name:'Кубок Алматы',city:'Алматы',calendarDate:'2027-05-01',status:'PUBLISHED',revision:time,editable:false};
+const terminalStage={...initialStage,id:'terminal-stage',stageNumber:2,name:'Завершённый этап',status:'COMPLETED'};
 const season={id:'season',year:2027,name:'Казахстан 2027',status:'ACTIVE',isActive:true};
 const participant={id:'profile-self',displayName:'Тестовый спортсмен'},cars=[{id:'car',brand:'Lada',model:'Vesta',configurations:[{id:'config',name:'SPL',version:1}]}],classes=[{id:'class',name:'SPL A'}];
 const fee={totalMinor:'200000',currencyCode:'KZT',currencyExponent:2,quoteDigest:'a'.repeat(64)};
@@ -34,7 +35,7 @@ const mFlags={capability:'NATIONAL_STAGE_PRIVATE_MEASUREMENT_CAPTURE_V1',pending
 async function run(width,actor){
  const ctx=await browser.newContext({viewport:{width,height:width<600?840:900},locale:'ru-RU',reducedMotion:'reduce',serviceWorkers:'block'}),who=person(actor);
  await ctx.addInitScript(()=>{localStorage.setItem('usd_cookie_notice_dismissed','2026-11-analytics-v2');localStorage.setItem('usd_traffic_analytics_consent_v1','no')});
- let stageSetup={...setupInitial},registration=null,paid=false,inspectionReceipt=null,measurementReceipt=null,inspectionOp=null,measurementOp=null,losePayment=true,judgeFeeReady=false;
+ let stageSetup={...setupInitial},registration=null,paid=false,inspectionReceipt=null,measurementReceipt=null,inspectionOp=null,measurementOp=null,losePayment=true,judgeFeeReady=false,judgeAdmissionReady=false;
  const writes=[],errors=[],unauthorized=[];
  const details=()=>({...scope,...fee,registrationId:registration.operationId,participantNumber:125,assessmentRevision:1,paidMinor:paid?'200000':'0',dueMinor:paid?'0':'200000',paymentAuthorized:actor!=='self'&&!paid,onlinePaymentAuthorized:false});
  const options=()=>({...scope,participant,cars,classes,rulesSnapshot:{revisionId:'rules1',blocks:[{type:'paragraph',text:'Approved rules'}]},registrations:registration?[{...details(),carId:'car'}]:[]});
@@ -48,7 +49,8 @@ async function run(width,actor){
   if(p==='/site-settings/public')return json({settings:{branding:{siteName:'USD'},homepage:{blocks:[]},navigation:{},features:{}}});
   if(p==='/participants/me')return json({participant:null});if(p==='/market/status')return json({enabled:false});
   if(actor==='partner'){
-   if(p===stageRoot)return json({capability:'OWN_NATIONAL_STAGE_ADMIN_V1',globalAuthority:false,publishAuthorized:false,countryCode:'KZ',seriesCode:'KZ',seasons:[season],stages:[initialStage],limit:500});
+   if(p===stageRoot)return json({capability:'OWN_NATIONAL_STAGE_ADMIN_V1',globalAuthority:false,publishAuthorized:false,countryCode:'KZ',seriesCode:'KZ',seasons:[season],stages:[initialStage,terminalStage],limit:500});
+   if(p===stageRoot+'/'+terminalStage.id+'/registration-setup'){assert.equal(m,'GET');return json({...setupInitial,stageId:terminalStage.id,status:'CLOSE',canOpen:false,canClose:false,configuredClasses:[{classId:'class',participantLimit:20}],registrationStartsAt:'2027-05-01T08:00:00.000Z',registrationEndsAt:'2027-05-01T18:00:00.000Z',officialProtocolPublished:true,officialProtocolPublishedAt:time});}
    if(p===setup){if(m==='GET')return json(stageSetup);const b=body();assert.match(b.operationId,uuid);assert.equal(b.expectedRevision,stageSetup.revision);writes.push(['setup',b]);
     stageSetup=b.action==='OPEN'?{...stageSetup,revision:'2027-05-01T10:01:00.000Z',status:'OPEN',canOpen:false,canClose:true,registrationStartsAt:b.registrationStartsAt,registrationEndsAt:b.registrationEndsAt,configuredClasses:b.classes}:{...stageSetup,revision:'2027-05-01T10:02:00.000Z',status:'CLOSE',canOpen:false,canClose:false};
     return json({stageId:scope.stageId,revision:stageSetup.revision,status:b.action,operationId:b.operationId,replayed:false,onlinePayment:false});}
@@ -65,6 +67,7 @@ async function run(width,actor){
    if(p.endsWith('/'+assignment.assignmentId+'/calendar'))return json({...judgeFlags,...scope,stageId:null,assignmentId:assignment.assignmentId,stages:[stageCal]});
    if(p===inspection+'/capability')return json({...iFlags,...scope,role:'JUDGE',inspectionCreateCapability:true,requiresExactTarget:true});
    if(p===measurement+'/capability')return json({...mFlags,...scope,role:'JUDGE',measurementCaptureCapability:true,requiresExactTarget:true});
+   if(p===inspection+'/number/125'&&!judgeAdmissionReady){judgeAdmissionReady=true;return json({...iFlags,stageId:scope.stageId,registrationId:'registration',snapshotOnly:true,canCreate:false,blocker:'COUNTRY_JUDGE_ADMISSION_WITNESS_REQUIRED',matchedNumber:null,participantNumber:null,car:null,inspection:null});}
    if(p===inspection+'/number/125'&&!judgeFeeReady){judgeFeeReady=true;return json({...iFlags,stageId:scope.stageId,registrationId:'registration',snapshotOnly:true,canCreate:false,blocker:'COUNTRY_JUDGE_FEE_NOT_SETTLED',matchedNumber:null,participantNumber:null,car:null,inspection:null});}
    if(p===inspection+'/number/125')return json({...iFlags,stageId:scope.stageId,registrationId:'registration',snapshotOnly:true,canCreate:!inspectionReceipt,blocker:inspectionReceipt?'REGIONAL_JUDGE_INSPECTION_ALREADY_EXISTS':null,matchedNumber:125,participantNumber:125,car:{brand:'Lada',model:'Vesta'},inspection:inspectionReceipt?{id:inspectionReceipt.inspectionId,status:inspectionReceipt.status,checkedAt:time}:null});
    if(p===inspection&&m==='POST'){const b=body();assert.deepEqual(b,{operationId:b.operationId,registrationId:'registration',status:'PASSED',notes:null});writes.push(['inspection',b]);inspectionOp=b.operationId;inspectionReceipt={...iFlags,registrationId:'registration',stageId:scope.stageId,inspectionId:'inspection',status:'PASSED',checkedAt:time,replayed:false,externalNotificationDelivered:false};return json(inspectionReceipt);}
@@ -96,14 +99,17 @@ async function run(width,actor){
    await p.getByLabel('Окончание (UTC, не местное время)').fill('2027-05-01T18:00');
    await p.getByRole('button',{name:'Проверить открытие'}).click();await p.getByRole('button',{name:'Подтвердить',exact:true}).click();
    await p.getByText('Регистрация открыта.',{exact:true}).waitFor();await shot('setup');
+   const setupTab=page.getByRole('button',{name:'Настройка этапа',exact:true}),intakeTab=page.getByRole('button',{name:'Регистрация и взносы',exact:true});
+   await intakeTab.click();assert.equal(await setupTab.getAttribute('aria-pressed'),'false');assert.equal(await p.count(),0);
    const intakePanel=page.getByRole('region',{name:'Регистрация и взносы на месте'});
    await intakePanel.getByLabel('USD ID или ссылка QR').fill('a'.repeat(48));
    await intakePanel.getByRole('button',{name:'Найти участника'}).click();await form(intakePanel);
    await intakePanel.getByRole('checkbox',{name:'Участник подтвердил ознакомление с правилами этапа'}).check();
+   await setupTab.click();assert.equal(await intakePanel.count(),0);await intakeTab.click();assert.equal(await intakePanel.getByRole('checkbox',{name:'Участник подтвердил ознакомление с правилами этапа'}).isChecked(),true);
    await shot('partner-intake');
    await intakePanel.getByRole('button',{name:'Подтвердить регистрацию'}).click();
    await intakePanel.getByText('Регистрация подтверждена сервером.',{exact:true}).waitFor();
-   if(width===390){await p.getByRole('button',{name:'Проверить закрытие'}).click();await p.getByRole('button',{name:'Подтвердить',exact:true}).click();await p.getByText('Регистрация окончательно закрыта.',{exact:true}).waitFor();
+   if(width===390){await setupTab.click();await p.getByRole('button',{name:'Проверить закрытие'}).click();await p.getByRole('button',{name:'Подтвердить',exact:true}).click();await p.getByText('Регистрация окончательно закрыта.',{exact:true}).waitFor();await intakeTab.click();
     await intakePanel.getByLabel('USD ID или ссылка QR').fill('a'.repeat(48));await intakePanel.getByRole('button',{name:'Найти участника'}).click();
     await intakePanel.getByRole('button',{name:/№ 125.*к оплате/}).click();assert.equal(await intakePanel.getByRole('button',{name:'Рассчитать взнос'}).count(),0);
    }
@@ -111,8 +117,10 @@ async function run(width,actor){
    await intakePanel.getByRole('checkbox',{name:'Оплата в указанной сумме действительно получена на месте'}).check();
    await shot('partner-payment');
    await intakePanel.getByRole('button',{name:'Зафиксировать факт оплаты'}).click();
-   await intakePanel.getByRole('button',{name:'Сверить ту же операцию'}).click();
+   await intakePanel.getByRole('button',{name:'Сверить ту же операцию'}).waitFor();assert.equal(await setupTab.isDisabled(),true);assert.equal(await page.getByLabel('Этап',{exact:true}).isDisabled(),true);await intakePanel.getByRole('button',{name:'Сверить ту же операцию'}).click();
    await intakePanel.getByText('Факт оплаты на месте зафиксирован сервером.',{exact:true}).waitFor();assert.equal(writes.length,width===390?5:4);assert.deepEqual(writes.at(-2),writes.at(-1));
+   if(width===390){await page.getByLabel('Этап',{exact:true}).selectOption(terminalStage.id);await page.getByText(/Официальный протокол опубликован/).first().waitFor();assert.equal(await page.getByRole('button',{name:'Регистрация и взносы',exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'Подтвердить',exact:true}).count(),0);await page.getByLabel('Этап',{exact:true}).selectOption(scope.stageId);await intakePanel.getByLabel('USD ID или ссылка QR').waitFor();assert.equal(await intakeTab.getAttribute('aria-pressed'),'true');}
+
   }else if(actor==='self'){
    await page.goto(origin+'/participant/national-register?stageId=stage-kz&country=KZ&series=KZ');
    if(!enabled){await page.getByRole('heading',{name:'Регистрация недоступна'}).waitFor();assert.equal(writes.length,0);console.log(engine,width,actor,'DEFAULT OFF PASS');return}
@@ -125,11 +133,12 @@ async function run(width,actor){
    await page.getByLabel('Этап для судейства').selectOption(scope.stageId);
    const ip=page.getByRole('region',{name:'Первичная инспекция автомобиля'});
    await ip.getByLabel('Номер наклейки').fill('125');await ip.getByRole('button',{name:'Найти автомобиль'}).click();
+   await ip.getByText('Не подтверждена история оформления регистрации. Обратитесь к организатору.',{exact:true}).waitFor();assert.equal(await ip.getByRole('button',{name:'Проверить и записать'}).count(),0);await ip.getByRole('button',{name:'Найти автомобиль'}).click();
    await ip.getByText('Факт полной оплаты взноса на месте не подтверждён. Обратитесь к организатору.',{exact:true}).waitFor();assert.equal(await ip.getByRole('button',{name:'Проверить и записать'}).count(),0);await ip.getByRole('button',{name:'Найти автомобиль'}).click();
    await ip.getByRole('radio',{name:'Допущен',exact:true}).check();await shot('judge-inspection');
    await ip.getByRole('button',{name:'Проверить и записать'}).click();await ip.getByRole('button',{name:'Подтвердить запись инспекции'}).click();await ip.getByText('Инспекция записана',{exact:true}).waitFor();
-   const mp=page.getByRole('region',{name:'Черновые замеры'});await mp.getByLabel('Номер наклейки').fill('125');await mp.getByRole('button',{name:'Найти классы'}).click();
-   await mp.locator('#regional-measurement-value').fill('145,125');await shot('judge-measurement');
+   const inspectionTab=page.getByRole('button',{name:/^Инспекция Допуск/}),measurementTab=page.getByRole('button',{name:/^Замеры Допуск/});await measurementTab.click();assert.equal(await ip.count(),0);const mp=page.getByRole('region',{name:'Черновые замеры'});await mp.getByLabel('Номер наклейки').fill('125');await mp.getByRole('button',{name:'Найти классы'}).click();
+   await mp.locator('#regional-measurement-value').fill('145,125');await inspectionTab.click();await ip.getByText('Инспекция записана',{exact:true}).waitFor();await measurementTab.click();assert.equal(await mp.locator('#regional-measurement-value').inputValue(),'145,125');await shot('judge-measurement');
    await mp.getByRole('button',{name:'Проверить и записать'}).click();await mp.getByRole('button',{name:'Подтвердить запись замера'}).click();await mp.getByText('Черновик записан',{exact:true}).waitFor();assert.equal(writes.length,2);
   }
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);

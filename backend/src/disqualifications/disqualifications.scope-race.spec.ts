@@ -4,12 +4,12 @@ import {DisqualificationsController} from './disqualifications.controller';
 const admin={id:'admin',role:'ADMIN',isActive:true,sportAuthorityMode:'LEGACY_RU',emailVerifiedAt:new Date()};
 const stage={id:'stage',seasonId:'season',season:{id:'season',seriesCode:'RU'}};
 const season={id:'season',seriesCode:'RU'};
-const ban={id:'ban',participantId:'person',status:'ACTIVE',scope:'STAGE',stageId:'stage',seasonId:null,reason:'fixture',stage,season:null};
+const ban={participantId:'person',id:'ban',participantId:'person',status:'ACTIVE',scope:'STAGE',stageId:'stage',seasonId:null,reason:'fixture',stage,season:null};
 const input={participantId:'person',issuedByUserId:'admin',scope:'STAGE' as const,stageId:'stage',reason:'fixture'};
 const revoke={revokedByUserId:'admin',revokeReason:'fixture-removed'};
 const find=(row:any)=>({findUnique:jest.fn<any>().mockResolvedValue(row)});
 function fixture(){
- const tx:any={user:find(admin),participant:find({id:'person'}),stage:find(stage),season:find(season),disqualification:{findFirst:jest.fn<any>().mockResolvedValue(null),findUnique:jest.fn<any>().mockResolvedValue(ban),create:jest.fn<any>().mockResolvedValue(ban),update:jest.fn<any>().mockResolvedValue({...ban,status:'REVOKED',revokeReason:revoke.revokeReason})},auditLog:{create:jest.fn<any>()}};
+ const tx:any={$queryRaw:jest.fn<any>().mockResolvedValue([{blocked:false}]),user:find(admin),participant:find({id:'person'}),stage:find(stage),season:find(season),disqualification:{findFirst:jest.fn<any>().mockResolvedValue(null),findUnique:jest.fn<any>().mockResolvedValue(ban),create:jest.fn<any>().mockResolvedValue(ban),update:jest.fn<any>().mockResolvedValue({...ban,status:'REVOKED',revokeReason:revoke.revokeReason})},auditLog:{create:jest.fn<any>()}};
  const db:any={user:find(admin),participant:find({id:'person'}),stage:find(stage),season:find(season),disqualification:{findUnique:jest.fn<any>().mockResolvedValue(ban),findMany:jest.fn<any>().mockResolvedValue([])},$transaction:jest.fn<any>().mockImplementation(async fn=>fn(tx))};
  const recalc:any={recalculateForDisqualification:jest.fn<any>()};return {db,tx,recalc,service:new DisqualificationsService(db,recalc)};
 }
@@ -45,6 +45,18 @@ describe('sanctions authority and concurrency',()=>{
   expect(tx.stage.findUnique).not.toHaveBeenCalled();expect(tx.season.findUnique).not.toHaveBeenCalled();
   expect(tx.disqualification.create.mock.calls[0][0].data).toMatchObject({scope:'FORMAT',stageId:null,seasonId:null});
   expect(tx.auditLog.create).toHaveBeenCalledTimes(1);expect(recalc.recalculateForDisqualification).toHaveBeenCalledWith('FORMAT',null,null);
+ });
+ it('holds global FORMAT create and revoke when any canonical national history remains unreconciled',async()=>{
+  const {service,tx,recalc}=fixture();tx.$queryRaw.mockResolvedValue([{blocked:true}]);
+  await expect(service.create({...input,scope:'FORMAT',stageId:undefined})).rejects.toMatchObject({status:409,response:{code:'NATIONAL_OFFICIAL_SANCTION_RECONCILIATION_REQUIRED'}});
+  tx.disqualification.findUnique.mockResolvedValue({...ban,scope:'FORMAT',stageId:null,stage:null});
+  await expect(service.revoke('ban',revoke)).rejects.toMatchObject({status:409,response:{code:'NATIONAL_OFFICIAL_SANCTION_RECONCILIATION_REQUIRED'}});
+  expect(tx.disqualification.create).not.toHaveBeenCalled();expect(tx.disqualification.update).not.toHaveBeenCalled();expect(tx.auditLog.create).not.toHaveBeenCalled();expect(recalc.recalculateForDisqualification).not.toHaveBeenCalled();
+ });
+ it('maps exact database retention conflict without masking other database errors',async()=>{
+  const {service,db,recalc}=fixture();
+  db.$transaction.mockRejectedValueOnce({code:'P2004',meta:{database_error:'NATIONAL_OFFICIAL_SANCTION_RECONCILIATION_REQUIRED'}});
+  await expect(service.create(input)).rejects.toMatchObject({status:409,response:{code:'NATIONAL_OFFICIAL_SANCTION_RECONCILIATION_REQUIRED'}});expect(recalc.recalculateForDisqualification).not.toHaveBeenCalled();
  });
  it('rechecks administrator validity on revoke before any target change',async()=>{
   const {service,tx,recalc}=fixture();tx.user.findUnique.mockResolvedValue({...admin,sportAuthorityMode:'SCOPED'});

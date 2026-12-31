@@ -8,7 +8,7 @@ import {currentProtocolConsentVersion} from '../auth/protocol-consent-document';
 import {type CountryPartnerAdminCredential,withCountryPartnerAdmin} from './country-partner-admin-authority';
 import {lockCountryPartnerCalendarStage,readCountryPartnerCalendarStage} from './country-partner-stages';
 import {countryCalendarPublicationReceipt,matchesCountryCalendarPublication} from './country-partner-calendar-publication';
-import {countryStageRegistrationProof} from './country-partner-stage-registration-proof';
+import {countryStageRegistrationProof,countryStageTerminalProof,readCountryStageConfiguredClasses} from './country-partner-stage-registration-proof';
 import {currentPolicy} from './national-intake-readiness';
 import {isCanonicalStageInstant} from './stage-draft-revision';
 export {assertCountryStageIntakeConfigured,assertCountryStageIntakeOpen} from './country-partner-stage-registration-proof';
@@ -46,12 +46,17 @@ async function legalRules(tx:Tx,sha:string,country:string,series:string){
 }
 export function readCountryStageRegistration(db:Db,req:CountryPartnerAdminCredential,stageId:string){
  if(!id(stageId))throw invalid();return withCountryPartnerAdmin(db,req,false,async(tx,scope)=>{
-  const stage=await readCountryPartnerCalendarStage(tx,scope,stageId),p=await countryStageRegistrationProof(tx,stageId),pub=await countryCalendarPublicationReceipt(tx,stageId);
+  const stage=await readCountryPartnerCalendarStage(tx,scope,stageId),pub=await countryCalendarPublicationReceipt(tx,stageId);
+  const terminal=stage.status==='COMPLETED'&&pub?await countryStageTerminalProof(tx,stageId):null;
+  if(stage.status==='COMPLETED'&&pub&&(!terminal||terminal.revision!==stage.revision||terminal.publicationOperationId!==pub.operationId))throw stale();
+  const p=terminal??await countryStageRegistrationProof(tx,stageId);
   if(p&&p.safe!==true)throw stale();
-  const activeClasses=await tx.class.findMany({where:{isActive:true,direction:{isActive:true}},select:{id:true,name:true,direction:{select:{name:true}}},orderBy:{id:'asc'},take:129});
-  if(activeClasses.length>128)throw stale();
+  const configuredClasses=p?readCountryStageConfiguredClasses(p.classes):[];
+  const configuredIds=configuredClasses.map(c=>c.classId);
+  const activeClasses=await tx.class.findMany({where:p?{id:{in:configuredIds}}:{isActive:true,direction:{isActive:true}},select:{id:true,name:true,direction:{select:{name:true}}},orderBy:{id:'asc'},take:129});
+  if(activeClasses.length>128||p&&activeClasses.length!==configuredIds.length)throw stale();
   const sha=release();let legalReady=false;if(sha&&!p&&pub){try{await legalRules(tx,sha,scope.countryCode,scope.seriesCode);legalReady=true;}catch(e){if(!(e instanceof ConflictException))throw e;}}
-  return {stageId,revision:stage.revision,status:p?.action??'UNCONFIGURED',canOpen:legalReady&&!p&&!!pub&&await matchesCountryCalendarPublication(tx,scope,stage,pub),canClose:!!release()&&p?.action==='OPEN',classes:activeClasses.map(c=>({classId:c.id,name:c.name,direction:c.direction.name})),registrationStartsAt:p?.registrationStartsAt??null,registrationEndsAt:p?.registrationEndsAt??null,onlinePayment:false};
+  return {stageId,revision:stage.revision,status:p?.action??'UNCONFIGURED',canOpen:legalReady&&!p&&!!pub&&await matchesCountryCalendarPublication(tx,scope,stage,pub),canClose:!!release()&&p?.action==='OPEN',classes:activeClasses.map(c=>({classId:c.id,name:c.name,direction:c.direction.name})),configuredClasses,officialProtocolPublished:!!terminal,officialProtocolPublishedAt:terminal?.officialProtocolPublishedAt??null,registrationStartsAt:p?.registrationStartsAt??null,registrationEndsAt:p?.registrationEndsAt??null,onlinePayment:false};
  });
 }
 export async function writeCountryStageRegistration(db:Db,req:CountryPartnerAdminCredential,stageId:string,v:unknown){

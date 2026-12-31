@@ -1,3 +1,4 @@
+import {readCountryNationalAdmissionWitness} from './country-national-admission-witness';
 import {createHash} from 'node:crypto';
 import {isProxy} from 'node:util/types';
 import {BadRequestException,ConflictException,ForbiddenException,NotFoundException} from '@nestjs/common';
@@ -52,6 +53,7 @@ function validLineage(r:Registration|null,scope:JudgeScope,actorId:string):r is 
  * Canonical stage+registration mutexes already held; lock the state to exclude
  * collection/refund and re-assessment until inspection commits. */
 async function requireFeeSettled(tx:Tx,r:Registration,scope:JudgeScope){
+ const witness=await readCountryNationalAdmissionWitness(tx,r.id);if(!witness?.safe||witness.stageId!==scope.stageId||witness.countryCode!==scope.countryCode||witness.seriesCode!==scope.seriesCode)throw conflict('COUNTRY_JUDGE_ADMISSION_WITNESS_REQUIRED');
  const rows=await tx.$queryRaw<{cycleId:string;assessmentId:string;totalMinor:bigint;classIds:string[]}[]>`SELECT c.id AS "cycleId",a.id AS "assessmentId",a."totalMinor",a."classIds" FROM "EntryFeeParticipationCycle" c JOIN "EntryFeeCycleState" s ON s."cycleId"=c.id AND s."registrationId"=c."registrationId" JOIN "EntryFeeAssessment" a ON a.id=s."currentAssessmentId" AND a."cycleId"=c.id AND a.revision=s."currentRevision" WHERE c."registrationId"=${r.id} AND c."stageId"=${scope.stageId} AND c."seasonId"=${r.stage.seasonId} AND c."countryCode"=${scope.countryCode} AND c."seriesCode"=${scope.seriesCode} AND c."carId"=${r.carId} AND s.status='ACTIVE' FOR SHARE OF c,s,a NOWAIT`;
  const classes=r.classes.map(c=>c.classId).sort();
  if(rows.length!==1||rows[0].totalMinor<0n||JSON.stringify([...rows[0].classIds].sort())!==JSON.stringify(classes))throw conflict('COUNTRY_JUDGE_FEE_ASSESSMENT_REQUIRED');

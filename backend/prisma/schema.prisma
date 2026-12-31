@@ -59,6 +59,7 @@ model User {
   countryPartnerStageActs CountryPartnerStageOperation[] @relation("CountryPartnerStageActor")
   countryPartnerCalendarZoneActs CountryPartnerCalendarZonePolicy[] @relation("CountryPartnerCalendarZoneActor")
   countryPartnerRegistrationActs CountryPartnerStageRegistrationOperation[]
+  countryFirstOfficialProtocolActs CountryFirstOfficialProtocolPublication[]
   countryPartnerCalendarPublishActs CountryPartnerStageCalendarPublication[] @relation("CountryPartnerCalendarPublishActor")
   countryPartnerCalendarWithdrawActs CountryPartnerStageCalendarWithdrawal[] @relation("CountryPartnerCalendarWithdrawActor")
   partnerEventDraftReviewsOwned PartnerEventDraftReview[] @relation("PartnerDraftReviewOwner")
@@ -880,6 +881,7 @@ model Season {
 }
 
 model Stage {
+  nationalAdmissionWitnesses CountryNationalAdmissionWitness[]
   id                   String             @id @default(uuid())
   seasonId             String
   stageNumber          Int
@@ -927,6 +929,7 @@ model Stage {
   countryPartnerStageOperations CountryPartnerStageOperation[]
   countryPartnerCalendarPublication CountryPartnerStageCalendarPublication?
   countryPartnerRegistrationOperations CountryPartnerStageRegistrationOperation[]
+  countryFirstOfficialProtocolPublication CountryFirstOfficialProtocolPublication?
   countryPartnerCalendarWithdrawal CountryPartnerStageCalendarWithdrawal?
   @@unique([seasonId, stageNumber])
   @@index([seasonId])
@@ -1132,6 +1135,7 @@ model StageClass {
 }
 
 model Registration {
+  nationalAdmissionWitness CountryNationalAdmissionWitness?
   countryJudgeV2Measurements CountryJudgeMeasurementCandidateV2[]
   regionalMeasurementCandidates RegionalJudgeMeasurementCandidate[]
   id            String  @id @default(uuid())
@@ -1230,6 +1234,7 @@ enum EntryFeeTender {
 }
 
 model EntryFeeParticipationCycle {
+  nationalAdmissionWitness CountryNationalAdmissionWitness?
   id                     String @id
   registrationId         String
   cycleNumber            Int
@@ -1268,6 +1273,7 @@ model EntryFeeParticipationCycle {
 }
 
 model EntryFeeAssessment {
+  nationalAdmissionWitness CountryNationalAdmissionWitness?
   id                   String @id
   cycleId              String
   revision             Int
@@ -4744,6 +4750,7 @@ model CountryPartnerCalendarZonePolicy {
   @@index([actorId])
 }
 model CountryPartnerStageCalendarPublication {
+  firstOfficialProtocol CountryFirstOfficialProtocolPublication?
   registrationOperations CountryPartnerStageRegistrationOperation[]
   operationId String @id @db.Uuid
   stageId String @unique
@@ -4835,6 +4842,8 @@ model CountryJudgeAssignmentOperation {
 }
 
 model CountryPartnerStageRegistrationOperation {
+ firstOfficialProtocol CountryFirstOfficialProtocolPublication?
+  nationalAdmissionWitnesses CountryNationalAdmissionWitness[]
  operationId String @id @db.Uuid
  stageId String
  publicationOperationId String @db.Uuid
@@ -4890,4 +4899,67 @@ model CountryJudgeMeasurementCandidateV2 {
   @@index([subjectUserId])
   @@index([registrationId])
   @@index([inspectionId])
+}
+
+// Immutable admission evidence independent of staff account/audit erasure.
+// No backfill; helper functions and triggers are migration-owned.
+model CountryNationalAdmissionWitness {
+  registrationId String @id
+  stageId String
+  seasonId String
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  openOperationId String @db.Uuid
+  openRequestDigest String @db.Char(64)
+  cycleId String @unique
+  assessmentId String @unique
+  quoteDigest String @db.Char(64)
+  source RegistrationSource
+  grantOperationId String? @db.Uuid
+  grantReceiptDigest String? @db.Char(64)
+  requestDigest String @db.Char(64)
+  registrationDigest String @db.Char(64)
+  receiptDigest String @db.Char(64)
+  releaseSha String @db.Char(40)
+  registration Registration @relation(fields:[registrationId], references:[id], onDelete:Restrict,onUpdate:Restrict)
+  stage Stage @relation(fields:[stageId], references:[id], onDelete:Restrict,onUpdate:Restrict)
+  openOperation CountryPartnerStageRegistrationOperation @relation(fields:[openOperationId], references:[operationId], onDelete:Restrict,onUpdate:Restrict)
+  cycle EntryFeeParticipationCycle @relation(fields:[cycleId], references:[id], onDelete:Restrict,onUpdate:Restrict)
+  assessment EntryFeeAssessment @relation(fields:[assessmentId], references:[id], onDelete:Restrict,onUpdate:Restrict)
+  @@index([stageId])
+}
+
+// Serializable global-sanction freshness fence, no athlete data.
+model CountryOfficialSanctionEpoch {
+  id Int @id
+  generation BigInt
+}
+
+
+// Immutable first national official protocol; SQL owns shape, append proof,
+// exact historical terminal transition and actor erasure. No activation.
+model CountryFirstOfficialProtocolPublication {
+  operationId String @id @db.Uuid
+  stageId String @unique
+  seasonId String
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  closeOperationId String @unique @db.Uuid
+  calendarPublicationOperationId String @unique @db.Uuid
+  actorId String?
+  previousRevision DateTime @db.Timestamptz(3)
+  revision DateTime @db.Timestamptz(3)
+  grantOperationId String @db.Uuid
+  grantReceiptDigest String @db.Char(64)
+  legalEvidenceDigest String @db.Char(64)
+  policyDigest String @db.Char(64)
+  releaseSha String @db.Char(40)
+  planDigest String @db.Char(64)
+  results Json
+  receiptDigest String @db.Char(64)
+  stage Stage @relation(fields:[stageId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  closeOperation CountryPartnerStageRegistrationOperation @relation(fields:[closeOperationId],references:[operationId],onDelete:Restrict,onUpdate:Restrict)
+  calendarPublication CountryPartnerStageCalendarPublication @relation(fields:[calendarPublicationOperationId],references:[operationId],onDelete:Restrict,onUpdate:Restrict)
+  actor User? @relation(fields:[actorId],references:[id],onDelete:SetNull,onUpdate:Restrict)
+  @@index([actorId])
 }

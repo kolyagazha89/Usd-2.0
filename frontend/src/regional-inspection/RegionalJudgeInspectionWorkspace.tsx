@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState,type FormEvent} from 'react';
+import {useLayoutEffect,useEffect,useRef,useState,type FormEvent} from 'react';
 import {flushSync} from 'react-dom';
 import {AlertTriangle,CarFront,CheckCircle2,ClipboardCheck,Hash,RefreshCw,Search,XCircle} from 'lucide-react';
 import {apiGet,apiPostOnce} from '../api';
@@ -10,11 +10,14 @@ const denied=(e:unknown)=>statusOf(e)===401||statusOf(e)===403;
 const dateFormat=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short'});
 const resultClass=(s:InspectionResult)=>s==='PASSED'?'is-passed':'is-failed';
 
-export default function RegionalJudgeInspectionWorkspace({scope,accountId,stageName,assignmentId}:{scope:JudgeScope;accountId:string;stageName:string;assignmentId?:string}){
+export default function RegionalJudgeInspectionWorkspace({scope,accountId,stageName,assignmentId,onBusyChange,onCapabilityState}:{scope:JudgeScope;accountId:string;stageName:string;assignmentId?:string;onBusyChange?:(value:boolean)=>void;onCapabilityState?:(value:'checking'|'ready'|'denied'|'error')=>void}){
  const base=assignmentId?'/competition-contexts/judges/me/assignments/'+encodeURIComponent(assignmentId)+'/stages/'+encodeURIComponent(scope.stageId)+'/inspection':inspectionBase;
  const [capability,setCapability]=useState<'checking'|'ready'|'denied'|'error'>('checking'),[hadCapability,setHadCapability]=useState(false);
  const [number,setNumber]=useState(''),[target,setTarget]=useState<InspectionTarget|null>(null),[status,setStatus]=useState<InspectionResult|''>(''),[notes,setNotes]=useState(''),[confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false),[lookupBusy,setLookupBusy]=useState(false),[pendingUi,setPendingUi]=useState(false),[receipt,setReceipt]=useState<InspectionReceipt|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const mounted=useRef(false),serial=useRef(0),invalidated=useRef(false),writeLock=useRef(false),pending=useRef<Pending|null>(null);
+ useLayoutEffect(()=>{onBusyChange?.(busy||lookupBusy||pendingUi)},[busy,lookupBusy,pendingUi,onBusyChange]);
+ useLayoutEffect(()=>()=>onBusyChange?.(false),[onBusyChange]);
+ useEffect(()=>{onCapabilityState?.(capability)},[capability,onCapabilityState]);
  const current=(n:number)=>mounted.current&&!invalidated.current&&serial.current===n;
  function clearTarget(){setTarget(null);setStatus('');setNotes('');setConfirm(false);setReceipt(null);}
  function clearAll(){serial.current++;clearTarget();setNumber('');setNotice('');setError('');setLookupBusy(false);setBusy(false);setPendingUi(false);pending.current=null;writeLock.current=false;}

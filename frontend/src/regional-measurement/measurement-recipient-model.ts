@@ -53,6 +53,7 @@ export const measurementUnitLabel=(unit:MeasurementUnit)=>unit==='DB'?'дБ':'м
 export const measurementValueLabel=(value:string)=>value.replace('.',',');
 export function measurementTargetError(code:unknown){
  switch(code){
+  case 'COUNTRY_JUDGE_ADMISSION_WITNESS_REQUIRED':return 'Не подтверждена история оформления регистрации. Обратитесь к организатору.';
   case 'COUNTRY_JUDGE_FEE_ASSESSMENT_REQUIRED':return 'Расчёт взноса не подтверждён. Обратитесь к организатору.';
   case 'COUNTRY_JUDGE_FEE_NOT_SETTLED':return 'Факт полной оплаты взноса на месте не подтверждён. Обратитесь к организатору.';
   case 'REGIONAL_JUDGE_FEE_STAGE_UNSUPPORTED':return 'Для этого этапа предусмотрены взносы. Черновой замер недоступен.';
