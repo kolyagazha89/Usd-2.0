@@ -25,6 +25,8 @@ model Role {
 }
 
 model User {
+  countryJudgeV2MeasurementActors CountryJudgeMeasurementCandidateV2[] @relation("CountryJudgeMeasurementV2Actor")
+  countryJudgeV2MeasurementSubjects CountryJudgeMeasurementCandidateV2[] @relation("CountryJudgeMeasurementV2Subject")
   sandboxPaidCancellations MarketSandboxPaidCancellation[]
   id                       String                   @id @default(uuid())
   email                    String                   @unique
@@ -56,6 +58,7 @@ model User {
   countryPartnerAdminActs CountryPartnerAdminAuthority[] @relation("CountryPartnerAdminActor")
   countryPartnerStageActs CountryPartnerStageOperation[] @relation("CountryPartnerStageActor")
   countryPartnerCalendarZoneActs CountryPartnerCalendarZonePolicy[] @relation("CountryPartnerCalendarZoneActor")
+  countryPartnerRegistrationActs CountryPartnerStageRegistrationOperation[]
   countryPartnerCalendarPublishActs CountryPartnerStageCalendarPublication[] @relation("CountryPartnerCalendarPublishActor")
   countryPartnerCalendarWithdrawActs CountryPartnerStageCalendarWithdrawal[] @relation("CountryPartnerCalendarWithdrawActor")
   partnerEventDraftReviewsOwned PartnerEventDraftReview[] @relation("PartnerDraftReviewOwner")
@@ -923,6 +926,7 @@ model Stage {
   partnerEventDraftReview PartnerEventDraftReview?
   countryPartnerStageOperations CountryPartnerStageOperation[]
   countryPartnerCalendarPublication CountryPartnerStageCalendarPublication?
+  countryPartnerRegistrationOperations CountryPartnerStageRegistrationOperation[]
   countryPartnerCalendarWithdrawal CountryPartnerStageCalendarWithdrawal?
   @@unique([seasonId, stageNumber])
   @@index([seasonId])
@@ -1128,6 +1132,7 @@ model StageClass {
 }
 
 model Registration {
+  countryJudgeV2Measurements CountryJudgeMeasurementCandidateV2[]
   regionalMeasurementCandidates RegionalJudgeMeasurementCandidate[]
   id            String  @id @default(uuid())
   stageId       String
@@ -1345,6 +1350,7 @@ model RegistrationNumber {
 }
 
 model RegistrationClass {
+  countryJudgeV2Measurements CountryJudgeMeasurementCandidateV2[]
   regionalMeasurementCandidate RegionalJudgeMeasurementCandidate?
   id             String             @id @default(uuid())
   registrationId String
@@ -1364,6 +1370,7 @@ model RegistrationClass {
 }
 
 model Inspection {
+  countryJudgeV2Measurements CountryJudgeMeasurementCandidateV2[]
   regionalMeasurementCandidates RegionalJudgeMeasurementCandidate[]
   id              String           @id @default(uuid())
   registrationId  String           @unique
@@ -4737,6 +4744,7 @@ model CountryPartnerCalendarZonePolicy {
   @@index([actorId])
 }
 model CountryPartnerStageCalendarPublication {
+  registrationOperations CountryPartnerStageRegistrationOperation[]
   operationId String @id @db.Uuid
   stageId String @unique
   actorId String?
@@ -4824,4 +4832,62 @@ model CountryJudgeAssignmentOperation {
   @@index([userId, seriesCode, assignmentId, generation], map: "CountryJudgeAssignmentOperation_user_scope_idx")
   @@index([countryCode, seriesCode, assignmentId, generation], map: "CountryJudgeAssignmentOperation_country_scope_idx")
   @@index([actorId], map: "CountryJudgeAssignmentOperation_actor_idx")
+}
+
+model CountryPartnerStageRegistrationOperation {
+ operationId String @id @db.Uuid
+ stageId String
+ publicationOperationId String @db.Uuid
+ actorId String?
+ grantOperationId String @db.Uuid
+ grantReceiptDigest String @db.Char(64)
+ action String
+ previousRevision DateTime @db.Timestamptz(3)
+ revision DateTime @db.Timestamptz(3)
+ rulesSnapshot Json
+ classes Json
+ registrationStartsAt DateTime @db.Timestamp(3)
+ registrationEndsAt DateTime @db.Timestamp(3)
+ legalEvidenceDigest String @db.Char(64)
+ releaseSha String @db.Char(40)
+ requestDigest String @db.Char(64)
+ stage Stage @relation(fields:[stageId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ publication CountryPartnerStageCalendarPublication @relation(fields:[publicationOperationId],references:[operationId],onDelete:Restrict,onUpdate:Restrict)
+ actor User? @relation(fields:[actorId],references:[id],onDelete:SetNull,onUpdate:Restrict)
+ @@unique([stageId,action])
+ @@index([actorId])
+}
+
+
+model CountryJudgeMeasurementCandidateV2 {
+  operationId String @id @db.Uuid
+  assignmentId String @db.Uuid
+  authorityOperationId String @db.Uuid
+  authorityReceiptDigest String @db.Char(64)
+  actorId String
+  subjectUserId String
+  participantId String
+  registrationId String
+  registrationClassId String @unique
+  classId String
+  numberId String
+  inspectionId String
+  inspectionOperationId String @db.Uuid
+  stageId String
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  value Decimal @db.Decimal(10,3)
+  unit ResultUnit
+  requestDigest String @db.Char(64)
+  receiptDigest String @db.Char(64)
+  createdAt DateTime @db.Timestamptz(3)
+  actor User @relation("CountryJudgeMeasurementV2Actor",fields:[actorId],references:[id],onDelete:Cascade,onUpdate:Restrict)
+  subjectUser User @relation("CountryJudgeMeasurementV2Subject",fields:[subjectUserId],references:[id],onDelete:Cascade,onUpdate:Restrict)
+  registration Registration @relation(fields:[registrationId],references:[id],onDelete:Cascade,onUpdate:Restrict)
+  registrationClass RegistrationClass @relation(fields:[registrationClassId],references:[id],onDelete:Cascade,onUpdate:Restrict)
+  inspection Inspection @relation(fields:[inspectionId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  @@index([actorId])
+  @@index([subjectUserId])
+  @@index([registrationId])
+  @@index([inspectionId])
 }

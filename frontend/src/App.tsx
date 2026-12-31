@@ -31,6 +31,7 @@ const StudioPreviewRoute=lazy(()=>import('./studios/StudioPreviewRoute'));
 const StudioWriterRoute=lazy(()=>import('./studios/StudioWriterRoute'));
 const JournalWriterPage=lazy(()=>import('./garage-journal/JournalWriterPage').then(m=>({default:m.JournalWriterPage})));
 const ParticipantPortal=lazy(()=>import('./StaffPortal').then(m=>({default:m.ParticipantPortal})));
+const SelfNationalRegistration=lazy(()=>import('./partner-national-intake/SelfNationalRegistration'));
 const PartnerNationalStageWorkspace=lazy(()=>import('./partner-national-stages/PartnerNationalStageWorkspace'));
 const PartnerSeasonWorkspace=lazy(()=>import('./partner-seasons/PartnerSeasonWorkspace'));
 const PartnerTariffWorkspace=lazy(()=>import('./partner-tariffs/PartnerTariffWorkspace'));
@@ -188,6 +189,7 @@ export default function App(){
  if(writerTarget&&writerIdentity)return bootRoute(path,<JournalWriterPage target={writerTarget} user={writerIdentity}
   sessionExpired={!user} close={closeJournalWriter} seed={writerSeed?.path===path&&writerSeed.account===writerIdentity.id?writerSeed.input:undefined}/>);
  if(!user){if(/^\/participant(?:\/|\?|$)/.test(path))return <RouteBootSkeleton path={path}/>;if(path.startsWith('/login')||path.startsWith('/admin'))return bootRoute('/login',<LoginScreen onLogin={async(e,p)=>{const loggedInUser=await login(e,p);setUser(loggedInUser);const next=new URLSearchParams(path.split('?')[1]??'').get('next');go(accountLanding(loggedInUser,next,path.startsWith('/admin')))}}/>);return withInstallHint(path,!!user,<PublicSite path={path} go={go} user={user}/>,privacyNotice);}
+ if(accountAction==='/participant/national-register')return bootRoute(path,<SelfNationalRegistration key={user.id+path} user={user} path={path} go={go}/>);
  if(accountAction===partnerEventDraftPath||accountAction===partnerNationalStagesPath)return bootRoute(path,<PartnerNationalStageWorkspace key={user.id+path} user={user} path={path} go={go} onLogout={async()=>{const signingOut=logout();setUser(null);await signingOut}}/>);
  if(accountAction===partnerSeasonPath)return bootRoute(path,<PartnerSeasonWorkspace key={user.id+path} user={user} path={path} go={go} onLogout={async()=>{const signingOut=logout();setUser(null);await signingOut}}/>);
  if(accountAction===partnerTariffPath)return bootRoute(path,<PartnerTariffWorkspace key={user.id+path} user={user} path={path} go={go} onLogout={async()=>{const signingOut=logout();setUser(null);await signingOut}}/>);

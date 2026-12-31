@@ -1,3 +1,6 @@
+import { NationalIntakeV2Controller,NationalIntakeSelfV2Controller } from './national-intake-v2.controller';
+import { CountryOfficialProtocolReadinessController } from './country-official-protocol-readiness.controller';
+import {CountryJudgeOperationsV2Controller} from "./country-judge-operations-v2.controller";
 import { RegionalJudgeMeasurementController } from './regional-judge-measurement.controller';
 import { NationalIntakeReadinessController } from './national-intake-readiness.controller';
 import {CountryJudgeAssignmentV2Controller} from './country-judge-assignment-v2.controller';
@@ -20,7 +23,7 @@ import { PublicRegionalPerformanceReadController } from './public-regional-perfo
 import { PublicCalendarV1Controller } from './public-calendar-v1.controller';
 
 @Module({
-  controllers: [CountryPartnerCalendarWithdrawalController, CountryPartnerCalendarPublicationController, CountryJudgeAssignmentV2Controller, CountryPartnerStagesController, RegionalJudgeMeasurementController, NationalIntakeReadinessController, PartnerEventDraftReviewController, PartnerEventDraftController, RegionalJudgeInspectionController, RegionalStaffActiveReadController, RegionalStaffActivationHoldController, CompetitionContextsController, ScopedPublicReadPreviewController, RegionalDraftReadinessController, ScopedStageDraftEditController, RegionalPublicPerformancePreviewController, PublicRegionalPerformanceReadController, PublicCalendarV1Controller],
+  controllers: [NationalIntakeV2Controller, NationalIntakeSelfV2Controller, CountryOfficialProtocolReadinessController, CountryJudgeOperationsV2Controller, CountryPartnerCalendarWithdrawalController, CountryPartnerCalendarPublicationController, CountryJudgeAssignmentV2Controller, CountryPartnerStagesController, RegionalJudgeMeasurementController, NationalIntakeReadinessController, PartnerEventDraftReviewController, PartnerEventDraftController, RegionalJudgeInspectionController, RegionalStaffActiveReadController, RegionalStaffActivationHoldController, CompetitionContextsController, ScopedPublicReadPreviewController, RegionalDraftReadinessController, ScopedStageDraftEditController, RegionalPublicPerformancePreviewController, PublicRegionalPerformanceReadController, PublicCalendarV1Controller],
   providers: [CompetitionContextsService],
 })
 export class CompetitionContextsModule {}

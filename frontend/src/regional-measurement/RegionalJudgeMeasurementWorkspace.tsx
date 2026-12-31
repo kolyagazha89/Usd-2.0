@@ -13,7 +13,8 @@ const codeOf=(e:unknown)=>(e as {responseBody?:{code?:unknown}}|null)?.responseB
 const denied=(e:unknown)=>statusOf(e)===401||statusOf(e)===403;
 const dateFormat=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short'});
 
-export default function RegionalJudgeMeasurementWorkspace({scope,accountId,stageName}:{scope:JudgeScope;accountId:string;stageName:string}){
+export default function RegionalJudgeMeasurementWorkspace({scope,accountId,stageName,assignmentId}:{scope:JudgeScope;accountId:string;stageName:string;assignmentId?:string}){
+ const base=assignmentId?'/competition-contexts/judges/me/assignments/'+encodeURIComponent(assignmentId)+'/stages/'+encodeURIComponent(scope.stageId)+'/measurements':measurementBase;
  const [capability,setCapability]=useState<'checking'|'ready'|'denied'|'error'>('checking'),[hadCapability,setHadCapability]=useState(false);
  const [number,setNumber]=useState(''),[target,setTarget]=useState<MeasurementTarget|null>(null),[selectedId,setSelectedId]=useState(''),[value,setValue]=useState(''),[confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false),[lookupBusy,setLookupBusy]=useState(false),[pendingUi,setPendingUi]=useState(false),[receipt,setReceipt]=useState<Confirmed|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const mounted=useRef(false),serial=useRef(0),invalidated=useRef(false),writeLock=useRef(false),pending=useRef<Pending|null>(null);
@@ -24,7 +25,7 @@ export default function RegionalJudgeMeasurementWorkspace({scope,accountId,stage
  async function readCapability(){
   if(!mounted.current||invalidated.current||writeLock.current||pending.current)return;
   clearAll();const n=++serial.current;setCapability('checking');
-  try{const projection=await apiGet<unknown>(measurementCapabilityPath);if(!parseMeasurementCapability(projection,scope))throw Error('Invalid measurement capability');if(current(n)){setHadCapability(true);setCapability('ready')}}
+  try{const projection=await apiGet<unknown>(assignmentId?base+'/capability':measurementCapabilityPath);if(!parseMeasurementCapability(projection,scope))throw Error('Invalid measurement capability');if(current(n)){setHadCapability(true);setCapability('ready')}}
   catch(e){if(current(n))setCapability(denied(e)||statusOf(e)===503?'denied':'error')}
  }
  useEffect(()=>{
@@ -36,10 +37,10 @@ export default function RegionalJudgeMeasurementWorkspace({scope,accountId,stage
   const expired=()=>{invalidated.current=true;denyAccess(!!pending.current)};
   window.addEventListener('pagehide',pageHide);window.addEventListener('pageshow',pageShow);window.addEventListener('usd:session-expired',expired);document.addEventListener('visibilitychange',visibility);
   return()=>{mounted.current=false;serial.current++;pending.current=null;writeLock.current=false;window.removeEventListener('pagehide',pageHide);window.removeEventListener('pageshow',pageShow);window.removeEventListener('usd:session-expired',expired);document.removeEventListener('visibilitychange',visibility)}
- },[accountId,scope.countryCode,scope.seriesCode,scope.stageId]);
+ },[accountId,scope.countryCode,scope.seriesCode,scope.stageId,assignmentId]);
  function changeNumber(newValue:string){if(writeLock.current||pending.current)return;serial.current++;setNumber(newValue);clearTarget();setLookupBusy(false);setError('');setNotice('');}
  async function lookup(event:FormEvent){
-  event.preventDefault();const nSticker=normalizeSticker(number),path=nSticker===null?null:measurementStickerPath(nSticker);
+  event.preventDefault();const nSticker=normalizeSticker(number),path=nSticker===null?null:(assignmentId?base+'/number/'+nSticker:measurementStickerPath(nSticker));
   if(capability!=='ready'||lookupBusy||writeLock.current||pending.current||!path||nSticker===null||invalidated.current)return;
   const n=++serial.current;clearTarget();setLookupBusy(true);setError('');setNotice('');
   try{const next=parseMeasurementTarget(await apiGet<unknown>(path),scope,nSticker);if(!next)throw Error('Invalid measurement target');if(current(n)){setTarget(next);const available=next.classes.filter(row=>row.canCapture);if(available.length===1)setSelectedId(available[0].registrationClassId)}}
@@ -52,7 +53,7 @@ export default function RegionalJudgeMeasurementWorkspace({scope,accountId,stage
   }}finally{if(current(n))setLookupBusy(false)}
  }
  async function reconcile(n:number,record:Pending){
-  try{const op=parseMeasurementOperation(await apiGet<unknown>(measurementBase+'/operations/'+record.input.operationId),record.input,scope,record.unit);
+  try{const op=parseMeasurementOperation(await apiGet<unknown>(base+'/operations/'+record.input.operationId),record.input,scope,record.unit);
    if(!current(n))return;
    if(!op||op.status==='NOT_FOUND'&&record.posted||op.status==='COMMITTED'&&record.posted&&(record.posted.receiptDigest!==op.measurement.receiptDigest||record.posted.createdAt!==op.measurement.createdAt))throw Error('Inconsistent measurement receipt');
    if(op.status==='COMMITTED'){pending.current=null;setPendingUi(false);setReceipt({measurement:op.measurement,className:record.className,number:record.number});setNotice('Сервер подтвердил черновик. Официальный результат не создан.');setError('');}
@@ -70,7 +71,7 @@ export default function RegionalJudgeMeasurementWorkspace({scope,accountId,stage
   if(!input)return;
   const record:Pending={input,posted:null,unit:selected.unit,className:selected.className,number:target.matchedNumber};pending.current=record;writeLock.current=true;
   const n=++serial.current;setBusy(true);setPendingUi(true);clearTarget();setError('');setNotice('');
-  try{try{record.posted=parseMeasurementReceipt(await apiPostOnce<unknown>(measurementBase,input),input,scope,record.unit,false)}catch(e){if(denied(e)){if(current(n))denyAccess(true);return}}
+  try{try{record.posted=parseMeasurementReceipt(await apiPostOnce<unknown>(base,input),input,scope,record.unit,false)}catch(e){if(denied(e)){if(current(n))denyAccess(true);return}}
    if(current(n))await reconcile(n,record);
   }finally{if(current(n)){writeLock.current=false;setBusy(false);}}
  }

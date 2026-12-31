@@ -1,0 +1,40 @@
+.national-operations{display:grid;gap:14px;min-width:0}
+.national-operations fieldset{display:grid;gap:12px;min-width:0;border:1px solid #cbd5e1;border-radius:10px;padding:14px}
+.national-operations legend{font-weight:700;display:flex;align-items:center;gap:6px;padding:0 6px}
+.national-operations label{display:grid;gap:6px;font-size:14px;font-weight:600;min-width:0}
+.national-operations label:has(input[type=checkbox]){display:flex;align-items:center;gap:9px}
+.national-operations input:not([type=checkbox]),.national-operations select{width:100%;min-width:0;box-sizing:border-box;min-height:44px;padding:10px}
+.national-operations input[type=checkbox]{width:18px;height:18px;flex:none;accent-color:#bf1036}
+.national-operations button{justify-self:start;white-space:normal;min-height:44px}
+.national-actions,.national-classes{display:flex;flex-wrap:wrap;gap:10px}
+.national-classes label{background:#f5f7fa;border-radius:6px;padding:8px 10px}
+.national-amount{display:grid;gap:10px;padding:16px;background:#eff4f8;border-radius:10px;color:#142338;min-width:0;overflow-wrap:anywhere}
+.national-amount strong{font-size:clamp(22px,5vw,36px);font-variant-numeric:tabular-nums}
+.national-amount dl{margin:0;display:grid;gap:8px}
+.national-amount dl div{display:flex;align-items:start;gap:12px;justify-content:space-between}
+.national-amount dd{margin:0;text-align:right;font-weight:700}
+.national-msg{padding:10px 12px;border-left:3px solid #357955;background:#edf8f2;color:#234b39}
+.national-msg.error{border-color:#bf1036;background:#fff2f4;color:#8f0d2b}
+@media(max-width:430px){.national-operations fieldset{padding:10px}.national-actions button{flex:1}.national-operations .participant-section-head{align-items:flex-start}}
+.national-self fieldset{border-color:var(--ui-line,#414b5b)}
+.national-self .national-classes label,.national-self .national-amount{background:var(--ui-raised,#242832);color:var(--ui-text,#f5f7fa)}
+.national-self input:not([type=checkbox]),.national-self select{background:var(--ui-panel,#151922);color:var(--ui-text,#fff);border:1px solid var(--ui-line,#414b5b);border-radius:8px}
+.national-rulebook{max-width:100%;border:1px solid var(--ui-line,#cbd5e1);padding:10px;border-radius:8px;overflow-wrap:anywhere}
+.national-rulebook summary{cursor:pointer;font-weight:650}
+.national-rulebook>div{max-height:360px;overflow:auto;padding:8px 0}
+.national-rulebook-table{max-width:100%;overflow:auto}
+.national-rulebook-table table{border-collapse:collapse;min-width:100%}
+.national-rulebook-table td{border:1px solid var(--ui-line,#cbd5e1);padding:5px}
+.national-self-portal{min-height:100dvh;background:#10141c!important;color:#eef3fa!important}
+.national-self-portal .participant-portal-header{position:sticky!important;top:0;left:0;right:0;z-index:30;display:flex!important;align-items:center;justify-content:space-between;gap:12px;padding:calc(10px + env(safe-area-inset-top,0px)) clamp(16px,3vw,30px) 10px!important;background:#151b25!important;border-bottom:1px solid #354151;color:#eef3fa;box-sizing:border-box}
+.national-self-portal .participant-portal-header:before,.national-self-portal .participant-portal-header:after{content:none!important;display:none!important}
+.national-self-portal .participant-portal-header strong{font-size:clamp(11px,3vw,15px);text-align:right}
+.national-self-portal .participant-portal-header button{min-height:44px;min-width:0;white-space:normal}
+.national-self-portal .participant-portal-main{width:min(100%,760px);box-sizing:border-box;padding:20px clamp(14px,4vw,28px) 32px!important;margin:0 auto!important;display:grid;gap:10px}
+.national-self-portal .national-self{padding:clamp(18px,4vw,28px)!important;background:#171e29!important;border:1px solid #354151!important;gap:16px}
+.national-self h1{font-size:clamp(23px,5vw,36px);line-height:1.13;margin:0!important}
+.national-self p{margin:0!important;line-height:1.55}
+.national-self .national-amount h3{margin:0;font-size:17px}
+.national-self .national-amount{background:#202a38}
+.national-self .eyebrow{color:#ff7890}
+@media(min-width:768px){.national-self .national-classes label{min-width:160px}}

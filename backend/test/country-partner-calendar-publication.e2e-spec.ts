@@ -16,6 +16,8 @@ import {AuthController} from '../src/auth/auth.controller';
 import {AuthService} from '../src/auth/auth.service';
 import {RegionalStaffActiveReadController} from '../src/competition-contexts/regional-staff-active-read.controller';
 import {RegionalStaffActivationHoldController} from '../src/competition-contexts/regional-staff-activation-hold.controller';
+import {CountryOfficialProtocolReadinessController} from '../src/competition-contexts/country-official-protocol-readiness.controller';
+import {OFFICIAL_PROTOCOL_READINESS_GATE,OFFICIAL_PROTOCOL_READINESS_VALUE,OFFICIAL_PROTOCOL_READINESS_SHA} from '../src/competition-contexts/country-official-protocol-readiness';
 import {CountryPartnerCalendarPublicationController} from '../src/competition-contexts/country-partner-calendar-publication.controller';
 import {PublicCalendarV1Controller} from '../src/competition-contexts/public-calendar-v1.controller';
 import {COUNTRY_ZONE_POLICY_GATE,COUNTRY_ZONE_POLICY_VALUE,COUNTRY_ZONE_POLICY_SHA,COUNTRY_CALENDAR_PUBLICATION_GATE,COUNTRY_CALENDAR_PUBLICATION_VALUE,COUNTRY_CALENDAR_PUBLICATION_SHA} from '../src/competition-contexts/country-partner-calendar-zone-policy';
@@ -48,7 +50,7 @@ suite('country partner calendar publication actual HTTP / auth / PG18',()=>{
  const season='proposal-season-by',foreign='proposal-season-kz',intSeason='proposal-season-int',stage='proposal-stage-by';
  const revA=randomUUID(),revB=randomUUID(),revJudge=randomUUID(),revKz=randomUUID(),password='Fixture-password-2027!',release='e'.repeat(40),tokens:Record<string,string>={};
  const previousCwd=process.cwd();let metadataDir:string|undefined;
- const gateKeys=[REGIONAL_STAFF_READ_GATE,REGIONAL_STAFF_READ_RELEASE,REGIONAL_STAFF_HOLD_GATE,PARTNER_EVENT_DRAFT_GATE,PARTNER_EVENT_DRAFT_RELEASE_SHA,COUNTRY_PARTNER_ADMIN_GATE,COUNTRY_PARTNER_ADMIN_RELEASE_SHA,'USD_FOREIGN_SEASON_DRAFT_RELEASE',COUNTRY_ZONE_POLICY_GATE,COUNTRY_ZONE_POLICY_SHA,COUNTRY_CALENDAR_PUBLICATION_GATE,COUNTRY_CALENDAR_PUBLICATION_SHA,'USD_PUBLIC_CALENDAR_RELEASE','USD_PUBLIC_CALENDAR_SERIES_CODES'] as const,oldEnv=Object.fromEntries(gateKeys.map(k=>[k,process.env[k]]));
+ const gateKeys=[OFFICIAL_PROTOCOL_READINESS_GATE,OFFICIAL_PROTOCOL_READINESS_SHA,REGIONAL_STAFF_READ_GATE,REGIONAL_STAFF_READ_RELEASE,REGIONAL_STAFF_HOLD_GATE,PARTNER_EVENT_DRAFT_GATE,PARTNER_EVENT_DRAFT_RELEASE_SHA,COUNTRY_PARTNER_ADMIN_GATE,COUNTRY_PARTNER_ADMIN_RELEASE_SHA,'USD_FOREIGN_SEASON_DRAFT_RELEASE',COUNTRY_ZONE_POLICY_GATE,COUNTRY_ZONE_POLICY_SHA,COUNTRY_CALENDAR_PUBLICATION_GATE,COUNTRY_CALENDAR_PUBLICATION_SHA,'USD_PUBLIC_CALENDAR_RELEASE','USD_PUBLIC_CALENDAR_SERIES_CODES'] as const,oldEnv=Object.fromEntries(gateKeys.map(k=>[k,process.env[k]]));
  const path=(id:string)=>`/competition-contexts/admin/regional-staff/users/${id}/national-stage-admin-authority`,calendarPath=(id:string)=>`/competition-contexts/admin/regional-staff/users/${id}/calendar-authority`,holdPath=(id:string)=>`/competition-contexts/admin/regional-staff/users/${id}/activation-hold`,stages='/competition-contexts/partner/stages';
  const req=()=>request(app.getHttpServer());const auth=(r:request.Test,id=admin)=>r.set('Authorization','Bearer '+tokens[id]);
  const login=async(id:string)=>{const response=await req().post('/auth/login').send({email:id+'@example.invalid',password}).expect(201);tokens[id]=response.body.accessToken;return response.body;};
@@ -74,7 +76,7 @@ suite('country partner calendar publication actual HTTP / auth / PG18',()=>{
   await db.regionalStaffAssignmentDraft.create({data:{userId:kz,role:'PARTNER',countryCode:'KZ',seriesCode:'KZ',stageId:null,revision:revKz}});
   jwt=new JwtService({secret:'disposable-partner-event-fixture-secret'});const authService=new AuthService(db,jwt,{} as never),never=()=>{throw Error('unauthorized handler was invoked');};
   deletion=new AdminDeletionService(db,new RecordsService(db),new ResultsRankingService(db),new MediaService(db));
-  const mod=await Test.createTestingModule({controllers:[CountryPartnerCalendarPublicationController,PublicCalendarV1Controller,CountryPartnerStagesController,PartnerEventDraftController,RegionalStaffActiveReadController,RegionalStaffActivationHoldController,AuthController,CompetitionContextsController,EntryFeeAdminController,ResultsController],providers:[{provide:PrismaService,useValue:db},{provide:AuthService,useValue:authService},{provide:CompetitionContextsService,useValue:{adminCatalog:never,createScopedStageDraft:never}},{provide:EntryFeeAdminService,useValue:{countries:never}},{provide:ResultsService,useValue:{findByStageAdmin:never,create:never}},{provide:ResultDeletionService,useValue:{}},{provide:BassRaceTextImportService,useValue:{preview:never}}]}).compile();
+  const mod=await Test.createTestingModule({controllers:[CountryOfficialProtocolReadinessController,CountryPartnerCalendarPublicationController,PublicCalendarV1Controller,CountryPartnerStagesController,PartnerEventDraftController,RegionalStaffActiveReadController,RegionalStaffActivationHoldController,AuthController,CompetitionContextsController,EntryFeeAdminController,ResultsController],providers:[{provide:PrismaService,useValue:db},{provide:AuthService,useValue:authService},{provide:CompetitionContextsService,useValue:{adminCatalog:never,createScopedStageDraft:never}},{provide:EntryFeeAdminService,useValue:{countries:never}},{provide:ResultsService,useValue:{findByStageAdmin:never,create:never}},{provide:ResultDeletionService,useValue:{}},{provide:BassRaceTextImportService,useValue:{preview:never}}]}).compile();
   app=mod.createNestApplication();const reflector=mod.get(Reflector);app.useGlobalGuards(new JwtAuthGuard(jwt,reflector,db),new RolesGuard(reflector,db));app.useGlobalPipes(new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true}));await app.init();await app.listen(0,'127.0.0.1');
   for(const id of [admin,admin2,a,b,judge,outsider,kz])await login(id);
  });
@@ -109,6 +111,20 @@ suite('country partner calendar publication actual HTTP / auth / PG18',()=>{
   await auth(req().post(policyPath())).send(zoneInput(['Europe/Minsk','UTC'])).expect(409);
   expect((await auth(req().get(policyPath('KZ'))).expect(200)).body.zones).toEqual([]);
   await auth(req().post(publishPath(draft.id)),a).send(publishInput(draft,policy)).expect(503);
+ });
+ it('official protocol readiness is separately gated, exact scoped and never creates results',async()=>{
+  const target=stages+'/'+stage+'/official-protocol-readiness';
+  delete process.env[OFFICIAL_PROTOCOL_READINESS_GATE];delete process.env[OFFICIAL_PROTOCOL_READINESS_SHA];
+  await auth(req().get(target),a).expect(503);
+  process.env[OFFICIAL_PROTOCOL_READINESS_GATE]=OFFICIAL_PROTOCOL_READINESS_VALUE;process.env[OFFICIAL_PROTOCOL_READINESS_SHA]=release;
+  await auth(req().get(target),kz).expect(404);await auth(req().get(target),outsider).expect(403);
+  await auth(req().get(target+'?seriesCode=INT'),a).expect(400);
+  const before=await counts(),resultCount=await db.result.count(),auditCount=await db.auditLog.count();
+  const {body}=await auth(req().get(target),a).expect(200);
+  expect(body).toMatchObject({stageId:stage,countryCode:'BY',seriesCode:'USD_BY',registrationCount:0,registrationClassCount:0,publicationAuthorized:false,resultWriteAuthorized:false,recordWriteAuthorized:false,rankingAuthorized:false});
+  expect(body.blockers).toEqual(expect.arrayContaining(['RULES_SNAPSHOT_MISSING','CLASS_PROGRAMME_MISSING','NO_ACTIVE_CLASSES','V2_MEASUREMENT_RECEIPTS_NOT_RECONCILED','OFFICIAL_PUBLICATION_POLICY_NOT_ACTIVATED']));
+  expect(await counts()).toEqual(before);expect(await db.result.count()).toBe(resultCount);expect(await db.auditLog.count()).toBe(auditCount);
+  await auth(req().post(target),a).send({}).expect(404);
  });
  it('direct publication explicitly validates the civil minute and exact policy, never opens registration or public gate',async()=>{
   process.env[COUNTRY_CALENDAR_PUBLICATION_GATE]=COUNTRY_CALENDAR_PUBLICATION_VALUE;

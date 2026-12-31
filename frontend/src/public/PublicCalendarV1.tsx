@@ -1,3 +1,5 @@
+import {countryIntakeUiAvailable} from '../partner-national-intake/gate';
+import {selfHref} from '../partner-national-intake/self-route';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {ArrowUpRight,CalendarDays,Globe2,MapPin,Clock3} from 'lucide-react';
 import type {User} from '../api';
@@ -81,6 +83,7 @@ function StageCard({row,season,performanceLinks}:{row:CalendarStage;season:Calen
   <div className="usd-regional-card-kicker"><span>{row.kind?kindLabels[row.kind]:'Этап'} · {season.year}</span><span className="usd-regional-card-status" data-complete={row.status==='COMPLETED'}>{row.status==='COMPLETED'?'Завершён':'Опубликован'}</span></div>
   <h2>{row.name}</h2><p className="usd-regional-card-date"><CalendarDays size={18} aria-hidden/><time dateTime={civil}>{dateFormat.format(new Date(civil+'T12:00:00Z'))}</time></p>
   <p><Clock3 size={16} aria-hidden/>{time}</p><p><MapPin size={16} aria-hidden/>{row.city?row.city+' · ':''}{regionLabel(row.hostCountryCode)}</p>
+  {countryIntakeUiAvailable()&&row.status==='PUBLISHED'&&row.hostCountryCode&&row.hostCountryCode!=='RU'&&row.seriesCode!=='INT'&&<Link className="u-btn u-quiet" to={selfHref({stageId:row.id,countryCode:row.hostCountryCode,seriesCode:row.seriesCode})}>Проверить возможность регистрации <ArrowUpRight size={14} aria-hidden/></Link>}
   {performanceLinks&&row.status==='COMPLETED'&&<div className="usd-regional-card-kicker"><small>Витрины доступны при публикации</small></div>}
   {performanceLinks&&row.status==='COMPLETED'&&<div className="usd-regional-card-kicker"><Link className="u-btn u-quiet" aria-label="Результаты этапа при публикации" to={publicPerformanceHref('RESULTS',row.seriesCode,season.id,row.id)}>Результаты <ArrowUpRight size={14} aria-hidden/></Link><Link className="u-btn u-quiet" aria-label="Рекорды этапа при публикации" to={publicPerformanceHref('RECORDS',row.seriesCode,season.id,row.id)}>Рекорды <ArrowUpRight size={14} aria-hidden/></Link></div>}
  </article>;
@@ -131,6 +134,6 @@ export default function PublicCalendarV1({path,route,go,user}:{path:string;route
   {route.state==='ready'&&Boolean(catalog.items?.length)&&selected&&!choice&&<EmptyState title="Спортивная серия недоступна">Данные другой страны не подставляются. Выберите доступную серию.</EmptyState>}
   {route.state==='ready'&&catalog.items?.length&&!selected?<EmptyState title="Выберите спортивную серию">Будут показаны её собственные сезоны и этапы.</EmptyState>:null}
   {route.state==='ready'&&choice&&<SeriesCalendar key={choice.code} choice={choice} seasonId={route.seasonId} go={go} performanceLinks={performanceLinks}/>}
-  <p className="usd-regional-calendar-footnote">{performanceLinks?'Для завершённых этапов отдельные витрины результатов и рекордов могут быть доступны после публикации. Это не официальный протокол; регистрация не подключена.':'Регистрация, результаты и рекорды отдельных серий пока не подключены к этому календарю.'}</p>
+  <p className="usd-regional-calendar-footnote">{performanceLinks?'Для завершённых этапов отдельные витрины результатов и рекордов могут быть доступны после публикации. Это не официальный протокол. Возможность регистрации проверяется отдельно.':countryIntakeUiAvailable()?'Возможность регистрации проверяется отдельно. Результаты и рекорды пока не подключены.':'Регистрация, результаты и рекорды отдельных серий пока не подключены к этому календарю.'}</p>
  </main></div></PremiumProvider>;
 }

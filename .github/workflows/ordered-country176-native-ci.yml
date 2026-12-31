@@ -1,0 +1,177 @@
+name: Ordered country 176 isolated native candidate
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/country-ordered-national-sport176-hold-20261231
+
+permissions:
+  contents: read
+
+jobs:
+  ordered-country176-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      CI: 'true'
+      USD_ORDERED176_CI_ONLY: '1'
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_ordered176_ci_template
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: usd_ordered176_ci_template
+          TZ: UTC
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - name: Install dependencies
+        run: bash ../scripts/ci-backend-install.sh
+      - name: Verify the exact source-only CI boundary and phase environment
+        run: node --test scripts/ci-ordered176-migrate.test.mjs
+      - name: Apply exact staged migration sequence in a disposable PostgreSQL 18 database
+        run: |
+          # Dedicated runner service only: explicit UTC, no global/prod configuration.
+          psql -v ON_ERROR_STOP=1 -d usd_ordered176_ci_template -c "ALTER DATABASE usd_ordered176_ci_template SET timezone='UTC'"
+          node scripts/ci-ordered176-migrate.mjs
+          # It must refuse a second invocation on the already populated template.
+          node --input-type=module -e 'import { run } from "./scripts/ci-ordered176-migrate.mjs"; import assert from "node:assert/strict"; await assert.rejects(run(), error => error.code === "ERR_ASSERTION" && error.message.startsWith("fresh empty test database required")); console.log("PASS populated test DB refused");' dummy
+      - name: Generate the exact candidate client
+        run: npx --no-install prisma generate --config prisma7.config.ts
+      - name: Verify private measurement authority and evidence on isolated 176 clone
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_regional_judge_measurement
+          USD_REGIONAL_JUDGE_MEASUREMENT_TEST: '1'
+        run: |
+          createdb -T usd_ordered176_ci_template usd_regional_judge_measurement
+          trap 'dropdb --if-exists usd_regional_judge_measurement' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_regional_judge_measurement -c "ALTER DATABASE usd_regional_judge_measurement SET timezone='UTC'"
+          npm run test:e2e -- --runInBand --runTestsByPath test/regional-judge-measurement.e2e-spec.ts
+      - name: Verify national registration readiness on isolated 176 clone
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_national_intake_preview
+          USD_NATIONAL_INTAKE_PREVIEW_TEST: '1'
+        run: |
+          createdb -T usd_ordered176_ci_template usd_national_intake_preview
+          trap 'dropdb --if-exists usd_national_intake_preview' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_national_intake_preview -c "ALTER DATABASE usd_national_intake_preview SET timezone='UTC'"
+          npm run test:e2e -- --runInBand --runTestsByPath test/national-intake-readiness.e2e-spec.ts
+      - name: Verify partner country-admin grant and direct stage on isolated 176 clone
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_partner_admin
+          USD_COUNTRY_PARTNER_ADMIN_TEST: '1'
+        run: |
+          createdb -T usd_ordered176_ci_template usd_country_partner_admin
+          trap 'dropdb --if-exists usd_country_partner_admin' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_country_partner_admin -c "ALTER DATABASE usd_country_partner_admin SET timezone='UTC'"
+          npm run test:e2e -- --runInBand --runTestsByPath test/country-partner-admin-stages.e2e-spec.ts
+      - name: Verify partner national seasons on isolated 176 clone
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_partner_seasons_test
+          USD_COUNTRY_PARTNER_SEASONS_TEST: '1'
+        run: |
+          createdb -T usd_ordered176_ci_template usd_partner_seasons_test
+          trap 'dropdb --if-exists usd_partner_seasons_test' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_partner_seasons_test -c "ALTER DATABASE usd_partner_seasons_test SET timezone='UTC'"
+          npm run test:e2e -- --runInBand --runTestsByPath test/regional-partner-seasons.e2e-spec.ts
+      - name: Verify partner country tariff on isolated 176 clone
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_partner_tariff_test
+          USD_PARTNER_COUNTRY_TARIFF_TEST: '1'
+        run: |
+          createdb -T usd_ordered176_ci_template usd_partner_tariff_test
+          trap 'dropdb --if-exists usd_partner_tariff_test' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_partner_tariff_test -c "ALTER DATABASE usd_partner_tariff_test SET timezone='UTC'"
+          npm run test:e2e -- --runInBand --runTestsByPath test/entry-fee-partner-admin.e2e-spec.ts
+      - name: Verify voluntary athlete country, consent and erasure on isolated 176 clone
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_athlete_country
+          USD_ATHLETE_COUNTRY_TEST: '1'
+        run: |
+          createdb -T usd_ordered176_ci_template usd_athlete_country
+          trap 'dropdb --if-exists usd_athlete_country' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_athlete_country -c "ALTER DATABASE usd_athlete_country SET timezone='UTC'"
+          npm run test:e2e -- --runInBand --runTestsByPath test/athlete-country-representation.e2e-spec.ts
+      - name: Verify partner judge V2 assignments, exact selector and erasure
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_judge_v2_test
+          USD_COUNTRY_JUDGE_V2_TEST: '1'
+        run: |
+          createdb -T usd_ordered176_ci_template usd_country_judge_v2_test
+          trap 'dropdb --if-exists usd_country_judge_v2_test' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_country_judge_v2_test -c "ALTER DATABASE usd_country_judge_v2_test SET timezone='UTC'"
+          npm run test:e2e -- --runInBand --runTestsByPath test/country-judge-assignment-v2.e2e-spec.ts
+      - name: Verify direct national calendar publication with registration closed
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_partner_calendar_pub
+          USD_COUNTRY_PARTNER_CALENDAR_PUBLISH_TEST: '1'
+        run: |
+          createdb -T usd_ordered176_ci_template usd_country_partner_calendar_pub
+          trap 'dropdb --if-exists usd_country_partner_calendar_pub' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_country_partner_calendar_pub -c "ALTER DATABASE usd_country_partner_calendar_pub SET timezone='UTC'"
+          npm run test:e2e -- --runInBand --runTestsByPath test/country-partner-calendar-publication.e2e-spec.ts
+      - name: Verify terminal withdrawal and reject stale legacy writers
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_partner_calendar_withdraw
+          USD_COUNTRY_PARTNER_CALENDAR_WITHDRAW_TEST: '1'
+        run: |
+          createdb -T usd_ordered176_ci_template usd_country_partner_calendar_withdraw
+          trap 'dropdb --if-exists usd_country_partner_calendar_withdraw' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_country_partner_calendar_withdraw -c "ALTER DATABASE usd_country_partner_calendar_withdraw SET timezone='UTC'"
+          npm run test:e2e -- --runInBand --runTestsByPath test/country-partner-calendar-withdrawal.e2e-spec.ts
+
+      - name: Verify stage registration open/close immutable history
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_stage_registration
+          USD_COUNTRY_STAGE_REGISTRATION_TEST: '1'
+        run: |
+          createdb -T usd_ordered176_ci_template usd_country_stage_registration
+          trap 'dropdb --if-exists usd_country_stage_registration' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_country_stage_registration -c "ALTER DATABASE usd_country_stage_registration SET timezone='UTC'"
+          npm run test:e2e -- --runInBand --runTestsByPath test/country-partner-stage-registration.e2e-spec.ts
+      - name: Verify national self intake and cash/transfer evidence
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_national_intake_v2
+          USD_NATIONAL_INTAKE_V2_TEST: '1'
+        run: |
+          createdb -T usd_ordered176_ci_template usd_national_intake_v2
+          trap 'dropdb --if-exists usd_national_intake_v2' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_national_intake_v2 -c "ALTER DATABASE usd_national_intake_v2 SET timezone='UTC'"
+          npm run test:e2e -- --runInBand --runTestsByPath test/national-intake-v2.e2e-spec.ts
+      - name: Verify national judge inspection and private measurement
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_judge_ops_v2_test
+          USD_COUNTRY_JUDGE_OPERATIONS_V2_TEST: '1'
+        run: |
+          createdb -T usd_ordered176_ci_template usd_country_judge_ops_v2_test
+          trap 'dropdb --if-exists usd_country_judge_ops_v2_test' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_country_judge_ops_v2_test -c "ALTER DATABASE usd_country_judge_ops_v2_test SET timezone='UTC'"
+          npm run test:e2e -- --runInBand --runTestsByPath test/country-judge-operations-v2.e2e-spec.ts
+      - name: Verify combined national stage intake fee inspection and measurement
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_national_sport_cycle_v2
+          USD_NATIONAL_SPORT_CYCLE_V2_TEST: '1'
+        run: |
+          createdb -T usd_ordered176_ci_template usd_national_sport_cycle_v2
+          trap 'dropdb --if-exists usd_national_sport_cycle_v2' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_national_sport_cycle_v2 -c "ALTER DATABASE usd_national_sport_cycle_v2 SET timezone='UTC'"
+          npm run test:e2e -- --runInBand --runTestsByPath test/national-sport-cycle-v2.e2e-spec.ts

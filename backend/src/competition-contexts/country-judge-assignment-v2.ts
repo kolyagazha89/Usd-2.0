@@ -247,3 +247,21 @@ export function readOwnJudgeCalendar(db:Db,req:Credential,assignmentId:unknown){
   return {assignmentId:row.assignmentId,countryCode:row.countryCode,seriesCode:row.seriesCode,stageId:row.stageId,stages,...flags(true)};
  });
 }
+
+/** Operational capability: caller already holds stage/registration advisory lock; shared User row prevents concurrent revocation. */
+export async function requireCountryJudgeStageAssignment(tx:Tx,req:Credential,assignmentId:unknown,stageId:unknown){
+ if(!uuid(assignmentId)||!id(stageId))throw invalid();
+ const actor=await judgeActor(tx,req),row=await byAssignment(tx,assignmentId);
+ if(!row||row.userId!==actor.user.sub||row.kind!=='ACTIVE_JUDGE_CALENDAR'||row.policyDigest!==countryJudgeV2PolicyDigest()||row.stageId!==null&&row.stageId!==stageId)throw denied();
+ const current=await currentJudgeScope(tx,row);if(!current)throw denied();
+ const stages=await tx.$queryRaw<{id:string}[]>`SELECT st.id FROM "Stage" st JOIN "Season" se ON se.id=st."seasonId" WHERE st.id=${stageId} AND se."seriesCode"=${row.seriesCode} AND se.status='ACTIVE' AND se."isActive" AND st."hostCountryCode"=${row.countryCode} AND st."isDeleted"=false AND st.status='PUBLISHED' AND st."resultsPublishedAt" IS NULL AND (${row.seasonId}::text IS NULL OR se.id=${row.seasonId}) FOR SHARE OF st,se NOWAIT`;
+ if(stages.length!==1)throw denied();
+ return {actorId:actor.user.sub,assignmentId:row.assignmentId,operationId:row.operationId,receiptDigest:row.receiptDigest,countryCode:row.countryCode,seriesCode:row.seriesCode,stageId};
+}
+/** Historical exact witness, not a current grant or session. For an independently
+ * authorized publication transaction only; revocation never rewrites history. */
+export async function readCountryJudgeAssignmentWitness(tx:Tx,operationId:string){
+ if(!uuid(operationId))throw invalid();const row=await byOperation(tx,operationId);
+ if(!row||row.kind!=='ACTIVE_JUDGE_CALENDAR'||row.policyDigest!==countryJudgeV2PolicyDigest())throw denied();
+ return row;
+}

@@ -25,8 +25,8 @@ export function normalizeSticker(value:string):number|null{
  if(!/^[1-9]\d{0,6}$/.test(value.trim()))return null;const n=Number(value.trim());return n<=1000000?n:null;
 }
 export function stickerLookupPath(number:number){return normalizeSticker(String(number))===number?inspectionBase+'/number/'+number:null}
-export function parseInspectionTarget(raw:unknown,scope:JudgeScope,number:number):InspectionTarget|null{
- if(!object(raw)||!exact(raw,['capability','stageId','registrationId','snapshotOnly',...guard,'canCreate','blocker','matchedNumber','participantNumber','car','inspection'])||!receiptGuard(raw)||raw.snapshotOnly!==true||raw.stageId!==scope.stageId||!id(raw.registrationId)||typeof raw.canCreate!=='boolean'||(raw.blocker!==null&&(typeof raw.blocker!=='string'||!/^REGIONAL_JUDGE_[A-Z_]{1,100}$/.test(raw.blocker)))||raw.canCreate!==(raw.blocker===null))return null;
+export function parseInspectionTarget(raw:unknown,scope:JudgeScope,number:number,allowCountry=false):InspectionTarget|null{
+ if(!object(raw)||!exact(raw,['capability','stageId','registrationId','snapshotOnly',...guard,'canCreate','blocker','matchedNumber','participantNumber','car','inspection'])||!receiptGuard(raw)||raw.snapshotOnly!==true||raw.stageId!==scope.stageId||!id(raw.registrationId)||typeof raw.canCreate!=='boolean'||(raw.blocker!==null&&(typeof raw.blocker!=='string'||!/^REGIONAL_JUDGE_[A-Z_]{1,100}$/.test(raw.blocker)&&!(allowCountry&&['COUNTRY_JUDGE_FEE_ASSESSMENT_REQUIRED','COUNTRY_JUDGE_FEE_NOT_SETTLED'].includes(raw.blocker))))||raw.canCreate!==(raw.blocker===null))return null;
  const bare=raw.matchedNumber===null&&raw.participantNumber===null&&raw.car===null&&raw.inspection===null;
  if(bare){if(raw.canCreate)return null;return {registrationId:raw.registrationId,stageId:scope.stageId,canCreate:false,blocker:raw.blocker as string,matchedNumber:null,participantNumber:null,car:null,inspection:null}}
  if(raw.matchedNumber!==number||!positive(raw.participantNumber)||!object(raw.car)||!exact(raw.car,['brand','model'])||!label(raw.car.brand)||!label(raw.car.model))return null;
@@ -56,6 +56,8 @@ export function parseInspectionOperation(raw:unknown,input:InspectionInput,scope
 export const inspectionResultLabel=(status:InspectionResult)=>status==='PASSED'?'Допущен':'Не допущен';
 export function inspectionBlockerMessage(blocker:string|null){
  switch(blocker){
+  case 'COUNTRY_JUDGE_FEE_ASSESSMENT_REQUIRED':return 'Расчёт взноса не подтверждён. Обратитесь к организатору.';
+  case 'COUNTRY_JUDGE_FEE_NOT_SETTLED':return 'Факт полной оплаты взноса на месте не подтверждён. Обратитесь к организатору.';
   case 'REGIONAL_JUDGE_FEE_STAGE_UNSUPPORTED':return 'Для этого этапа предусмотрены взносы. Создание инспекции в этом разделе недоступно.';
   case 'REGIONAL_JUDGE_CONSENT_REQUIRED':return 'Не подтверждены необходимые согласия или документы. Обратитесь к организатору.';
   case 'REGIONAL_JUDGE_SANCTION_ACTIVE':return 'Действует ограничение участия. Обратитесь к организатору.';

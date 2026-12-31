@@ -41,3 +41,23 @@
 .regional-inspection-progress{color:#9cb7ca;margin:0}
 @media(max-width:600px){.regional-inspection-workspace{gap:14px}.regional-inspection-search{grid-template-columns:1fr}.regional-inspection-search button,.regional-inspection-confirm button,.regional-inspection-target>button{width:100%;justify-content:center}.regional-inspection-confirm>div{display:grid;grid-template-columns:1fr}.regional-inspection-target{padding:14px}.regional-inspection-icon{flex-basis:44px;height:44px}.regional-inspection-decisions label{justify-content:flex-start;padding:10px 8px;gap:6px}.regional-inspection-decisions svg{width:18px;flex-basis:18px}}
 @media(prefers-reduced-motion:reduce){.regional-inspection-workspace *{transition:none!important}}
+/* V2 operational daylight scope. Preserve the legacy dark recipient desk. */
+body .judge-operational-scope .regional-inspection-workspace .regional-inspection-heading p,
+body .judge-operational-scope .regional-inspection-workspace .regional-inspection-notes small,
+body .judge-operational-scope .regional-inspection-workspace .regional-inspection-vehicle small,
+body .judge-operational-scope .regional-inspection-workspace .regional-inspection-progress{color:#48586d!important}
+body .judge-operational-scope .regional-inspection-workspace .regional-inspection-icon,
+body .judge-operational-scope .regional-inspection-workspace .regional-inspection-vehicle>span{background:#e8f3fa;color:#176585;border-color:#accfe4}
+body .judge-operational-scope .regional-inspection-workspace .regional-inspection-input{background:#fff!important;color:#33465e;border-color:#8494a9}
+body .judge-operational-scope .regional-inspection-workspace .regional-inspection-input input{border:0!important;background:transparent!important;box-shadow:none!important;color:#142338!important}
+body .judge-operational-scope .regional-inspection-workspace .regional-inspection-input:focus-within{border-color:#bf1036;box-shadow:0 0 0 3px #bf10361f}
+body .judge-operational-scope .regional-inspection-workspace :is(.regional-inspection-decisions,.regional-measurement-classes) input[type=radio]{appearance:auto!important;width:18px!important;height:18px!important;min-width:18px!important;min-height:18px!important;padding:0!important;margin:0!important;accent-color:#196647!important;flex:0 0 18px!important}
+body .judge-operational-scope .regional-inspection-workspace .regional-inspection-decisions label{display:flex!important;align-items:center;gap:8px;min-height:54px}
+body .judge-operational-scope .regional-inspection-workspace .regional-inspection-decisions label:focus-within{outline-color:#a8092d}
+body .judge-operational-scope .regional-inspection-workspace .regional-inspection-result.is-passed{color:#165b41}
+body .judge-operational-scope .regional-inspection-workspace .regional-inspection-result.is-failed{color:#9e1630}
+body .judge-operational-scope .regional-inspection-workspace .regional-inspection-message.is-error{color:#8f0d2b;background:#fff2f4;border-color:#bf1036}
+body .judge-operational-scope .regional-inspection-workspace .regional-inspection-receipt{background:#f0f8f2;border-color:#66967d}
+body .judge-operational-scope .regional-measurement-workspace .regional-inspection-icon{color:#8a5e0c;background:#fff3dc;border-color:#dac08c}
+body .judge-operational-scope .regional-measurement-workspace :is(.regional-measurement-classes small,.regional-measurement-value small){color:#48586d!important}
+body .judge-operational-scope .regional-measurement-workspace .regional-measurement-unit{color:#79520d}

@@ -10,7 +10,8 @@ const denied=(e:unknown)=>statusOf(e)===401||statusOf(e)===403;
 const dateFormat=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short'});
 const resultClass=(s:InspectionResult)=>s==='PASSED'?'is-passed':'is-failed';
 
-export default function RegionalJudgeInspectionWorkspace({scope,accountId,stageName}:{scope:JudgeScope;accountId:string;stageName:string}){
+export default function RegionalJudgeInspectionWorkspace({scope,accountId,stageName,assignmentId}:{scope:JudgeScope;accountId:string;stageName:string;assignmentId?:string}){
+ const base=assignmentId?'/competition-contexts/judges/me/assignments/'+encodeURIComponent(assignmentId)+'/stages/'+encodeURIComponent(scope.stageId)+'/inspection':inspectionBase;
  const [capability,setCapability]=useState<'checking'|'ready'|'denied'|'error'>('checking'),[hadCapability,setHadCapability]=useState(false);
  const [number,setNumber]=useState(''),[target,setTarget]=useState<InspectionTarget|null>(null),[status,setStatus]=useState<InspectionResult|''>(''),[notes,setNotes]=useState(''),[confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false),[lookupBusy,setLookupBusy]=useState(false),[pendingUi,setPendingUi]=useState(false),[receipt,setReceipt]=useState<InspectionReceipt|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const mounted=useRef(false),serial=useRef(0),invalidated=useRef(false),writeLock=useRef(false),pending=useRef<Pending|null>(null);
@@ -21,7 +22,7 @@ export default function RegionalJudgeInspectionWorkspace({scope,accountId,stageN
  async function readCapability(){
   if(!mounted.current||invalidated.current||writeLock.current||pending.current)return;
   clearAll();const n=++serial.current;setCapability('checking');
-  try{const projection=await apiGet<unknown>(inspectionCapabilityPath);if(!parseInspectionCapability(projection,scope))throw Error('Invalid inspection capability');if(current(n)){setHadCapability(true);setCapability('ready')}}
+  try{const projection=await apiGet<unknown>(assignmentId?base+'/capability':inspectionCapabilityPath);if(!parseInspectionCapability(projection,scope))throw Error('Invalid inspection capability');if(current(n)){setHadCapability(true);setCapability('ready')}}
   catch(e){if(current(n))setCapability(denied(e)||statusOf(e)===503?'denied':'error')}
  }
  useEffect(()=>{
@@ -34,14 +35,14 @@ export default function RegionalJudgeInspectionWorkspace({scope,accountId,stageN
   const expired=()=>{invalidated.current=true;denyAccess(!!pending.current)};
   window.addEventListener('pagehide',pageHide);window.addEventListener('pageshow',pageShow);window.addEventListener('usd:session-expired',expired);document.addEventListener('visibilitychange',visibility);
   return()=>{mounted.current=false;serial.current++;pending.current=null;writeLock.current=false;window.removeEventListener('pagehide',pageHide);window.removeEventListener('pageshow',pageShow);window.removeEventListener('usd:session-expired',expired);document.removeEventListener('visibilitychange',visibility)}
- },[accountId,scope.countryCode,scope.seriesCode,scope.stageId]);
+ },[accountId,scope.countryCode,scope.seriesCode,scope.stageId,assignmentId]);
  function changeNumber(value:string){if(writeLock.current||pending.current)return;serial.current++;setNumber(value);clearTarget();setLookupBusy(false);setError('');setNotice('');}
  async function lookup(event:FormEvent){
-  event.preventDefault();const nSticker=normalizeSticker(number),path=nSticker===null?null:stickerLookupPath(nSticker);
+  event.preventDefault();const nSticker=normalizeSticker(number),path=nSticker===null?null:(assignmentId?base+'/number/'+nSticker:stickerLookupPath(nSticker));
   if(capability!=='ready'||lookupBusy||writeLock.current||pending.current||!path||nSticker===null||invalidated.current)return;
   const n=++serial.current;clearTarget();setLookupBusy(true);setError('');setNotice('');
   try{
-   const next=parseInspectionTarget(await apiGet<unknown>(path),scope,nSticker);
+   const next=parseInspectionTarget(await apiGet<unknown>(path),scope,nSticker,!!assignmentId);
    if(!next)throw Error('Invalid inspection target');if(current(n))setTarget(next);
   }catch(e){if(current(n)){
    if(denied(e)||statusOf(e)===503)denyAccess();
@@ -52,7 +53,7 @@ export default function RegionalJudgeInspectionWorkspace({scope,accountId,stageN
  }
  async function reconcile(n:number,record:Pending){
   try{
-   const op=parseInspectionOperation(await apiGet<unknown>(inspectionBase+'/operations/'+record.input.operationId),record.input,scope);
+   const op=parseInspectionOperation(await apiGet<unknown>(base+'/operations/'+record.input.operationId),record.input,scope);
    if(!current(n))return;
    if(!op||op.status==='NOT_FOUND'&&record.posted||op.status==='COMMITTED'&&record.posted&&(record.posted.inspectionId!==op.inspection.inspectionId||record.posted.checkedAt!==op.inspection.checkedAt))throw Error('Inconsistent operation receipt');
    if(op.status==='COMMITTED'){
@@ -71,7 +72,7 @@ export default function RegionalJudgeInspectionWorkspace({scope,accountId,stageN
   const record={input,posted:null} as Pending;pending.current=record;writeLock.current=true;
   const n=++serial.current;setBusy(true);setPendingUi(true);clearTarget();setError('');setNotice('');
   try{
-   try{record.posted=parseInspectionReceipt(await apiPostOnce<unknown>(inspectionBase,input),input,scope,false);}
+   try{record.posted=parseInspectionReceipt(await apiPostOnce<unknown>(base,input),input,scope,false);}
    catch(e){if(denied(e)){if(current(n))denyAccess(true);return;}}
    if(current(n))await reconcile(n,record);
   }finally{if(current(n)){writeLock.current=false;setBusy(false);}}
@@ -87,7 +88,7 @@ export default function RegionalJudgeInspectionWorkspace({scope,accountId,stageN
  return <section className="participant-section regional-inspection-workspace" aria-label="Первичная инспекция автомобиля" aria-busy={busy||lookupBusy||capability==='checking'}>
   <header className="regional-inspection-heading"><span className="regional-inspection-icon"><ClipboardCheck size={25} aria-hidden="true"/></span><div><span className="eyebrow">СУДЕЙСКОЕ МЕСТО · ТОЛЬКО СОЗДАНИЕ</span><h2>Инспекция автомобиля</h2><p>{stageName}</p></div></header>
   {capability==='checking'?<p role="status">Подтверждаем отдельный допуск…</p>:capability!=='ready'?<div className="regional-inspection-message" role="status"><p>{capability==='denied'?'Допуск к созданию инспекции не подтверждён.':'Не удалось проверить допуск к инспекции.'}</p>{notice&&<p>{notice}</p>}<button type="button" className="secondary-button compact" disabled={invalidated.current} onClick={()=>void readCapability()}><RefreshCw size={15}/>Проверить допуск</button></div>:<>
-   <p className="regional-inspection-explainer">Найдите участника по номеру наклейки на назначенном этапе. Доступна только первая запись инспекции, без изменения классов, оплаты или спортивных результатов.</p>
+   <p className="regional-inspection-explainer">Найдите участника по номеру наклейки на назначенном этапе. Доступна только первая запись инспекции, без изменения классов, приёма платежей или спортивных результатов. Если предусмотрены взносы, факт оплаты подтверждает организатор.</p>
    <form className="regional-inspection-search" onSubmit={lookup}>
     <label htmlFor="regional-inspection-number"><span>Номер наклейки</span><div className="regional-inspection-input"><Hash size={20} aria-hidden="true"/><input id="regional-inspection-number" inputMode="numeric" type="text" autoComplete="off" maxLength={7} placeholder="Например, 125" value={number} disabled={blocked||lookupBusy} onChange={event=>changeNumber(event.target.value)} required/></div></label>
     <button className="primary-button" type="submit" disabled={blocked||lookupBusy||normalizeSticker(number)===null}><Search size={17} aria-hidden="true"/>{lookupBusy?'Ищем…':'Найти автомобиль'}</button>
