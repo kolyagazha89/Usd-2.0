@@ -87,10 +87,12 @@ const clean=Prisma.sql`(st.status='DRAFT' AND st."isDeleted"=false AND st."regis
  AND NOT EXISTS(SELECT 1 FROM "UserStageRoleGrant" x WHERE x."stageId"=st.id)
  AND NOT EXISTS(SELECT 1 FROM "RegionalStaffAssignmentDraft" x WHERE x."stageId"=st.id)
  AND NOT EXISTS(SELECT 1 FROM "RegionalStaffActivationHold" x WHERE x."stageId"=st.id)
+ AND NOT EXISTS(SELECT 1 FROM "CountryJudgeAssignmentOperation" x WHERE x."stageId"=st.id)
  AND NOT EXISTS(SELECT 1 FROM "EmailNotificationLog" x WHERE x."stageId"=st.id)
  AND NOT EXISTS(SELECT 1 FROM "PushMessage" x WHERE x."stageId"=st.id)
  AND NOT EXISTS(SELECT 1 FROM "VenueReturnReview" x WHERE x."stageId"=st.id)
- AND NOT EXISTS(SELECT 1 FROM "PartnerEventDraftReview" x WHERE x."stageId"=st.id))`;
+ AND NOT EXISTS(SELECT 1 FROM "PartnerEventDraftReview" x WHERE x."stageId"=st.id)
+ AND NOT EXISTS(SELECT 1 FROM "CountryPartnerStageCalendarPublication" x WHERE x."stageId"=st.id))`;
 const receiptJson=Prisma.sql`json_build_object('operationId',op."operationId"::text,'stageId',op."stageId",'actorId',op."actorId",'grantOperationId',op."grantOperationId"::text,'grantReceiptDigest',op."grantReceiptDigest",'seasonId',op."seasonId",'countryCode',op."countryCode",'seriesCode',op."seriesCode",'stageNumber',op."stageNumber",'generation',op.generation,'kind',op.kind,'previousRevision',to_char(op."previousRevision" AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'previousReceiptDigest',op."previousReceiptDigest",'revision',to_char(op.revision AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'name',op.name,'city',op.city,'calendarDate',to_char(op."calendarDate",'YYYY-MM-DD'),'requestDigest',op."requestDigest",'receiptDigest',op."receiptDigest")`;
 async function rows(tx:Tx,scope:CountryPartnerAdminScope,stageId:string|null){
  return tx.$queryRaw<StageRow[]>`SELECT st.id,st."seasonId",st."stageNumber",st.name,st.city,to_char(st.date,'YYYY-MM-DD') AS "calendarDate",to_char(st.date,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "dateText",to_char(st."updatedAt" AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS revision,st.status::text AS status,se.year,se.status::text AS "seasonStatus",se."isActive" AS "seasonActive",CASE WHEN op."operationId" IS NOT NULL THEN ${clean} ELSE false END AS clean,CASE WHEN op."operationId" IS NOT NULL THEN ${receiptJson} ELSE NULL END AS receipt
@@ -100,7 +102,7 @@ async function rows(tx:Tx,scope:CountryPartnerAdminScope,stageId:string|null){
  ORDER BY st.date ASC,st.id ASC LIMIT 501`;
 }
 async function one(tx:Tx,scope:CountryPartnerAdminScope,stageId:string){const result=await rows(tx,scope,stageId);if(result.length!==1||result[0].id!==stageId)throw missing();return result[0];}
-function assertStagePolicy(scope:CountryPartnerAdminScope,operation:'stages.list'|'stages.create'|'stages.view'|'stages.update',seasonId?:string,stageId?:string){
+function assertStagePolicy(scope:CountryPartnerAdminScope,operation:'stages.list'|'stages.create'|'stages.view'|'stages.update'|'stages.publish'|'stages.cancel',seasonId?:string,stageId?:string){
  const a={role:'PARTNER',countryCode:scope.countryCode,seriesCode:scope.seriesCode,stageId:null};
  const base={kind:'NATIONAL',countryCode:scope.countryCode,seriesCode:scope.seriesCode};
  const target=operation==='stages.list'?base:operation==='stages.create'?{...base,seasonId}:{...base,seasonId,stageId,hostCountryCode:scope.countryCode};
@@ -141,6 +143,31 @@ async function lockStage(tx:Tx,scope:CountryPartnerAdminScope,stageId:string,sea
 async function naturalDuplicate(tx:Tx,scope:CountryPartnerAdminScope,seasonId:string,input:Fields,exclude:string|null){
  const duplicate=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "Stage" WHERE "seasonId"=${seasonId} AND "hostCountryCode"=${scope.countryCode} AND name=${input.name} AND city IS NOT DISTINCT FROM ${input.city}::text AND date>=${input.calendarDate}::date::timestamp AND date<(${input.calendarDate}::date+1)::timestamp AND (${exclude}::text IS NULL OR id<>${exclude}) LIMIT 1`;
  if(duplicate.length)throw new ConflictException('Этап с таким названием, городом и датой уже существует в сезоне');
+}
+/** Internal calendar-publication composition, not a second API authorization
+ * shortcut. Each route still authenticates the exact country-admin session and
+ * checks its separate release/policy pin. */
+export async function readCountryPartnerCalendarStage(tx:Tx,scope:CountryPartnerAdminScope,stageId:string,operation:'stages.publish'|'stages.cancel'='stages.publish'){
+ requireStageContractMode();await inspectScopedSeasonYearWriteContract(tx);
+ const s=await one(tx,scope,stageId);assertStagePolicy(scope,operation,s.seasonId,s.id);return s;
+}
+export async function lockCountryPartnerCalendarStage(tx:Tx,scope:CountryPartnerAdminScope,stageId:string,operation:'stages.publish'|'stages.cancel'='stages.publish'){
+ requireStageContractMode();await requireScopedSeasonYearContract(tx);
+ await tx.$executeRaw`LOCK TABLE public."Stage" IN SHARE UPDATE EXCLUSIVE MODE`;
+ await exactStageIndex(tx);
+ const hint=await tx.$queryRaw<{seasonId:string;calendarDate:string}[]>`SELECT st."seasonId",to_char(st.date,'YYYY-MM-DD') AS "calendarDate" FROM "Stage" st JOIN "Season" se ON se.id=st."seasonId" WHERE st.id=${stageId} AND st."hostCountryCode"=${scope.countryCode} AND se."seriesCode"=${scope.seriesCode} AND st."isDeleted"=false`;
+ if(hint.length!==1||!id(hint[0].seasonId)||!calendarDate(hint[0].calendarDate))throw missing();
+ await lockSeason(tx,scope,hint[0].seasonId,hint[0].calendarDate);
+ await lockStage(tx,scope,stageId,hint[0].seasonId);
+ await assertCurrentCountryPartnerAdmin(tx,scope);
+ const s=await one(tx,scope,stageId);assertStagePolicy(scope,operation,s.seasonId,s.id);return s;
+}
+export function countryPartnerCalendarDraftSource(row:StageRow,scope:CountryPartnerAdminScope){
+ if(!projectionEditable(row,scope)||!validReceipt(row.receipt))return null;
+ return row.receipt;
+}
+export function countryPartnerCalendarHistoricalSource(row:StageRow){
+ return validReceipt(row.receipt)?row.receipt:null;
 }
 /** Only direct, unpublished, never-operated national Stage drafts. No central
  * proposal, approval or owner-of-draft restriction. Any separately authorised

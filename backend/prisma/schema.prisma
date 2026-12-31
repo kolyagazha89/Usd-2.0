@@ -37,6 +37,8 @@ model User {
   seriesRoleGrants         UserSeriesRoleGrant[]
   stageRoleGrants          UserStageRoleGrant[]
   regionalStaffDraft       RegionalStaffAssignmentDraft?
+  countryJudgeAssignmentOperations CountryJudgeAssignmentOperation[] @relation("CountryJudgeV2Target")
+  countryJudgeAssignmentActs CountryJudgeAssignmentOperation[] @relation("CountryJudgeV2Actor")
   regionalStaffActivationHolds RegionalStaffActivationHold[] @relation("RegionalStaffHoldTarget")
   regionalStaffActivationActs RegionalStaffActivationHold[] @relation("RegionalStaffHoldActor")
   regionalReadAuthorityRevision String? @db.Uuid
@@ -53,6 +55,9 @@ model User {
   countryPartnerAdminReceipts CountryPartnerAdminAuthority[] @relation("CountryPartnerAdminTarget")
   countryPartnerAdminActs CountryPartnerAdminAuthority[] @relation("CountryPartnerAdminActor")
   countryPartnerStageActs CountryPartnerStageOperation[] @relation("CountryPartnerStageActor")
+  countryPartnerCalendarZoneActs CountryPartnerCalendarZonePolicy[] @relation("CountryPartnerCalendarZoneActor")
+  countryPartnerCalendarPublishActs CountryPartnerStageCalendarPublication[] @relation("CountryPartnerCalendarPublishActor")
+  countryPartnerCalendarWithdrawActs CountryPartnerStageCalendarWithdrawal[] @relation("CountryPartnerCalendarWithdrawActor")
   partnerEventDraftReviewsOwned PartnerEventDraftReview[] @relation("PartnerDraftReviewOwner")
   partnerEventDraftReviewsActed PartnerEventDraftReview[] @relation("PartnerDraftReviewActor")
   partnerEventDraftProposals PartnerEventDraftProposal[]
@@ -830,6 +835,7 @@ model CompetitionSeries {
 
   @@unique([code, countryCode], map: "CompetitionSeries_regional_staff_scope_key")
   entryFeeParticipationCycles EntryFeeParticipationCycle[]
+  countryPartnerCalendarZonePolicies CountryPartnerCalendarZonePolicy[]
 }
 
 model SeasonEligibleCountry {
@@ -916,6 +922,8 @@ model Stage {
 
   partnerEventDraftReview PartnerEventDraftReview?
   countryPartnerStageOperations CountryPartnerStageOperation[]
+  countryPartnerCalendarPublication CountryPartnerStageCalendarPublication?
+  countryPartnerCalendarWithdrawal CountryPartnerStageCalendarWithdrawal?
   @@unique([seasonId, stageNumber])
   @@index([seasonId])
   @@index([date])
@@ -4706,4 +4714,114 @@ model CountryPartnerStageOperation {
   actor User? @relation("CountryPartnerStageActor",fields:[actorId],references:[id],onDelete:SetNull,onUpdate:Restrict,map:"CountryPartnerStageOperation_actor_fkey")
   @@unique([stageId,generation])
   @@index([actorId])
+  calendarPublications CountryPartnerStageCalendarPublication[]
+}
+
+model CountryPartnerCalendarZonePolicy {
+  operationId String @id @db.Uuid
+  actorId String?
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  generation Int
+  previousOperationId String? @db.Uuid
+  previousReceiptDigest String? @db.Char(64)
+  zones String[]
+  releaseSha String @db.Char(40)
+  requestDigest String @db.Char(64)
+  receiptDigest String @db.Char(64)
+  createdAt DateTime @db.Timestamptz(3)
+  actor User? @relation("CountryPartnerCalendarZoneActor",fields:[actorId],references:[id],onDelete:SetNull,onUpdate:Restrict,map:"CountryPartnerCalendarZonePolicy_actor_fkey")
+  series CompetitionSeries @relation(fields:[seriesCode,countryCode],references:[code,countryCode],onDelete:Restrict,onUpdate:Restrict,map:"CountryPartnerCalendarZonePolicy_scope_fkey")
+  publications CountryPartnerStageCalendarPublication[]
+  @@unique([countryCode,generation],map:"CountryPartnerCalendarZonePolicy_countryId_generation_key")
+  @@index([actorId])
+}
+model CountryPartnerStageCalendarPublication {
+  operationId String @id @db.Uuid
+  stageId String @unique
+  actorId String?
+  grantOperationId String @db.Uuid
+  grantReceiptDigest String @db.Char(64)
+  seasonId String
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  stageNumber Int
+  sourceStageOperationId String @db.Uuid
+  sourceStageReceiptDigest String @db.Char(64)
+  zonePolicyOperationId String @db.Uuid
+  zonePolicyReceiptDigest String @db.Char(64)
+  previousRevision DateTime @db.Timestamptz(3)
+  revision DateTime @db.Timestamptz(3)
+  name String @db.VarChar(160)
+  city String? @db.VarChar(120)
+  calendarDate DateTime @db.Date
+  localTime String @db.VarChar(5)
+  timeZone String @db.VarChar(64)
+  startsAt DateTime @db.Timestamptz(3)
+  releaseSha String @db.Char(40)
+  requestDigest String @db.Char(64)
+  receiptDigest String @db.Char(64)
+  stage Stage @relation(fields:[stageId],references:[id],onDelete:Restrict,onUpdate:Restrict,map:"CountryPartnerStageCalendarPublication_stage_fkey")
+  sourceStageOperation CountryPartnerStageOperation @relation(fields:[sourceStageOperationId],references:[operationId],onDelete:Restrict,onUpdate:Restrict,map:"CountryPartnerStageCalendarPublication_source_fkey")
+  zonePolicy CountryPartnerCalendarZonePolicy @relation(fields:[zonePolicyOperationId],references:[operationId],onDelete:Restrict,onUpdate:Restrict,map:"CountryPartnerStageCalendarPublication_policy_fkey")
+  actor User? @relation("CountryPartnerCalendarPublishActor",fields:[actorId],references:[id],onDelete:SetNull,onUpdate:Restrict,map:"CountryPartnerStageCalendarPublication_actor_fkey")
+  @@index([actorId])
+  withdrawal CountryPartnerStageCalendarWithdrawal?
+}
+
+model CountryPartnerStageCalendarWithdrawal {
+  operationId String @id @db.Uuid
+  stageId String @unique
+  actorId String?
+  grantOperationId String @db.Uuid
+  grantReceiptDigest String @db.Char(64)
+  seasonId String
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  stageNumber Int
+  publicationOperationId String @unique(map:"CountryPartnerStageCalendarWithdrawal_pubOperation_key") @db.Uuid
+  publicationReceiptDigest String @db.Char(64)
+  previousRevision DateTime @db.Timestamptz(3)
+  revision DateTime @db.Timestamptz(3)
+  reason String @db.VarChar(240)
+  releaseSha String @db.Char(40)
+  requestDigest String @db.Char(64)
+  receiptDigest String @db.Char(64)
+  stage Stage @relation(fields:[stageId],references:[id],onDelete:Restrict,onUpdate:Restrict,map:"CountryPartnerStageCalendarWithdrawal_stage_fkey")
+  publication CountryPartnerStageCalendarPublication @relation(fields:[publicationOperationId],references:[operationId],onDelete:Restrict,onUpdate:Restrict,map:"CountryPartnerStageCalendarWithdrawal_pub_fkey")
+  actor User? @relation("CountryPartnerCalendarWithdrawActor",fields:[actorId],references:[id],onDelete:SetNull,onUpdate:Restrict,map:"CountryPartnerStageCalendarWithdrawal_actor_fkey")
+  @@index([actorId])
+}
+
+// Explicit V2 country/stage judge roster and calendar only; no V1 receipt
+// conversion or operational authority. SQL guards own sequence and erasure.
+model CountryJudgeAssignmentOperation {
+  operationId String @id @db.Uuid
+  assignmentId String @db.Uuid
+  userId String
+  actorId String?
+  actorKind String @db.VarChar(8)
+  generation Int
+  kind String @db.VarChar(32)
+  previousOperationId String? @db.Uuid
+  previousReceiptDigest String? @db.Char(64)
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  seasonId String?
+  stageId String?
+  partnerGrantOperationId String? @db.Uuid
+  partnerGrantReceiptDigest String? @db.Char(64)
+  policyDigest String @db.Char(64)
+  activationReleaseSha String @db.Char(40)
+  requestDigest String @db.Char(64)
+  receiptDigest String @db.Char(64)
+  revokedSessionCount Int
+  createdAt DateTime @db.Timestamptz(3)
+  user User @relation("CountryJudgeV2Target", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "CountryJudgeAssignmentOperation_user_fkey")
+  actor User? @relation("CountryJudgeV2Actor", fields: [actorId], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "CountryJudgeAssignmentOperation_actor_fkey")
+
+  @@unique([assignmentId, generation], map: "CountryJudgeAssignmentOperation_assignment_generation_key")
+  @@index([userId, seriesCode, assignmentId, generation], map: "CountryJudgeAssignmentOperation_user_scope_idx")
+  @@index([countryCode, seriesCode, assignmentId, generation], map: "CountryJudgeAssignmentOperation_country_scope_idx")
+  @@index([actorId], map: "CountryJudgeAssignmentOperation_actor_idx")
 }

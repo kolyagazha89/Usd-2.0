@@ -1,3 +1,4 @@
+import {hasCountryJudgeV2History} from './country-judge-assignment-v2-erasure';
 import {randomUUID} from 'node:crypto';
 import {isProxy} from 'node:util/types';
 import {BadRequestException,ConflictException,ForbiddenException,NotFoundException} from '@nestjs/common';
@@ -81,9 +82,9 @@ async function withTarget<T>(db:Db,actor:Actor,userId:string,run:(tx:Tx,editable
   await tx.$executeRaw`SET LOCAL lock_timeout = '3000ms'`;
   await lockLegacyAuthority(tx);
   if(!await requireLockedLegacyActorAndTarget(tx,actor.sub,userId))throw new NotFoundException('Пользователь не найден');
-  const target=await tx.user.findUnique({where:{id:userId},select:{id:true,role:true,isActive:true,emailVerifiedAt:true}});
+  const target=await tx.user.findUnique({where:{id:userId},select:{id:true,role:true,sportAuthorityMode:true,isActive:true,emailVerifiedAt:true}});
   if(!target||target.id!==userId)throw new NotFoundException('Пользователь не найден');
-  const editable=target.role==='PARTICIPANT'&&target.isActive===true&&target.emailVerifiedAt instanceof Date&&Number.isFinite(target.emailVerifiedAt.getTime());
+  const editable=target.role==='PARTICIPANT'&&target.isActive===true&&target.emailVerifiedAt instanceof Date&&Number.isFinite(target.emailVerifiedAt.getTime())&&!(target.sportAuthorityMode==='SCOPED'&&await hasCountryJudgeV2History(tx,userId));
   const current=await tx.regionalStaffAssignmentDraft.findUnique({where:{userId},select:regionalStaffDraftSelect});
   return run(tx,editable,current);
  },{isolationLevel:'ReadCommitted',maxWait:3000,timeout:10000});}catch(error){return translate(error);}

@@ -9,6 +9,7 @@ import {regionalCalendarUiAvailable} from './regional-calendar-gate';
 import PartnerNationalStageEntry from '../partner-national-stages/PartnerNationalStageEntry';
 import PartnerSeasonEntry from '../partner-seasons/PartnerSeasonEntry';
 import PartnerTariffEntry from '../partner-tariffs/PartnerTariffEntry';
+import PartnerJudgesEntry from '../partner-judges/PartnerJudgesEntry';
 import {judgeInspectionGrantUiAvailable} from '../regional-inspection/inspection-authority-gate';
 import RegionalJudgeInspectionWorkspace from '../regional-inspection/RegionalJudgeInspectionWorkspace';
 import {measurementGrantUiAvailable} from '../regional-measurement/measurement-gate';
@@ -77,6 +78,7 @@ export default function RegionalCalendarWorkspace({user,path,go,onLogout}:{user:
     {data.role==='PARTNER'&&<PartnerSeasonEntry key={user.id+':'+data.seriesCode} user={user} scope={data} go={go}/>}
     {data.role==='PARTNER'&&<PartnerNationalStageEntry key={user.id+':'+data.seriesCode} user={user} scope={data} go={go}/>}
     {data.role==='PARTNER'&&<PartnerTariffEntry key={user.id+':'+data.seriesCode} user={user} scope={data} go={go}/>}
+    {data.role==='PARTNER'&&<PartnerJudgesEntry key={'judges:'+user.id+':'+data.seriesCode} user={user} scope={data} go={go}/>}
     {!data.stages.length?<section className="participant-section" role="status"><h2>Этапов пока нет</h2><p>В назначенной серии пока нет доступных опубликованных этапов.</p></section>:seasons.map(season=><section className="participant-section regional-calendar-season" key={season.id} aria-label={'Сезон '+season.year}><div className="participant-section-head"><h2>{season.year} · {season.name}</h2></div><div className="regional-calendar-stage-list">{data.stages.filter(stage=>stage.seasonId===season.id).map(stage=><article key={stage.id} className="regional-calendar-stage"><div className="regional-calendar-stage-number">{String(stage.stageNumber).padStart(2,'0')}</div><div><h3>{stage.name}</h3><span><CalendarDays size={15} aria-hidden="true"/><time dateTime={stage.date.slice(0,10)}>{dateFormat.format(new Date(stage.date))}</time></span><span><MapPin size={15} aria-hidden="true"/>{stage.city?.trim()||'Город не указан'}</span></div><span className="regional-calendar-status">{stage.status==='PUBLISHED'?'Опубликован':'Завершён'}</span></article>)}</div></section>)}
     <p className="regional-calendar-scope">Время начала пока не отображается.</p>
     {judgeInspectionGrantUiAvailable()&&data.role==='JUDGE'&&data.stageId&&data.stages.length===1&&<RegionalJudgeInspectionWorkspace key={user.id+':'+data.stageId} accountId={user.id} scope={{countryCode:data.countryCode,seriesCode:data.seriesCode,stageId:data.stageId}} stageName={data.stages[0].name}/>}

@@ -1,4 +1,6 @@
 import RegionalStageDraftEditPanel from './RegionalStageDraftEditPanel';
+import CountryCalendarZonePolicyPanel from '../partner-calendar-publication/CountryCalendarZonePolicyPanel';
+import {countryZonePolicyUiAvailable} from '../partner-calendar-publication/partner-calendar-publication-gate';
 import {canOpenStageDraftEdit,type StageEditScope} from './regional-stage-draft-edit';
 import RegionalDraftCreationPanel from './RegionalDraftCreationPanel';
 import StageHostCountryEditor from './StageHostCountryEditor';
@@ -32,14 +34,14 @@ function ReadState({loading,error,retry}:{loading:boolean;error:string;retry:()=
 }
 const isEditVersion=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 const emptyDraft={countryCode:'',countryName:'',currencyCode:'',seriesCode:'',seriesName:'',locales:''};
-function CatalogForm({row,onSaved,onLockChange}:{row:CountryRow|null;onSaved:()=>void;onLockChange:(locked:boolean)=>void}){
+function CatalogForm({row,onSaved,onLockChange,externalLock=false}:{row:CountryRow|null;onSaved:()=>void;onLockChange:(locked:boolean)=>void;externalLock?:boolean}){
  const [form,setForm]=useState(()=>row?{countryCode:row.countryCode,countryName:row.countryName,currencyCode:row.currencyCode,seriesCode:row.seriesCode??'',seriesName:row.seriesName??'',locales:row.locales.join(', ')}:emptyDraft);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[needsRefresh,setNeedsRefresh]=useState(false);
  const lock=useRef(false);
  const editable=!row||row.editable===true&&row.countryEnabled===false&&row.seriesEnabled===false&&isEditVersion(row.editVersion);
  const values={...form,countryCode:form.countryCode.trim().toUpperCase(),currencyCode:form.currencyCode.trim().toUpperCase(),seriesCode:form.seriesCode.trim().toUpperCase(),countryName:form.countryName.trim(),seriesName:form.seriesName.trim(),locales:form.locales.split(',').map(x=>x.trim()).filter(Boolean)};
  const valid=values.countryName.length>0&&values.seriesName.length>0&&values.locales.length>0&&values.locales.length<=8&&/^[A-Z]{2}$/.test(values.countryCode)&&/^[A-Z]{3}$/.test(values.currencyCode)&&/^[A-Z][A-Z0-9_-]{1,31}$/.test(values.seriesCode);
- async function submit(event:FormEvent){event.preventDefault();if(!valid||!editable||needsRefresh||lock.current)return;lock.current=true;onLockChange(true);setBusy(true);setError('');setNotice('');
+ async function submit(event:FormEvent){event.preventDefault();if(!valid||!editable||needsRefresh||externalLock||lock.current)return;lock.current=true;onLockChange(true);setBusy(true);setError('');setNotice('');
   let unlock=true;
   try{
    const result=row?await apiPatch<CountryRow>(draftPath+'/'+pathId(row.countryCode),{expectedEditVersion:row.editVersion,countryName:values.countryName,seriesName:values.seriesName,locales:values.locales}):await apiPost<CountryRow>(draftPath,values);
@@ -54,15 +56,15 @@ function CatalogForm({row,onSaved,onLockChange}:{row:CountryRow|null;onSaved:()=
  }
  const field=(key:keyof typeof emptyDraft,label:string,placeholder='',limit=120,immutable=false)=><label>{label}<input required maxLength={limit} value={form[key]} placeholder={placeholder} readOnly={!!row&&immutable} onChange={e=>setForm(f=>({...f,[key]:e.target.value}))}/></label>;
  return <section className="panel usd-fee-card"><h2>{row?'Карточка страны':'Новый черновик страны'}</h2><p className="usd-fee-muted">{editable?'Коды страны, серии и валюты после создания неизменяемы.':'Редактирование недоступно: нужна актуальная версия отключённой страны и серии.'}</p>
-  <form onSubmit={submit}><fieldset disabled={busy||!editable||needsRefresh} className="usd-fee-fields"><legend className="sr-only">Данные страны и серии</legend>
+  <form onSubmit={submit}><fieldset disabled={busy||!editable||needsRefresh||externalLock} className="usd-fee-fields"><legend className="sr-only">Данные страны и серии</legend>
    {field('countryCode','Код страны (ISO 3166-1)','BY',2,true)}
    {field('countryName','Название страны','Беларусь')}
    {field('currencyCode','Валюта (ISO 4217)','BYN',3,true)}
    {field('seriesCode','Код национальной серии','USD_BY',32,true)}
    {field('seriesName','Название национальной серии','USD Беларусь',160)}
    {field('locales','Языковые теги через запятую','be-BY, ru-BY',300)}
-  </fieldset>{error&&<><p className="usd-fee-error" role="alert">{error}</p><button type="button" className="secondary-button" onClick={onSaved}>Обновить справочник</button></>}{notice&&<p role="status">{notice}</p>}
-   {editable&&<button type="submit" className="primary-button" disabled={!valid||busy||needsRefresh}><Save size={16}/>{busy?'Сохранение…':row?'Сохранить черновик':'Создать отключённый черновик'}</button>}</form>
+  </fieldset>{error&&<><p className="usd-fee-error" role="alert">{error}</p><button type="button" className="secondary-button" disabled={externalLock} onClick={onSaved}>Обновить справочник</button></>}{notice&&<p role="status">{notice}</p>}
+   {editable&&<button type="submit" className="primary-button" disabled={!valid||busy||needsRefresh||externalLock}><Save size={16}/>{busy?'Сохранение…':row?'Сохранить черновик':'Создать отключённый черновик'}</button>}</form>
  </section>;
 }
 function InternationalHostCheck({option,season,countries}:{option:SeasonSeriesOption;season:ScopedSeason;countries:CountryRow[]}){
@@ -108,17 +110,19 @@ function SeasonYearReadiness({catalog}:{catalog:Catalog}){
  </section>;
 }
 function CatalogPane(){
- const [refresh,setRefresh]=useState(0),[code,setCode]=useState(''),[creating,setCreating]=useState(false),[navigationLocked,setNavigationLocked]=useState(false);
- const reload=()=>{setNavigationLocked(false);setRefresh(x=>x+1)};
+ const [refresh,setRefresh]=useState(0),[code,setCode]=useState(''),[creating,setCreating]=useState(false),[catalogLocked,setCatalogLocked]=useState(false),[zoneLocked,setZoneLocked]=useState(false);
+ const navigationLocked=catalogLocked||zoneLocked;
+ const reload=()=>{if(zoneLocked)return;setCatalogLocked(false);setRefresh(x=>x+1)};
  const read=useRead<Catalog>(catalogPath,refresh);const valid=read.data?.version===1&&read.data.capability==='DRAFT_ADMIN_ONLY'&&Array.isArray(read.data.countries)&&Array.isArray(read.data.internationalSeries);
  const rows=valid?read.data!.countries:[];
  const current=rows.find(row=>row.countryCode===code);
+ const zoneScope=countryZonePolicyUiAvailable()&&!creating&&current&&current.countryCode!=='RU'&&/^[A-Z]{2}$/.test(current.countryCode)&&current.seriesCode&&current.seriesCode!=='RU'&&current.seriesCode!=='INT'&&/^[A-Z][A-Z0-9_-]{1,31}$/.test(current.seriesCode)&&current.countryEnabled===current.seriesEnabled?{countryCode:current.countryCode,seriesCode:current.seriesCode,countryName:current.countryName}:null;
  return <><section className="panel usd-fee-card"><div className="usd-fee-heading"><div><h2>Страны и национальные серии</h2><p className="usd-fee-muted">Настройка черновиков. Создание не включает страну или серию на публичном сайте.</p></div><button type="button" className="secondary-button" disabled={!valid||navigationLocked} onClick={()=>{setCode('');setCreating(true)}}><Plus size={16}/>Добавить страну</button></div>
-  <ReadState {...read} retry={()=>setRefresh(x=>x+1)}/>
+  <ReadState {...read} retry={()=>{if(!navigationLocked)setRefresh(x=>x+1)}}/>
   {read.data&&!valid&&<p className="usd-fee-error" role="alert">Справочник недоступен: сервер вернул неподдерживаемый формат.</p>}
   {valid&&(rows.length?<div className="usd-fee-list">{rows.map(row=><button type="button" className="usd-fee-select-row" key={row.countryCode} disabled={navigationLocked} aria-pressed={current?.countryCode===row.countryCode&&!creating} onClick={()=>{setCode(row.countryCode);setCreating(false)}}><span><strong>{row.countryName}</strong><small>{row.countryCode} · {row.currencyCode} · {row.seriesName??'Нет национальной серии'}</small></span><span className={'badge '+(row.countryEnabled||row.seriesEnabled?'good':'')}>{row.editable&&!row.countryEnabled&&row.seriesEnabled===false&&isEditVersion(row.editVersion)?'Черновик':'Только просмотр'}</span></button>)}</div>:<p className="usd-fee-empty">Страны ещё не созданы.</p>)}
   {valid&&read.data!.internationalSeries.length>0&&<div className="usd-fee-international"><h3>Международные серии</h3>{read.data!.internationalSeries.map(s=><p key={s.code}>{s.name} · {s.code} <span className="badge">{s.isEnabled?'Активна':'Отключена'}</span></p>)}</div>}
- </section>{valid&&(creating||current)&&<CatalogForm key={creating?'new':current!.countryCode+':'+(current!.editVersion??'read-only')} row={creating?null:current!} onSaved={reload} onLockChange={setNavigationLocked}/>} {valid&&<SeasonYearReadiness catalog={read.data!}/>}</>;
+ </section>{valid&&(creating||current)&&<CatalogForm key={creating?'new':current!.countryCode+':'+(current!.editVersion??'read-only')} row={creating?null:current!} onSaved={reload} onLockChange={setCatalogLocked} externalLock={zoneLocked}/>} {valid&&zoneScope&&<CountryCalendarZonePolicyPanel key={zoneScope.countryCode+':'+zoneScope.seriesCode} {...zoneScope} disabled={catalogLocked} onLockChange={setZoneLocked}/>} {valid&&<SeasonYearReadiness catalog={read.data!}/>}</>;
 }
 function CountryPricePane(){
  const [refresh,setRefresh]=useState(0),[code,setCode]=useState('');

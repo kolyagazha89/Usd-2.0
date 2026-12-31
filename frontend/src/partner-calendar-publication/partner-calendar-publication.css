@@ -1,0 +1,21 @@
+.calendar-publication-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.calendar-publication-stage{display:flex;gap:6px;flex-direction:column;line-height:1.55}
+.calendar-publication-stage span{color:var(--ui-muted,#48586d);font-size:13px}
+.calendar-publication-actions{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px}
+.calendar-publication-result,.calendar-publication-confirm{
+ border:1px solid var(--ui-line,#cbd5e1);border-radius:8px;padding:12px;display:grid;gap:8px;background:var(--ui-panel,#fff);line-height:1.5
+}
+.calendar-publication-result>span{display:flex;gap:7px;align-items:center;overflow-wrap:anywhere;font-size:13px}
+.calendar-publication-confirm{border-left:3px solid var(--ui-accent,#bf1036)}
+.calendar-publication-confirm p{margin:0;color:var(--ui-muted,#48586d);line-height:1.5}
+.calendar-publication-panel fieldset.calendar-offset-options{display:grid;grid-template-columns:1fr;gap:8px}
+.calendar-publication-panel .calendar-offset-options label{display:flex;gap:8px;align-items:center;min-height:44px;border:1px solid var(--ui-line,#cbd5e1);padding:8px;border-radius:8px}
+.calendar-publication-panel .calendar-offset-options input[type=radio]{width:20px!important;height:20px!important;min-height:0!important;flex:none;accent-color:#bf1036}
+.calendar-publication-panel .calendar-offset-options label:has(input:checked){border-color:#bf1036;background:#fff5f7}
+@media(max-width:600px){.calendar-publication-actions>button{width:100%;justify-content:center}.calendar-publication-head>button{flex:none}.calendar-publication-head .partner-draft-form-heading{min-width:0}}
+.calendar-publication-row-actions{display:flex;flex-direction:column;align-items:flex-end;gap:7px;min-width:0}
+@media(max-width:600px){.calendar-publication-row-actions{flex-direction:row;align-items:center;justify-content:flex-start;flex-wrap:wrap}}
+.calendar-publication-panel legend.sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+.calendar-publication-panel{scroll-margin-top:calc(var(--usd-member-header-size,94px) + 12px)}
+.calendar-publication-panel:focus-visible,.calendar-publication-confirm:focus-visible{outline:2px solid #bf1036;outline-offset:3px}
+@media(min-width:601px){.calendar-publication-panel>.primary-button{justify-self:end;width:auto;min-width:220px}}

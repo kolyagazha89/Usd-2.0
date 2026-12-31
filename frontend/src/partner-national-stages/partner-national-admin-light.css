@@ -22,7 +22,7 @@ body .participant-portal.partner-admin-scope.usd-member .participant-section{
 }
 body .participant-portal.partner-admin-scope.usd-member :is(h1,h2,h3,h4,label){color:#142338!important}
 body .participant-portal.partner-admin-scope.usd-member :is(.eyebrow,.partner-draft-scope){color:#a8092d!important}
-body .participant-portal.partner-admin-scope.usd-member :is(.participant-section-head p,.partner-draft-intro p,.partner-draft-empty p){
+body .participant-portal.partner-admin-scope.usd-member :is(.participant-section-head p,.partner-draft-intro p,.partner-draft-empty p,.regional-calendar-intro p){
  color:#48586d!important
 }
 body .participant-portal.partner-admin-scope.usd-member :is(.secondary-button,.partner-draft-fixed){
@@ -34,7 +34,7 @@ body .participant-portal.partner-admin-scope.usd-member .primary-button{
  border-radius:8px!important
 }
 body .participant-portal.partner-admin-scope.usd-member :is(.primary-button,.secondary-button):disabled{opacity:.55}
-body .participant-portal.partner-admin-scope.usd-member :is(input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea){
+body .participant-portal.partner-admin-scope.usd-member.regional-calendar-workspace :is(input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]),select,textarea){
  color-scheme:light!important;background:#fff!important;color:#142338!important;border:1px solid #8494a9!important;
  border-radius:8px!important
 }

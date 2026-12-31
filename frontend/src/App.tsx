@@ -3,6 +3,7 @@ import {partnerEventDraftPath} from './partner-event-drafts/partner-event-draft-
 import {partnerNationalStagesPath} from './partner-national-stages/partner-national-stage-model';
 import {partnerSeasonPath} from './partner-seasons/partner-season-model';
 import {partnerTariffPath} from './partner-tariffs/partner-tariff-model';
+import {partnerJudgesPath,judgeAssignmentsPath} from './partner-judges/country-judge-ui-routes';
 import {canonicalWikiPath} from './wiki/wiki-route-model';
 import {publicQueryNavigationEvent} from './public/use-public-query';
 import {allowJudgingExit,allowJudgingHistoryChange,routeState} from './navigation/judgingExit';
@@ -33,6 +34,8 @@ const ParticipantPortal=lazy(()=>import('./StaffPortal').then(m=>({default:m.Par
 const PartnerNationalStageWorkspace=lazy(()=>import('./partner-national-stages/PartnerNationalStageWorkspace'));
 const PartnerSeasonWorkspace=lazy(()=>import('./partner-seasons/PartnerSeasonWorkspace'));
 const PartnerTariffWorkspace=lazy(()=>import('./partner-tariffs/PartnerTariffWorkspace'));
+const PartnerJudgesWorkspace=lazy(()=>import('./partner-judges/PartnerJudgesWorkspace'));
+const JudgeAssignmentsWorkspace=lazy(()=>import('./partner-judges/JudgeAssignmentsWorkspace'));
 const RegionalCalendarWorkspace=lazy(()=>import('./regional-calendar/RegionalCalendarWorkspace'));
 const LoginScreen=lazy(()=>import('./PublicAccount').then(m=>({default:m.LoginScreen})));
 const EmailVerificationPage=lazy(()=>import('./PublicAccount').then(m=>({default:m.EmailVerificationPage})));
@@ -188,6 +191,8 @@ export default function App(){
  if(accountAction===partnerEventDraftPath||accountAction===partnerNationalStagesPath)return bootRoute(path,<PartnerNationalStageWorkspace key={user.id+path} user={user} path={path} go={go} onLogout={async()=>{const signingOut=logout();setUser(null);await signingOut}}/>);
  if(accountAction===partnerSeasonPath)return bootRoute(path,<PartnerSeasonWorkspace key={user.id+path} user={user} path={path} go={go} onLogout={async()=>{const signingOut=logout();setUser(null);await signingOut}}/>);
  if(accountAction===partnerTariffPath)return bootRoute(path,<PartnerTariffWorkspace key={user.id+path} user={user} path={path} go={go} onLogout={async()=>{const signingOut=logout();setUser(null);await signingOut}}/>);
+ if(accountAction===partnerJudgesPath)return bootRoute(path,<PartnerJudgesWorkspace key={user.id+path} user={user} path={path} go={go} onLogout={async()=>{const signingOut=logout();setUser(null);await signingOut}}/>);
+ if(accountAction===judgeAssignmentsPath)return bootRoute(path,<JudgeAssignmentsWorkspace key={user.id+path} user={user} path={path} go={go} onLogout={async()=>{const signingOut=logout();setUser(null);await signingOut}}/>);
  if(accountAction===regionalCalendarPath)return bootRoute(path,<RegionalCalendarWorkspace key={user.id+path} user={user} path={path} go={go} onLogout={async()=>{const signingOut=logout();setUser(null);await signingOut}}/>);
  if(/^\/participant(?:\/|\?|$)/.test(path)||(path.startsWith('/admin')&&!hasAdminPanelAccess(user))){
   const memberPath=path.startsWith('/admin')?'/participant':path;

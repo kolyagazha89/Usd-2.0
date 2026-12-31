@@ -1,0 +1,12 @@
+.calendar-withdrawal-panel fieldset.calendar-withdrawal-form{display:grid;grid-template-columns:1fr;gap:8px}
+.calendar-withdrawal-panel .calendar-withdrawal-form textarea{width:100%;min-width:0;resize:vertical;font:inherit;line-height:1.55;padding:10px}
+.calendar-withdrawal-panel .calendar-withdrawal-form small{color:var(--ui-muted,#48586d);line-height:1.5;font-weight:400}
+.calendar-withdrawal-panel .calendar-publication-result span,.calendar-withdrawal-confirm p{overflow-wrap:anywhere;white-space:normal}
+body .participant-portal.partner-admin-scope.usd-member .calendar-withdrawal-primary{
+ display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;
+ background:#a8092d!important;color:#fff!important;border:1px solid #a8092d!important;border-radius:8px!important;box-shadow:none!important;
+ font-weight:700;white-space:normal;padding:10px 14px;max-width:100%;
+}
+body .participant-portal.partner-admin-scope.usd-member .calendar-withdrawal-primary:not(:disabled):hover{background:#850724!important;border-color:#850724!important}
+@media(min-width:601px){.calendar-withdrawal-panel .calendar-publication-actions{justify-content:flex-end}}
+@media(max-width:600px){.calendar-withdrawal-panel .calendar-withdrawal-primary{width:100%;justify-content:center}}

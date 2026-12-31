@@ -1,4 +1,5 @@
 import {RegionalCalendarEntry} from './regional-calendar/RegionalCalendarWorkspace';
+import JudgeAssignmentsEntry from './partner-judges/JudgeAssignmentsEntry';
 import {AdminDashboardEntryReady, isAdminDashboardEntry} from './admin/admin-dashboard-entry';
 import {isVenueLan} from './venue-runtime';
 import './public/discovery.css';
@@ -406,7 +407,7 @@ function ParticipantPortal({user,path,go,onUserChange,onLogout,journalNotice}:{u
  if(routePath==='/participant/usd-id')return <div className="participant-portal usd-member"><ParticipantPortalHeader user={user} portalLogo={portalLogo} setPortalLogo={setPortalLogo} onGoSite={()=>go('/')} onGoAdmin={()=>go('/admin')} onLogout={onLogout}/><main className="participant-portal-main"><div className="participant-section-head"><div><h1>Мой USD ID</h1></div><button type="button" className="secondary-button" onClick={()=>go('/participant')}>В кабинет</button></div><UsdIdCard key={user.id} participantId={user.participantId??undefined} allowPermanentDownload defaultExpanded showWhenUnavailable/></main></div>;
  if(tab==='team')return <div className="participant-portal usd-member"><ParticipantPortalHeader user={user} portalLogo={portalLogo} setPortalLogo={setPortalLogo} onGoSite={()=>go('/')} onGoAdmin={()=>go('/admin')} onLogout={onLogout}/><main className="participant-portal-main"><ParticipantIntro tab="team"/><ParticipantNavigation tab="team" go={go}/><MyTeamPage canJoin={!!user.participantId}/></main></div>;
  if(!user.participantId)return <FirstLoginOnboarding
-  regionalCalendarAccess={<RegionalCalendarEntry key={user.id} user={user} go={go}/>} accountIdentity={<UsdIdCard key={user.id}/>} email={user.email} portalLogo={portalLogo} canAccessAdmin={hasAdminPanelAccess(user)}
+  regionalCalendarAccess={<><RegionalCalendarEntry key={user.id} user={user} go={go}/><JudgeAssignmentsEntry key={'judge:'+user.id} user={user} go={go}/></>} accountIdentity={<UsdIdCard key={user.id}/>} email={user.email} portalLogo={portalLogo} canAccessAdmin={hasAdminPanelAccess(user)}
   searchName={name} candidates={candidates} loading={loading}
   hasSearchedProfiles={hasSearchedProfiles} confirmNewProfile={confirmNewProfile}
   newLastName={newLastName} newFirstName={newFirstName} newMiddleName={newMiddleName} error={error}
@@ -495,7 +496,7 @@ function ParticipantPortal({user,path,go,onUserChange,onLogout,journalNotice}:{u
   tab==='profile'&&profileSection==='achievements'?resourceGate([portalReads.participant,portalReads.registrations],'Не удалось загрузить достижения','cards'):null;
  return <div className="participant-portal usd-member"><ParticipantPortalHeader user={user} portalLogo={portalLogo} setPortalLogo={setPortalLogo} onGoSite={()=>go('/')} onGoAdmin={()=>go('/admin')} onRefresh={()=>void loadPortal()} onLogout={onLogout}/>
  <main className={"participant-portal-main"+(tab==='profile'?' member-profile-settings':'')}><ParticipantIntro tab={tab} name={participant?.firstName}/>
- {tab==='overview'&&<RegionalCalendarEntry key={user.id} user={user} go={go}/>}
+ {tab==='overview'&&<><RegionalCalendarEntry key={user.id} user={user} go={go}/><JudgeAssignmentsEntry key={'judge:'+user.id} user={user} go={go}/></>}
  {activeDisqualifications.length>0&&<section className="member-disqualification-alert" role="alert" aria-label="Действующие дисквалификации"><div className="member-disqualification-heading"><ShieldAlert size={25}/><div><strong>ДИСКВАЛИФИКАЦИЯ</strong><h2>Ограничение участия в USD</h2></div></div><p>Новые регистрации запрещены на этапы, которые попадают под решение организатора.</p><ul>{activeDisqualifications.map(item=><li key={item.id}><strong>{disqualificationScopeLabel(item)}</strong>{item.scope==='SEASON'&&<span> · {stages.find((s:any)=>s.seasonId===item.seasonId)?.season?.year??'указанный сезон'}</span>}{item.scope==='STAGE'&&<span> · {stages.find((s:any)=>s.id===item.stageId)?.name??'указанный этап'}</span>}{item.reason&&<p>Причина: {item.reason}</p>}</li>)}</ul><small>Решение действует до официального отзыва администратором USD.</small></section>}
  {disqualificationState==='error'&&<section className="member-disqualification-alert" role="alert"><div className="member-disqualification-heading"><AlertTriangle size={24}/><strong>Не удалось проверить допуск к соревнованиям</strong></div><p>Новые регистрации временно заблокированы. Обновите данные профиля.</p><button className="secondary-button compact" onClick={()=>void loadPortal()}>Повторить проверку</button></section>}
  {error&&<div className="form-error" role="alert"><AlertTriangle size={16}/>{error}</div>}

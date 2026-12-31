@@ -1,4 +1,5 @@
 import {measurementErasureSnapshot} from '../competition-contexts/regional-judge-measurement-erasure';
+import {countryJudgeV2ErasureSnapshot,type CountryJudgeV2ErasureRow} from '../competition-contexts/country-judge-assignment-v2-erasure';
 import {regionalJudgeInspectionErasureSnapshot,type RegionalJudgeInspectionErasureRow} from '../competition-contexts/regional-judge-inspection-erasure';
 import {assertNoCountryPartnerStageOperations,partnerEventDraftErasureSnapshot,type PartnerEventDraftErasureSnapshot} from '../competition-contexts/partner-event-draft-erasure';
 import {regionalStaffReadErasureSnapshot,type RegionalStaffReadErasureRow} from '../competition-contexts/regional-staff-active-read-erasure';
@@ -132,7 +133,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
       throw new ConflictException('Не удалось проверить сохранность коммерческих заказов. Удаление не выполнено.');
     }
   }
-  private async assertFreshLegacyUserRemoval(tx:Tx,id:string,actorId:string,expectedDraft:RegionalStaffDraftSnapshot|null,expectedHolds:RegionalStaffHoldErasureRow[],expectedReadAuthorities:RegionalStaffReadErasureRow[],expectedJudgeInspection:RegionalJudgeInspectionErasureRow[],expectedPartnerDrafts:PartnerEventDraftErasureSnapshot){
+  private async assertFreshLegacyUserRemoval(tx:Tx,id:string,actorId:string,expectedDraft:RegionalStaffDraftSnapshot|null,expectedHolds:RegionalStaffHoldErasureRow[],expectedReadAuthorities:RegionalStaffReadErasureRow[],expectedJudgeInspection:RegionalJudgeInspectionErasureRow[],expectedPartnerDrafts:PartnerEventDraftErasureSnapshot,expectedJudgeV2:CountryJudgeV2ErasureRow[]){
     // The outer SERIALIZABLE transaction already holds the authority gate and
     // all existing stage/identity locks. Take actor/target row locks only now
     // to preserve the established stage-before-User order. A conflicting row
@@ -164,6 +165,8 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
         if(JSON.stringify(currentJudgeInspection)!==JSON.stringify(expectedJudgeInspection))throw new ConflictException('Журнал полномочий судьи изменился. Заново откройте подтверждение удаления');
         const currentPartnerDrafts=await partnerEventDraftErasureSnapshot(fresh,id);
         if(JSON.stringify(currentPartnerDrafts)!==JSON.stringify(expectedPartnerDrafts))throw new ConflictException('Черновики партнёра изменились. Заново откройте подтверждение удаления');
+        const currentJudgeV2=await countryJudgeV2ErasureSnapshot(fresh,id);
+        if(JSON.stringify(currentJudgeV2)!==JSON.stringify(expectedJudgeV2))throw new ConflictException('Назначения судьи V2 изменились. Заново откройте подтверждение удаления');
       },{isolationLevel:'ReadCommitted',maxWait:3000,timeout:5000});
     } catch (error) {
       if(error instanceof ForbiddenException||error instanceof NotFoundException||error instanceof ConflictException)throw error;
@@ -243,8 +246,9 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
     const regionalStaffHolds=user?await regionalStaffHoldErasureSnapshot(tx,id):[];
     const regionalStaffReadAuthorities=user?await regionalStaffReadErasureSnapshot(tx,id):[];
     const regionalJudgeInspection=user?await regionalJudgeInspectionErasureSnapshot(tx,id):[];
-    const partnerEventDrafts=user?await partnerEventDraftErasureSnapshot(tx,id):{authorities:[],proposals:[],operations:[],reviews:[],countryAdminAuthorities:[],countryStageActs:[]};
+    const partnerEventDrafts=user?await partnerEventDraftErasureSnapshot(tx,id):{authorities:[],proposals:[],operations:[],reviews:[],countryAdminAuthorities:[],countryStageActs:[],calendar:{zoneActs:[],publicationActs:[],withdrawalActs:[]}};
     const measurements=await measurementErasureSnapshot(tx,kind,id);
+    const judgeV2Assignments=user?await countryJudgeV2ErasureSnapshot(tx,id):[];
     if(stage){const review=await tx.$queryRaw<{operationId:string}[]>`SELECT "operationId"::text FROM "PartnerEventDraftReview" WHERE "stageId"=${id} LIMIT 1`;if(review.length)throw new ConflictException('Этап связан с решением по заявке партнёра');}
     await this.assertNoCommercialOrders(tx,kind,id);
     // Merged profiles are historical aliases: deleting either side would break
@@ -485,6 +489,11 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
       countryPartnerAdminReceipts:partnerEventDrafts.countryAdminAuthorities.filter(r=>r.userId===id).length,
       countryPartnerAdminActs:partnerEventDrafts.countryAdminAuthorities.filter(r=>r.actorId===id).length,
       countryPartnerStageActs:partnerEventDrafts.countryStageActs.length,
+      countryJudgeV2Assignments:judgeV2Assignments.filter(r=>r.userId===id).length,
+      countryJudgeV2Acts:judgeV2Assignments.filter(r=>r.actorId===id).length,
+      countryPartnerCalendarZoneActs:partnerEventDrafts.calendar.zoneActs.length,
+      countryPartnerCalendarPublishActs:partnerEventDrafts.calendar.publicationActs.length,
+      countryPartnerCalendarWithdrawActs:partnerEventDrafts.calendar.withdrawalActs.length,
       participants: participant ? 1 : 0,
       accounts: user ? 1 : 0,
       teamMemberships: teamMemberships.length,
@@ -519,6 +528,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
           regionalJudgeInspection,
           partnerEventDrafts,
           measurements,
+          judgeV2Assignments,
           stage,
           participant,
           teamMemberships,
@@ -557,6 +567,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
       regionalJudgeInspection,
       partnerEventDrafts,
       measurements,
+      judgeV2Assignments,
       stage,
       participant,
       teamMemberships,
@@ -677,7 +688,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
           const confirmedClasses=await this.records.assertRussianDestructivePlan(tx,resultIds,ids(plan.records));
           if(JSON.stringify(confirmedClasses)!==JSON.stringify(affectedClasses))throw new ConflictException('Принадлежность рекордов изменилась');
           if(kind==='user'){
-            await this.assertFreshLegacyUserRemoval(tx,id,request.user.sub,plan.regionalStaffDraft,plan.regionalStaffHolds,plan.regionalStaffReadAuthorities,plan.regionalJudgeInspection,plan.partnerEventDrafts);
+            await this.assertFreshLegacyUserRemoval(tx,id,request.user.sub,plan.regionalStaffDraft,plan.regionalStaffHolds,plan.regionalStaffReadAuthorities,plan.regionalJudgeInspection,plan.partnerEventDrafts,plan.judgeV2Assignments);
             // The new ledger's FK-erasure trigger requires the confirmed user
             // marker. An older image cannot silently delete/unlink hold history.
             await tx.$queryRaw`SELECT set_config('usd.regional_staff_hold_erase_user',${id},true)`;
@@ -686,6 +697,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
             await tx.$queryRaw`SELECT set_config('usd.partner_event_draft_erase_user',${id},true)`;
             await tx.$queryRaw`SELECT set_config('usd.partner_event_draft_review_erase_user',${id},true)`;
             await tx.$queryRaw`SELECT set_config('usd.country_partner_admin_erase_user',${id},true)`;
+            await tx.$queryRaw`SELECT set_config('usd.country_judge_assignment_v2_erase_user',${id},true)`;
           }
           // All domain erasure markers are confined to the confirmed plan.
           const freshMeasurements=await this.prisma.$transaction(async fresh=>{
@@ -893,6 +905,11 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
               WHERE (h."userId"=${id} OR h."actorId"=${id}) AND a.action IN ('COUNTRY_PARTNER_ADMIN_GRANTED','COUNTRY_PARTNER_ADMIN_REVOKED') AND a.metadata->>'operationId'=h."operationId"::text`;
             if(plan.partnerEventDrafts.countryStageActs.length)await tx.$executeRaw`DELETE FROM "AuditLog" a USING "CountryPartnerStageOperation" h
               WHERE h."actorId"=${id} AND a.action IN ('COUNTRY_PARTNER_STAGE_CREATED','COUNTRY_PARTNER_STAGE_EDITED') AND a.metadata->>'operationId'=h."operationId"::text`;
+            if(plan.judgeV2Assignments.length)await tx.$executeRaw`DELETE FROM "AuditLog" a USING "CountryJudgeAssignmentOperation" h
+              WHERE (h."userId"=${id} OR h."actorId"=${id}) AND a.action IN ('COUNTRY_JUDGE_V2_GRANTED','COUNTRY_JUDGE_V2_REVOKED') AND a.metadata->>'operationId'=h."operationId"::text`;
+            if(plan.partnerEventDrafts.calendar.zoneActs.length)await tx.$executeRaw`DELETE FROM "AuditLog" a USING "CountryPartnerCalendarZonePolicy" h WHERE h."actorId"=${id} AND a.action='COUNTRY_CALENDAR_ZONE_POLICY_CHANGED' AND a.metadata->>'operationId'=h."operationId"::text`;
+            if(plan.partnerEventDrafts.calendar.publicationActs.length)await tx.$executeRaw`DELETE FROM "AuditLog" a USING "CountryPartnerStageCalendarPublication" h WHERE h."actorId"=${id} AND a.action='COUNTRY_PARTNER_CALENDAR_PUBLISHED' AND a.metadata->>'operationId'=h."operationId"::text`;
+            if(plan.partnerEventDrafts.calendar.withdrawalActs.length)await tx.$executeRaw`DELETE FROM "AuditLog" a USING "CountryPartnerStageCalendarWithdrawal" h WHERE h."actorId"=${id} AND a.action='COUNTRY_PARTNER_CALENDAR_WITHDRAWN' AND a.metadata->>'operationId'=h."operationId"::text`;
             await tx.user.delete({ where: { id } });
           }
           const entityIds = [

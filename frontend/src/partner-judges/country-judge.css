@@ -1,0 +1,45 @@
+.country-judge-intro,.country-judge-assign,.country-judge-list{min-width:0;display:grid;gap:14px}
+.country-judge-intro .eyebrow{display:flex;align-items:center;gap:6px}
+.country-judge-search{display:grid;grid-template-columns: minmax(0,1fr) max-content;gap:12px;align-items:end;max-width:780px}
+.country-judge-workspace :is(label){display:grid;gap:7px;min-width:0}
+.country-judge-workspace :is(input:not([type=checkbox]),select){width:100%;min-width:0;min-height:44px}
+.country-judge-candidate{display:grid;gap:12px;padding:14px;border:1px solid var(--ui-line,#cbd5e1);border-radius:10px;background:var(--ui-raised,#f5f7fa);max-width:780px}
+.country-judge-candidate>.primary-button{justify-self:start}
+.country-judge-person{display:flex;gap:10px;align-items:flex-start;min-width:0;overflow-wrap:anywhere}
+.country-judge-person>svg{flex:none;color:var(--ui-muted,#48586d);margin:2px 0}
+.country-judge-person>div{display:grid;gap:4px;min-width:0}
+.country-judge-person small,.country-judge-help{color:var(--ui-muted,#48586d);font-size:13px;line-height:1.45}
+.country-judge-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 0;border-top:1px solid #cbd5e1;min-width:0;overflow-wrap:anywhere}
+.country-judge-row-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;max-width:100%}
+.country-judge-row-actions p{width:100%;margin:0;text-align:right;font-size:13px;color:#48586d}
+.country-judge-badge{width:fit-content;padding:3px 8px;border:1px solid #aebaca;border-radius:20px;font-size:12px;font-weight:650;color:#48586d;background:#f2f5f8}
+.country-judge-badge.is-active{color:#196b3b;background:#e6f4ea;border-color:#94c4a4}
+.country-judge-notice{display:flex;align-items:center;gap:8px;padding:12px;border-radius:8px;background:#fff2e8;color:#8a3c15;border:1px solid #e8b99a;overflow-wrap:anywhere}
+.country-judge-success{background:#e8f5ed;color:#196b3b;border-color:#94c4a4}
+.country-judge-notice svg{flex:none}
+.country-judge-empty{display:grid;justify-items:center;gap:8px;text-align:center;padding:30px 12px;color:#48586d}
+.country-judge-empty strong{color:#142338}
+.country-judge-calendar-selection{display:grid;gap:12px;min-width:0}
+.country-judge-calendar-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.country-judge-calendar-selection label{display:grid;gap:6px;min-width:0}
+.country-judge-calendar-selection select{min-width:0;width:100%;min-height:44px}
+@media(max-width:600px){
+ .country-judge-search,.country-judge-calendar-fields{grid-template-columns:minmax(0,1fr)}
+ .country-judge-candidate>.primary-button{width:100%}
+ .country-judge-row{align-items:flex-start;flex-direction:column;gap:10px}
+ .country-judge-row-actions{width:100%;justify-content:flex-start}.country-judge-row-actions p{text-align:left}
+}
+
+.country-judge-filter{max-width:250px;min-width:0}
+
+/* V2 judges work outdoors; override legacy dark stage metadata only here. */
+body .participant-portal.judge-operational-scope.usd-member .regional-calendar-stage-number {
+ color:#142338!important;
+}
+body .participant-portal.judge-operational-scope.usd-member .regional-calendar-stage>div:nth-child(2)>span,
+body .participant-portal.judge-operational-scope.usd-member .regional-calendar-stage>div:nth-child(2)>span :is(time,svg) {
+ color:#48586d!important;
+}
+body .participant-portal.judge-operational-scope.usd-member .participant-section>p {
+ color:#48586d!important;
+}

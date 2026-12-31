@@ -1,0 +1,9 @@
+.country-calendar-zone-policy .usd-fee-heading h2{display:flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere}
+.country-calendar-zone-policy .usd-fee-heading h2 svg,.country-calendar-zone-policy .usd-fee-note svg{flex:none}
+.country-calendar-zone-policy .usd-fee-note p{margin:0;line-height:1.55}
+.country-calendar-zone-policy .country-zone-policy-status{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap;margin:12px 0;color:#334155}
+.country-calendar-zone-policy .country-zone-policy-input{grid-column:1/-1}
+.country-calendar-zone-policy textarea{width:100%;min-width:0;resize:vertical;font:inherit;line-height:1.5;color:#142338;background:#fff;border:1px solid #8494a9;border-radius:8px;padding:10px}
+.country-calendar-zone-policy .country-zone-policy-input small{color:#48586d;line-height:1.5}
+.country-calendar-zone-policy .country-zone-policy-confirm{flex-wrap:wrap;overflow-wrap:anywhere}
+.country-calendar-zone-policy legend.sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}

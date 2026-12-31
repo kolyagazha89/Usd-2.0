@@ -78,7 +78,7 @@ test('onboarding is a premium DARK page with responsive controls and no legacy w
 
 test('regional staff without linked athlete profile can discover an independently confirmed read-only calendar',async()=>{
  const [portal,onboarding,workspace]=await Promise.all([read('../src/StaffPortal.tsx'),read('../src/participant/FirstLoginOnboarding.tsx'),read('../src/regional-calendar/RegionalCalendarWorkspace.tsx')]);
- assert.match(portal,/if\(!user\.participantId\)return <FirstLoginOnboarding[\s\S]*?regionalCalendarAccess=\{<RegionalCalendarEntry key=\{user.id\} user=\{user\} go=\{go\}\/>\}/);
+ assert.match(portal,/if\(!user\.participantId\)return <FirstLoginOnboarding[\s\S]*?regionalCalendarAccess=\{<><RegionalCalendarEntry key=\{user.id\} user=\{user\} go=\{go\}\/>\s*<JudgeAssignmentsEntry key=\{'judge:'\+user.id\} user=\{user\} go=\{go\}\/><\/>\}/);
  assert.match(onboarding,/<main[^>]*>\s*\{regionalCalendarAccess\}/);
  assert.match(workspace,/const enabled=regionalCalendarUiAvailable\(\)&&canProbeRegionalCalendar\(user\)/);
  assert.match(workspace,/if\(result.status!==['"]ready['"]\|\|!result.data\)return null/);
