@@ -241,7 +241,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
     const regionalStaffHolds=user?await regionalStaffHoldErasureSnapshot(tx,id):[];
     const regionalStaffReadAuthorities=user?await regionalStaffReadErasureSnapshot(tx,id):[];
     const regionalJudgeInspection=user?await regionalJudgeInspectionErasureSnapshot(tx,id):[];
-    const partnerEventDrafts=user?await partnerEventDraftErasureSnapshot(tx,id):{authorities:[],proposals:[],operations:[],reviews:[]};
+    const partnerEventDrafts=user?await partnerEventDraftErasureSnapshot(tx,id):{authorities:[],proposals:[],operations:[],reviews:[],countryAdminAuthorities:[],countryStageActs:[]};
     if(stage){const review=await tx.$queryRaw<{operationId:string}[]>`SELECT "operationId"::text FROM "PartnerEventDraftReview" WHERE "stageId"=${id} LIMIT 1`;if(review.length)throw new ConflictException('Этап связан с решением по заявке партнёра');}
     await this.assertNoCommercialOrders(tx,kind,id);
     // Merged profiles are historical aliases: deleting either side would break
@@ -476,6 +476,9 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
       partnerEventDraftOperations:partnerEventDrafts.operations.length,
       partnerProposalReviews:partnerEventDrafts.reviews.filter(r=>r.ownerId===id).length,
       partnerProposalReviewActs:partnerEventDrafts.reviews.filter(r=>r.reviewerId===id).length,
+      countryPartnerAdminReceipts:partnerEventDrafts.countryAdminAuthorities.filter(r=>r.userId===id).length,
+      countryPartnerAdminActs:partnerEventDrafts.countryAdminAuthorities.filter(r=>r.actorId===id).length,
+      countryPartnerStageActs:partnerEventDrafts.countryStageActs.length,
       participants: participant ? 1 : 0,
       accounts: user ? 1 : 0,
       teamMemberships: teamMemberships.length,
@@ -674,6 +677,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
             await tx.$queryRaw`SELECT set_config('usd.regional_judge_inspection_erase_user',${id},true)`;
             await tx.$queryRaw`SELECT set_config('usd.partner_event_draft_erase_user',${id},true)`;
             await tx.$queryRaw`SELECT set_config('usd.partner_event_draft_review_erase_user',${id},true)`;
+            await tx.$queryRaw`SELECT set_config('usd.country_partner_admin_erase_user',${id},true)`;
           }
           await tx.record.deleteMany({
             where: { id: { in: ids(plan.records) } },
@@ -856,6 +860,13 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
             await tx.$executeRaw`DELETE FROM "AuditLog" a USING "PartnerEventDraftOperation" h
               WHERE h."ownerId"=${id} AND a.action IN ('PARTNER_EVENT_PROPOSAL_CREATED','PARTNER_EVENT_PROPOSAL_EDITED') AND a.metadata->>'operationId'=h."operationId"::text`;
             await tx.$executeRaw`DELETE FROM "AuditLog" a USING "PartnerEventDraftReview" r WHERE (r."ownerId"=${id} OR r."reviewerId"=${id}) AND a.action='PARTNER_EVENT_PROPOSAL_REVIEWED' AND a.metadata->>'operationId'=r."operationId"::text`;
+            // The new operation history stays structurally intact; its actor
+            // reference is nulled by the guarded FK. Receipt-linked user audit
+            // metadata is purged together with the confirmed subject/actor.
+            if(plan.partnerEventDrafts.countryAdminAuthorities.length)await tx.$executeRaw`DELETE FROM "AuditLog" a USING "CountryPartnerAdminAuthority" h
+              WHERE (h."userId"=${id} OR h."actorId"=${id}) AND a.action IN ('COUNTRY_PARTNER_ADMIN_GRANTED','COUNTRY_PARTNER_ADMIN_REVOKED') AND a.metadata->>'operationId'=h."operationId"::text`;
+            if(plan.partnerEventDrafts.countryStageActs.length)await tx.$executeRaw`DELETE FROM "AuditLog" a USING "CountryPartnerStageOperation" h
+              WHERE h."actorId"=${id} AND a.action IN ('COUNTRY_PARTNER_STAGE_CREATED','COUNTRY_PARTNER_STAGE_EDITED') AND a.metadata->>'operationId'=h."operationId"::text`;
             await tx.user.delete({ where: { id } });
           }
           const entityIds = [

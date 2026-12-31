@@ -1,3 +1,4 @@
+import {countryPartnerAdminModeSelected} from './country-partner-admin-authority';
 import {createHash,randomUUID} from 'node:crypto';
 import {requireMatchingPartnerProposalReview} from './partner-event-draft-review-consistency';
 import {isProxy} from 'node:util/types';
@@ -35,7 +36,7 @@ const flags={publicationAuthorized:false as const,financialAuthority:false as co
 export const PARTNER_REVIEW_RELEASE='USD_PARTNER_PROPOSAL_REVIEW_RELEASE';
 export const PARTNER_REVIEW_RELEASE_SHA='USD_PARTNER_PROPOSAL_REVIEW_RELEASE_SHA';
 export const PARTNER_REVIEW_RELEASE_VALUE='proposal-central-review-v1';
-function revision(){const r=readReleaseInfo().revision;return process.env.USD_VENUE_LAN_MODE!=='true'&&process.env[PARTNER_REVIEW_RELEASE]===PARTNER_REVIEW_RELEASE_VALUE&&sha(r)&&process.env[PARTNER_REVIEW_RELEASE_SHA]===r?r:null;}
+function revision(){const r=readReleaseInfo().revision;return process.env.USD_VENUE_LAN_MODE!=='true'&&!countryPartnerAdminModeSelected()&&process.env[PARTNER_REVIEW_RELEASE]===PARTNER_REVIEW_RELEASE_VALUE&&sha(r)&&process.env[PARTNER_REVIEW_RELEASE_SHA]===r?r:null;}
 function gate(){const r=revision();if(!r)throw new ServiceUnavailableException({code:'PARTNER_PROPOSAL_REVIEW_DISABLED',message:'Рассмотрение заявок отключено'});return r;}
 function exact(raw:unknown,keys:readonly string[],optional:readonly string[]=[]){if(!raw||typeof raw!=='object'||isProxy(raw)||Array.isArray(raw)||![Object.prototype,null].includes(Object.getPrototypeOf(raw)))throw invalid();const ds=Object.getOwnPropertyDescriptors(raw),ks=Reflect.ownKeys(ds);if(keys.some(k=>!Object.hasOwn(ds,k))||ks.some(k=>typeof k!=='string'||![...keys,...optional].includes(k)||!ds[k].enumerable||!Object.hasOwn(ds[k],'value')))throw invalid();return Object.fromEntries(ks.map(k=>[k,ds[k as string].value]));}
 function scope(r:Record<string,unknown>):Scope{let countryCode:string;try{countryCode=draftCountryCode(r.countryCode);}catch{throw invalid();}if(countryCode!==r.countryCode||countryCode==='RU'||typeof r.seriesCode!=='string'||!/^[A-Z][A-Z0-9_-]{1,31}$/.test(r.seriesCode)||['RU','INT'].includes(r.seriesCode)||!id(r.seasonId))throw invalid();return {countryCode,seriesCode:r.seriesCode,seasonId:r.seasonId};}
