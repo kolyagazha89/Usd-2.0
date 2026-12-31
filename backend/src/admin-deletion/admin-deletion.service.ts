@@ -241,7 +241,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
     const regionalStaffHolds=user?await regionalStaffHoldErasureSnapshot(tx,id):[];
     const regionalStaffReadAuthorities=user?await regionalStaffReadErasureSnapshot(tx,id):[];
     const regionalJudgeInspection=user?await regionalJudgeInspectionErasureSnapshot(tx,id):[];
-    const partnerEventDrafts=user?await partnerEventDraftErasureSnapshot(tx,id):{authorities:[],proposals:[],operations:[],reviews:[],countryAdminAuthorities:[],countryStageActs:[]};
+    const partnerEventDrafts=user?await partnerEventDraftErasureSnapshot(tx,id):{authorities:[],proposals:[],operations:[],reviews:[],countryAdminAuthorities:[],countryStageActs:[],calendar:{zoneActs:[],publicationActs:[]}};
     if(stage){const review=await tx.$queryRaw<{operationId:string}[]>`SELECT "operationId"::text FROM "PartnerEventDraftReview" WHERE "stageId"=${id} LIMIT 1`;if(review.length)throw new ConflictException('Этап связан с решением по заявке партнёра');}
     await this.assertNoCommercialOrders(tx,kind,id);
     // Merged profiles are historical aliases: deleting either side would break
@@ -479,6 +479,8 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
       countryPartnerAdminReceipts:partnerEventDrafts.countryAdminAuthorities.filter(r=>r.userId===id).length,
       countryPartnerAdminActs:partnerEventDrafts.countryAdminAuthorities.filter(r=>r.actorId===id).length,
       countryPartnerStageActs:partnerEventDrafts.countryStageActs.length,
+      countryPartnerCalendarZoneActs:partnerEventDrafts.calendar.zoneActs.length,
+      countryPartnerCalendarPublishActs:partnerEventDrafts.calendar.publicationActs.length,
       participants: participant ? 1 : 0,
       accounts: user ? 1 : 0,
       teamMemberships: teamMemberships.length,
@@ -867,6 +869,8 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
               WHERE (h."userId"=${id} OR h."actorId"=${id}) AND a.action IN ('COUNTRY_PARTNER_ADMIN_GRANTED','COUNTRY_PARTNER_ADMIN_REVOKED') AND a.metadata->>'operationId'=h."operationId"::text`;
             if(plan.partnerEventDrafts.countryStageActs.length)await tx.$executeRaw`DELETE FROM "AuditLog" a USING "CountryPartnerStageOperation" h
               WHERE h."actorId"=${id} AND a.action IN ('COUNTRY_PARTNER_STAGE_CREATED','COUNTRY_PARTNER_STAGE_EDITED') AND a.metadata->>'operationId'=h."operationId"::text`;
+            if(plan.partnerEventDrafts.calendar.zoneActs.length)await tx.$executeRaw`DELETE FROM "AuditLog" a USING "CountryPartnerCalendarZonePolicy" h WHERE h."actorId"=${id} AND a.action='COUNTRY_CALENDAR_ZONE_POLICY_CHANGED' AND a.metadata->>'operationId'=h."operationId"::text`;
+            if(plan.partnerEventDrafts.calendar.publicationActs.length)await tx.$executeRaw`DELETE FROM "AuditLog" a USING "CountryPartnerStageCalendarPublication" h WHERE h."actorId"=${id} AND a.action='COUNTRY_PARTNER_CALENDAR_PUBLISHED' AND a.metadata->>'operationId'=h."operationId"::text`;
             await tx.user.delete({ where: { id } });
           }
           const entityIds = [

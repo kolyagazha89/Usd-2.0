@@ -49,6 +49,8 @@ model User {
   countryPartnerAdminReceipts CountryPartnerAdminAuthority[] @relation("CountryPartnerAdminTarget")
   countryPartnerAdminActs CountryPartnerAdminAuthority[] @relation("CountryPartnerAdminActor")
   countryPartnerStageActs CountryPartnerStageOperation[] @relation("CountryPartnerStageActor")
+  countryPartnerCalendarZoneActs CountryPartnerCalendarZonePolicy[] @relation("CountryPartnerCalendarZoneActor")
+  countryPartnerCalendarPublishActs CountryPartnerStageCalendarPublication[] @relation("CountryPartnerCalendarPublishActor")
   partnerEventDraftReviewsOwned PartnerEventDraftReview[] @relation("PartnerDraftReviewOwner")
   partnerEventDraftReviewsActed PartnerEventDraftReview[] @relation("PartnerDraftReviewActor")
   partnerEventDraftProposals PartnerEventDraftProposal[]
@@ -805,6 +807,7 @@ model CompetitionSeries {
 
   @@unique([code, countryCode], map: "CompetitionSeries_regional_staff_scope_key")
   entryFeeParticipationCycles EntryFeeParticipationCycle[]
+  countryPartnerCalendarZonePolicies CountryPartnerCalendarZonePolicy[]
 }
 
 model SeasonEligibleCountry {
@@ -891,6 +894,7 @@ model Stage {
 
   partnerEventDraftReview PartnerEventDraftReview?
   countryPartnerStageOperations CountryPartnerStageOperation[]
+  countryPartnerCalendarPublication CountryPartnerStageCalendarPublication?
   @@unique([seasonId, stageNumber])
   @@index([seasonId])
   @@index([date])
@@ -4613,5 +4617,57 @@ model CountryPartnerStageOperation {
   stage Stage @relation(fields:[stageId],references:[id],onDelete:Restrict,onUpdate:Restrict,map:"CountryPartnerStageOperation_stage_fkey")
   actor User? @relation("CountryPartnerStageActor",fields:[actorId],references:[id],onDelete:SetNull,onUpdate:Restrict,map:"CountryPartnerStageOperation_actor_fkey")
   @@unique([stageId,generation])
+  @@index([actorId])
+  calendarPublications CountryPartnerStageCalendarPublication[]
+}
+
+model CountryPartnerCalendarZonePolicy {
+  operationId String @id @db.Uuid
+  actorId String?
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  generation Int
+  previousOperationId String? @db.Uuid
+  previousReceiptDigest String? @db.Char(64)
+  zones String[]
+  releaseSha String @db.Char(40)
+  requestDigest String @db.Char(64)
+  receiptDigest String @db.Char(64)
+  createdAt DateTime @db.Timestamptz(3)
+  actor User? @relation("CountryPartnerCalendarZoneActor",fields:[actorId],references:[id],onDelete:SetNull,onUpdate:Restrict,map:"CountryPartnerCalendarZonePolicy_actor_fkey")
+  series CompetitionSeries @relation(fields:[seriesCode,countryCode],references:[code,countryCode],onDelete:Restrict,onUpdate:Restrict,map:"CountryPartnerCalendarZonePolicy_scope_fkey")
+  publications CountryPartnerStageCalendarPublication[]
+  @@unique([countryCode,generation],map:"CountryPartnerCalendarZonePolicy_countryId_generation_key")
+  @@index([actorId])
+}
+model CountryPartnerStageCalendarPublication {
+  operationId String @id @db.Uuid
+  stageId String @unique
+  actorId String?
+  grantOperationId String @db.Uuid
+  grantReceiptDigest String @db.Char(64)
+  seasonId String
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  stageNumber Int
+  sourceStageOperationId String @db.Uuid
+  sourceStageReceiptDigest String @db.Char(64)
+  zonePolicyOperationId String @db.Uuid
+  zonePolicyReceiptDigest String @db.Char(64)
+  previousRevision DateTime @db.Timestamptz(3)
+  revision DateTime @db.Timestamptz(3)
+  name String @db.VarChar(160)
+  city String? @db.VarChar(120)
+  calendarDate DateTime @db.Date
+  localTime String @db.VarChar(5)
+  timeZone String @db.VarChar(64)
+  startsAt DateTime @db.Timestamptz(3)
+  releaseSha String @db.Char(40)
+  requestDigest String @db.Char(64)
+  receiptDigest String @db.Char(64)
+  stage Stage @relation(fields:[stageId],references:[id],onDelete:Restrict,onUpdate:Restrict,map:"CountryPartnerStageCalendarPublication_stage_fkey")
+  sourceStageOperation CountryPartnerStageOperation @relation(fields:[sourceStageOperationId],references:[operationId],onDelete:Restrict,onUpdate:Restrict,map:"CountryPartnerStageCalendarPublication_source_fkey")
+  zonePolicy CountryPartnerCalendarZonePolicy @relation(fields:[zonePolicyOperationId],references:[operationId],onDelete:Restrict,onUpdate:Restrict,map:"CountryPartnerStageCalendarPublication_policy_fkey")
+  actor User? @relation("CountryPartnerCalendarPublishActor",fields:[actorId],references:[id],onDelete:SetNull,onUpdate:Restrict,map:"CountryPartnerStageCalendarPublication_actor_fkey")
   @@index([actorId])
 }
