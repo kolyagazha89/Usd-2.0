@@ -1,3 +1,5 @@
+import {readNationalFeeCorrectionPreview,planNationalFeeCorrectionPreview} from '../src/entry-fees/national-fee-correction-snapshot';
+import type {NationalFeeRequest} from '../src/entry-fees/national-fee-correction-plan';
 import {NationalIntakeV2Controller,NationalIntakeSelfV2Controller} from '../src/competition-contexts/national-intake-v2.controller';
 import {randomUUID} from 'node:crypto';
 import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
@@ -50,7 +52,7 @@ suite('national intake v2 actual HTTP/auth/PG18',()=>{
  const season='proposal-season-by',foreign='proposal-season-kz',intSeason='proposal-season-int',stage='proposal-stage-by';
  const revA=randomUUID(),revB=randomUUID(),revJudge=randomUUID(),revKz=randomUUID(),password='Fixture-password-2027!',release='e'.repeat(40),tokens:Record<string,string>={};
  const previousCwd=process.cwd();let metadataDir:string|undefined;
- const gateKeys=[REGIONAL_STAFF_READ_GATE,REGIONAL_STAFF_READ_RELEASE,REGIONAL_STAFF_HOLD_GATE,PARTNER_EVENT_DRAFT_GATE,PARTNER_EVENT_DRAFT_RELEASE_SHA,COUNTRY_PARTNER_ADMIN_GATE,COUNTRY_PARTNER_ADMIN_RELEASE_SHA,'USD_FOREIGN_SEASON_DRAFT_RELEASE',COUNTRY_ZONE_POLICY_GATE,COUNTRY_ZONE_POLICY_SHA,COUNTRY_CALENDAR_PUBLICATION_GATE,COUNTRY_CALENDAR_PUBLICATION_SHA,'USD_PUBLIC_CALENDAR_RELEASE','USD_PUBLIC_CALENDAR_SERIES_CODES','USD_COUNTRY_STAGE_REGISTRATION','USD_COUNTRY_STAGE_REGISTRATION_RELEASE_SHA','USD_NATIONAL_INTAKE_V2','USD_NATIONAL_INTAKE_V2_RELEASE_SHA','USD_ENTRY_FEES_ENABLED'] as const,oldEnv=Object.fromEntries(gateKeys.map(k=>[k,process.env[k]]));
+ const gateKeys=[REGIONAL_STAFF_READ_GATE,REGIONAL_STAFF_READ_RELEASE,REGIONAL_STAFF_HOLD_GATE,PARTNER_EVENT_DRAFT_GATE,PARTNER_EVENT_DRAFT_RELEASE_SHA,COUNTRY_PARTNER_ADMIN_GATE,COUNTRY_PARTNER_ADMIN_RELEASE_SHA,'USD_FOREIGN_SEASON_DRAFT_RELEASE',COUNTRY_ZONE_POLICY_GATE,COUNTRY_ZONE_POLICY_SHA,COUNTRY_CALENDAR_PUBLICATION_GATE,COUNTRY_CALENDAR_PUBLICATION_SHA,'USD_PUBLIC_CALENDAR_RELEASE','USD_PUBLIC_CALENDAR_SERIES_CODES','USD_COUNTRY_STAGE_REGISTRATION','USD_COUNTRY_STAGE_REGISTRATION_RELEASE_SHA','USD_NATIONAL_INTAKE_V2','USD_NATIONAL_INTAKE_V2_RELEASE_SHA','USD_ENTRY_FEES_ENABLED','USD_NATIONAL_FEE_CORRECTION_PREVIEW','USD_NATIONAL_FEE_CORRECTION_PREVIEW_SHA'] as const,oldEnv=Object.fromEntries(gateKeys.map(k=>[k,process.env[k]]));
  const path=(id:string)=>`/competition-contexts/admin/regional-staff/users/${id}/national-stage-admin-authority`,calendarPath=(id:string)=>`/competition-contexts/admin/regional-staff/users/${id}/calendar-authority`,holdPath=(id:string)=>`/competition-contexts/admin/regional-staff/users/${id}/activation-hold`,stages='/competition-contexts/partner/stages';
  const req=()=>request(app.getHttpServer());const auth=(r:request.Test,id=admin)=>r.set('Authorization','Bearer '+tokens[id]);
  const login=async(id:string)=>{const response=await req().post('/auth/login').send({email:id+'@example.invalid',password}).expect(201);tokens[id]=response.body.accessToken;return response.body;};
@@ -92,6 +94,8 @@ suite('national intake v2 actual HTTP/auth/PG18',()=>{
 
  const pathV2='/competition-contexts/partner/national-intake',self='/competition-contexts/national-intake/me';
  let event:string,openRevision:string,quoteBody:any,quote:any,payment:any,payment2:any;const op=randomUUID(),op2=randomUUID();
+ const correctionCred=(uid:string)=>{const p=jwt.verify<{sub:string;fid:string;exp:number}>(tokens[uid]);return {user:{sub:p.sub,role:'PARTICIPANT' as const,sportAuthorityMode:'SCOPED' as const},authenticatedSessionFamilyId:p.fid,authenticatedAccessExpiresAt:p.exp*1000};};
+ let previewBefore:NationalFeeRequest;
  const created=async()=>({registrations:await db.registration.count(),numbers:await db.registrationNumber.count(),classes:await db.registrationClass.count(),cycles:await db.entryFeeParticipationCycle.count(),receipts:await db.entryFeeReceipt.count()});
  it('sets up an exact published national stage with explicit rules, active country partner and real configuration',async()=>{
    await calendarActivate(a,'PARTNER',null,revA);await auth(req().post(path(a))).send(await grantInput(a)).expect(200);await login(a);
@@ -158,6 +162,14 @@ suite('national intake v2 actual HTTP/auth/PG18',()=>{
    await auth(req().post(stages+'/'+event+'/registration-setup'),a).send({operationId:randomUUID(),expectedRevision:openRevision,action:'CLOSE'}).expect(200);
    const lookup=(await auth(req().post(pathV2+'/lookup'),a).send({stageId:event,query:'f'.repeat(48)}).expect(200)).body;
    expect(lookup.registrations).toEqual(expect.arrayContaining([expect.objectContaining({registrationId:op,paidMinor:'0',dueMinor:'300000',paymentAuthorized:true}),expect.objectContaining({registrationId:op2,paidMinor:'0',dueMinor:'350000',paymentAuthorized:true})]));
+   const loc={stageId:event,registrationId:op,operationId:randomUUID()};
+   await expect(readNationalFeeCorrectionPreview(db,correctionCred(a),loc)).rejects.toMatchObject({status:503});
+   process.env.USD_NATIONAL_FEE_CORRECTION_PREVIEW='national-fee-correction-preview-v1';process.env.USD_NATIONAL_FEE_CORRECTION_PREVIEW_SHA=release;
+   const before=await readNationalFeeCorrectionPreview(db,correctionCred(a),loc);
+   expect(before).toMatchObject({status:'HOLD',collections:[],moneyMovementAuthorized:false,mutationAuthorized:false});
+   previewBefore={...before,kind:'CANCEL'} as NationalFeeRequest;
+   await expect(readNationalFeeCorrectionPreview(db,correctionCred(kz),loc)).rejects.toMatchObject({status:404});
+   await expect(readNationalFeeCorrectionPreview(db,correctionCred(a),{...loc,stageId:stage})).rejects.toBeDefined();
    await auth(req().post(pathV2+'/payment'),kz).send(payment).expect(404);
    await auth(req().post(pathV2+'/payment'),owner).send(payment).expect(403);
    await auth(req().post(pathV2+'/payment'),a).send({...payment,amountMinor:'1'}).expect(409);
@@ -171,5 +183,22 @@ suite('national intake v2 actual HTTP/auth/PG18',()=>{
    const bank=(await auth(req().post(pathV2+'/payment'),a).send(payment2).expect(200)).body;expect(bank).toMatchObject({registrationId:op2,paidMinor:'350000',dueMinor:'0',paymentAuthorized:false});
    expect((await db.entryFeeReceipt.findUnique({where:{operationId:payment2.operationId}}))?.tender).toBe('BANK_TRANSFER');
    expect((await auth(req().post(pathV2+'/payment'),a).send(payment2).expect(200)).body.replayed).toBe(true);expect(await db.entryFeeReceipt.count()).toBe(2);
+ });
+ it('unmounted correction snapshot uses real ledger, exact scoped grant, duplicate UUID and stale protection; no writes',async()=>{
+   const before=await created(), auditBefore=await db.auditLog.count();
+   expect(await planNationalFeeCorrectionPreview(db,correctionCred(a),previewBefore)).toMatchObject({status:'DENIED',reason:'STALE_SNAPSHOT'});
+   const loc={stageId:event,registrationId:op2,operationId:randomUUID()};
+   const p=await readNationalFeeCorrectionPreview(db,correctionCred(a),loc);
+   expect(p).toMatchObject({status:'HOLD',moneyMovementAuthorized:false,mutationAuthorized:false,cancellation:{reason:'PAID_CANCELLATION_HOLD'},collections:[{id:payment2.operationId,amountMinor:'350000',tender:'BANK_TRANSFER'}]});
+   const q={...p,kind:'REFUND',originalCollectionId:payment2.operationId,amountMinor:'350000',tender:'BANK_TRANSFER'} as NationalFeeRequest;
+   expect(await planNationalFeeCorrectionPreview(db,correctionCred(a),q)).toMatchObject({status:'HOLD',maxAdjustableMinor:'350000',moneyMovementAuthorized:false,mutationAuthorized:false});
+   expect(await planNationalFeeCorrectionPreview(db,correctionCred(a),{...q,amountMinor:'350001'} as NationalFeeRequest)).toMatchObject({status:'DENIED',reason:'ADJUSTMENT_EXCEEDS_BALANCE'});
+   const duplicate=await readNationalFeeCorrectionPreview(db,correctionCred(a),{...loc,operationId:payment2.operationId});
+   expect(duplicate).toMatchObject({status:'DENIED',reason:'DUPLICATE_OPERATION'});
+   const foreignOp=(await db.entryFeeReceipt.findFirst({where:{operationId:{not:payment2.operationId}}}))!.operationId;
+   expect(await readNationalFeeCorrectionPreview(db,correctionCred(a),{...loc,operationId:foreignOp})).toMatchObject({status:'DENIED',reason:'DUPLICATE_OPERATION'});
+   await expect(readNationalFeeCorrectionPreview(db,correctionCred(kz),loc)).rejects.toMatchObject({status:404});
+   await expect(readNationalFeeCorrectionPreview(db,correctionCred(a),{...loc,registrationId:'missing-registration'})).rejects.toMatchObject({status:404});
+   expect(await created()).toEqual(before);expect(await db.auditLog.count()).toBe(auditBefore);
  });
 });

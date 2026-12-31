@@ -1,3 +1,4 @@
+import {readSecondNationalPriorEvidence} from '../src/competition-contexts/country-repeat-official-prior-evidence';
 import {publishWithStaleSanctionProbe,assertCountryOfficialRetentionNative} from './country-official-retention-native';
 import {NationalIntakeV2Controller} from '../src/competition-contexts/national-intake-v2.controller';
 import {readCountryNationalAdmissionWitness} from '../src/competition-contexts/country-national-admission-witness';
@@ -217,6 +218,14 @@ suite('first official national protocol internal writer / actual PG18',()=>{
    expect((await db.stage.findUnique({where:{id:draft.id}}))!).toMatchObject({status:'COMPLETED',registrationOpen:false});
    const receipt=await db.$transaction(tx=>readCountryFirstOfficialProtocolPublication(tx,draft.id));expect(receipt?.results).toEqual([expect.objectContaining({registrationClassId:rc.id,measurementOperationId:m.operationId,admissionReceiptDigest:admission!.receiptDigest,place:1})]);
    const terminal=await db.$transaction(tx=>countryStageTerminalProof(tx,draft.id));expect(terminal).toMatchObject({action:'CLOSE',safe:true,revision:receipt!.revision});
+   const priorScope={countryCode:'BY',seriesCode:'USD_BY'};
+   await expect(db.$transaction(tx=>readSecondNationalPriorEvidence(tx,priorScope))).rejects.toThrow();
+   const priorRead=()=>db.$transaction(async tx=>{await tx.$executeRaw`SET TRANSACTION READ ONLY`;return readSecondNationalPriorEvidence(tx,priorScope)},{isolationLevel:'RepeatableRead'});
+   const priorEvidence=await priorRead();
+   expect(priorEvidence).toMatchObject({priorPublicationCount:1,priorReceipt:{receiptDigest:receipt!.receiptDigest},priorStage:{stageId:draft.id,seasonId:season,seriesCode:'USD_BY'},priorResults:[{registrationClassId:rc.id,receiptDigest:receipt!.results[0].receiptDigest,verified:true,eligible:true}],priorMeasurements:[{receiptDigest:receipt!.results[0].receiptDigest}],records:[{seriesCode:'USD_BY',isCurrent:true,isManualOverride:false}]});
+   expect(await priorRead()).toEqual(priorEvidence);
+   await expect(db.$transaction(async tx=>{await tx.$executeRaw`SET TRANSACTION READ ONLY`;return readSecondNationalPriorEvidence(tx,{countryCode:'KZ',seriesCode:'USD_BY'});},{isolationLevel:'RepeatableRead'})).rejects.toThrow();
+   await expect(db.$transaction(async tx=>{await tx.$executeRaw`SET TRANSACTION READ ONLY`;return readSecondNationalPriorEvidence(tx,{countryCode:'KZ',seriesCode:'KZ'});},{isolationLevel:'RepeatableRead'})).rejects.toThrow();
    await expect(db.$transaction(tx=>assertCountryStageIntakeConfigured(tx,draft.id))).rejects.toThrow();
    await expect(db.$executeRaw`UPDATE "CountryFirstOfficialProtocolPublication" SET "receiptDigest"=repeat('0',64) WHERE "stageId"=${draft.id}`).rejects.toThrow();
    await expect(db.$executeRaw`UPDATE "CountryFirstOfficialProtocolPublication" SET "actorId"=NULL WHERE "stageId"=${draft.id}`).rejects.toThrow();
