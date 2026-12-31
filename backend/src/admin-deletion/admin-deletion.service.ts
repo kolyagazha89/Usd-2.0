@@ -1,6 +1,6 @@
 import {measurementErasureSnapshot} from '../competition-contexts/regional-judge-measurement-erasure';
 import {regionalJudgeInspectionErasureSnapshot,type RegionalJudgeInspectionErasureRow} from '../competition-contexts/regional-judge-inspection-erasure';
-import {partnerEventDraftErasureSnapshot,type PartnerEventDraftErasureSnapshot} from '../competition-contexts/partner-event-draft-erasure';
+import {assertNoCountryPartnerStageOperations,partnerEventDraftErasureSnapshot,type PartnerEventDraftErasureSnapshot} from '../competition-contexts/partner-event-draft-erasure';
 import {regionalStaffReadErasureSnapshot,type RegionalStaffReadErasureRow} from '../competition-contexts/regional-staff-active-read-erasure';
 import {regionalStaffHoldErasureSnapshot,type RegionalStaffHoldErasureRow} from '../competition-contexts/regional-staff-hold-erasure';
 import {regionalStaffDraftSelect,type RegionalStaffDraftSnapshot} from '../competition-contexts/regional-staff-draft';
@@ -236,6 +236,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
     // Hard deletion of a stage may never downgrade a stage-specific judge
     // draft to a country-wide one. FK RESTRICT is the final race-safe guard.
     if(stage&&await tx.regionalStaffAssignmentDraft.findFirst({where:{stageId:id},select:{userId:true}}))throw new ConflictException('Сначала отзовите черновики региональных назначений для этапа');
+    if(stage)await assertNoCountryPartnerStageOperations(tx,id);
     const regionalStaffDraft=user
       ? await tx.regionalStaffAssignmentDraft.findUnique({where:{userId:id},select:regionalStaffDraftSelect})
       : null;

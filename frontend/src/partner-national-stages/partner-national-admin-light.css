@@ -1,0 +1,94 @@
+/* Daylight workspaces only. The public website, participant cabinet and judges'
+   independent calendar retain their current palette. */
+body:has(.partner-admin-scope.usd-member){background:#f2f5f8;scrollbar-color:#8795a7 #eef2f6}
+body .participant-portal.partner-admin-scope.usd-member{
+ color-scheme:light!important;
+ --ui-bg:#f2f5f8!important;--ui-panel:#fff!important;--ui-raised:#f5f7fa!important;
+ --ui-line:#cbd5e1!important;--ui-line-strong:#8494a9!important;
+ --ui-text:#142338!important;--ui-muted:#48586d!important;
+ --ui-accent:#c10831!important;--ui-accent-strong:#a8092d!important;--ui-accent-text:#a8092d!important;
+ --usd-member-card:#fff;--usd-member-outline:#cbd5e1;--usd-member-muted:#48586d;
+ --text:#142338;--muted:#48586d;--panel:#fff;--panel2:#f5f7fa;--line:#cbd5e1;--border:#cbd5e1;
+ background:#f2f5f8!important;color:#142338!important;min-height:100vh;scrollbar-color:#8795a7 #eef2f6;
+}
+body .participant-portal.partner-admin-scope.usd-member.regional-calendar-workspace .participant-portal-header{
+ background:#fff!important;background-image:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;isolation:isolate;color:#142338!important;border-bottom:1px solid #cbd5e1!important;
+ box-shadow:0 3px 12px rgba(30,49,72,.06)!important
+}
+body .participant-portal.partner-admin-scope.usd-member.regional-calendar-workspace .participant-portal-header strong{color:#142338!important}
+body .participant-portal.partner-admin-scope.usd-member .participant-section{
+ background:#fff!important;color:#142338!important;border-color:#cbd5e1!important;
+ box-shadow:0 4px 18px rgba(42,59,80,.055)!important;border-radius:12px!important
+}
+body .participant-portal.partner-admin-scope.usd-member :is(h1,h2,h3,h4,label){color:#142338!important}
+body .participant-portal.partner-admin-scope.usd-member :is(.eyebrow,.partner-draft-scope){color:#a8092d!important}
+body .participant-portal.partner-admin-scope.usd-member :is(.participant-section-head p,.partner-draft-intro p,.partner-draft-empty p){
+ color:#48586d!important
+}
+body .participant-portal.partner-admin-scope.usd-member :is(.secondary-button,.partner-draft-fixed){
+ background:#fff!important;border:1px solid #8494a9!important;color:#20324a!important;box-shadow:none!important;
+ border-radius:8px!important
+}
+body .participant-portal.partner-admin-scope.usd-member .primary-button{
+ background:#bf1036!important;border:1px solid #bf1036!important;color:#fff!important;box-shadow:none!important;
+ border-radius:8px!important
+}
+body .participant-portal.partner-admin-scope.usd-member :is(.primary-button,.secondary-button):disabled{opacity:.55}
+body .participant-portal.partner-admin-scope.usd-member :is(input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea){
+ color-scheme:light!important;background:#fff!important;color:#142338!important;border:1px solid #8494a9!important;
+ border-radius:8px!important
+}
+body .participant-portal.partner-admin-scope.usd-member :is(input,select,textarea):focus-visible{
+ border-color:#bf1036!important;box-shadow:0 0 0 3px rgba(191,16,54,.15)!important
+}
+body .participant-portal.partner-admin-scope.usd-member :is(button,a,input,select,textarea):focus-visible{
+ outline:2px solid #a8092d;outline-offset:3px
+}
+body .participant-portal.partner-admin-scope.usd-member :is(.partner-draft-form,.partner-draft-message,.national-stage-notice){
+ background:#f5f7fa!important;border-color:#cbd5e1;color:#33465e!important
+}
+body .participant-portal.partner-admin-scope.usd-member :is(.partner-draft-message,.national-stage-notice){border-left:3px solid #bf1036!important}
+body .participant-portal.partner-admin-scope.usd-member :is(.partner-draft-badge,.regional-calendar-status){
+ background:#f5f7fa!important;color:#33465e!important;border-color:#aab8ca!important
+}
+body .participant-portal.partner-admin-scope.usd-member :is(.partner-draft-row,.regional-calendar-stage){background:transparent!important;border-top-color:#cbd5e1!important}
+@media(hover:hover) and (pointer:fine){
+ body .participant-portal.partner-admin-scope.usd-member .secondary-button:not(:disabled):hover{background:#eef2f6!important;border-color:#33465e!important}
+ body .participant-portal.partner-admin-scope.usd-member .primary-button:not(:disabled):hover{background:#a8092d!important;border-color:#a8092d!important}
+}
+body .participant-portal.partner-admin-scope.usd-member.regional-calendar-workspace .participant-section{
+ background:#fff!important;background-image:none!important
+}
+/* Operational routes may be lazy-loaded without the cabinet's ordinary
+   header geometry. Reserve the actual fixed border-box on every viewport,
+   not an accidental static header followed by its own reserved padding. */
+body .participant-portal.partner-admin-scope.usd-member.regional-calendar-workspace{
+ --usd-partner-header-min-size:calc(64px + env(safe-area-inset-top,0px));
+ padding-top:var(--usd-member-header-size,var(--usd-partner-header-min-size))!important;
+}
+body .participant-portal.partner-admin-scope.usd-member.regional-calendar-workspace .participant-portal-header{
+ position:fixed!important;inset:0 0 auto!important;z-index:40!important;
+ box-sizing:border-box!important;width:100%!important;
+ min-height:var(--usd-partner-header-min-size)!important;
+ padding:calc(12px + env(safe-area-inset-top,0px)) clamp(16px,3vw,32px) 12px!important;
+}
+/* The public/cabinet glass decorator creates absolute pseudo-elements on
+   mobile. A painted viewport-height pseudo behind a static header hid the
+   actual page in one combined build. Omit both layers for these light,
+   opaque operational headers, regardless of optional stylesheet order. */
+body .participant-portal.partner-admin-scope.usd-member.regional-calendar-workspace .participant-portal-header::before,
+body .participant-portal.partner-admin-scope.usd-member.regional-calendar-workspace .participant-portal-header::after{
+ content:none!important;display:none!important;background:none!important;box-shadow:none!important;
+}
+body .participant-portal.partner-admin-scope.usd-member.regional-calendar-workspace .regional-calendar-content{
+ box-sizing:border-box!important;width:min(100%,1180px)!important;max-width:1180px!important;
+ margin:0 auto!important;padding:18px clamp(16px,2.2vw,24px) 32px!important;
+}
+@media(max-width:760px){
+ body .participant-portal.partner-admin-scope.usd-member.regional-calendar-workspace{
+  --usd-partner-header-min-size:calc(94px + env(safe-area-inset-top,0px));
+ }
+ body .participant-portal.partner-admin-scope.usd-member.regional-calendar-workspace .participant-portal-header{
+  padding:calc(10px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px))!important;
+ }
+}

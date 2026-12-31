@@ -157,15 +157,21 @@ test('combined regional role QA remains independent, normal and fixture-gated on
  assert.match(roleJob,/if: matrix.mode == 'gated'/);
  assert.match(roleJob,/VITE_USD_REGIONAL_STAFF_ACTIVE_READ_RELEASE: active-readonly-v1/);
  assert.match(roleJob,/VITE_USD_REGIONAL_JUDGE_INSPECTION_CREATE_RELEASE: vehicle-inspection-create-v1/);
- assert.match(roleJob,/VITE_USD_PARTNER_EVENT_DRAFT_RELEASE: partner-event-draft-v1/);
+ assert.match(roleJob,/VITE_USD_PARTNER_NATIONAL_STAGE_ADMIN: partner-national-stage-admin-v1/);
+ assert.match(roleJob,/-u VITE_USD_PARTNER_NATIONAL_STAGE_ADMIN/);
+ assert.match(roleJob,/-u VITE_USD_PARTNER_NATIONAL_SEASON_ADMIN/);
+ assert.match(roleJob,/-u VITE_USD_PARTNER_COUNTRY_TARIFF_ADMIN_RELEASE/);
+ assert.match(roleJob,/VITE_USD_PARTNER_NATIONAL_SEASON_ADMIN: partner-national-season-admin-v1/);
+ assert.match(roleJob,/VITE_USD_PARTNER_COUNTRY_TARIFF_ADMIN_RELEASE: partner-country-tariff-admin-v1/);
+ assert.doesNotMatch(roleJob,/VITE_USD_PARTNER_EVENT_DRAFT_RELEASE: partner-event-draft-v1/);
  assert.match(roleJob,/node scripts\/public-entry-budget\.mjs/);
- for(const script of ['regional-judge-inspection-authority-browser-qa','regional-judge-inspection-recipient-browser-qa','partner-event-draft-browser-qa','regional-calendar-authority-browser-qa','regional-staff-draft-browser-qa'])assert.ok(roleJob.includes('run: node scripts/'+script+'.mjs'),script);
+ for(const script of ['regional-judge-inspection-authority-browser-qa','regional-judge-inspection-recipient-browser-qa','partner-national-stage-browser-qa','partner-national-season-browser-qa','partner-country-tariff-browser-qa','regional-calendar-authority-browser-qa','regional-staff-draft-browser-qa'])assert.ok(roleJob.includes('run: node scripts/'+script+'.mjs'),script);
  assert.doesNotMatch(roleJob,/continue-on-error|self-hosted|api\.usd-russia\.ru/);
  assert.match(roleJob,/if: always\(\)/);
 });
 
 
-test('central proposal review has an independent normal and gated browser matrix with exact recipient proof',()=>{
+test('legacy central review has a separate browser matrix and cannot expose the retired proposal recipient',()=>{
  const reviewJob=workflow.split('  candidate-partner-central-review:')[1]?.split('  candidate-regional-intake-measurement:')[0];
  assert.ok(reviewJob);
  assert.match(reviewJob,/engine: \[chromium, webkit\]/);
@@ -177,7 +183,10 @@ test('central proposal review has an independent normal and gated browser matrix
  assert.match(reviewJob,/VITE_USD_PARTNER_EVENT_DRAFT_RELEASE: partner-event-draft-v1/);
  assert.match(reviewJob,/node scripts\/public-entry-budget\.mjs/);
  assert.match(reviewJob,/USD_QA_PARTNER_PROPOSAL_REVIEW_UI:[^\n]+\n\s+USD_QA_OUT: candidate-partner-review\/central\n\s+run: node scripts\/partner-proposal-review-browser-qa\.mjs/);
- assert.match(reviewJob,/USD_QA_PARTNER_EVENT_DRAFT_UI:[^\n]+\n\s+USD_QA_PARTNER_PROPOSAL_REVIEW_UI:[^\n]+\n\s+USD_QA_OUT: candidate-partner-review\/recipient\n\s+run: node scripts\/partner-event-draft-browser-qa\.mjs/);
+ assert.match(reviewJob,/-u VITE_USD_PARTNER_NATIONAL_STAGE_ADMIN/);
+ assert.match(reviewJob,/-u VITE_USD_PARTNER_NATIONAL_SEASON_ADMIN/);
+ assert.match(reviewJob,/-u VITE_USD_PARTNER_COUNTRY_TARIFF_ADMIN_RELEASE/);
+ assert.match(reviewJob,/USD_QA_PARTNER_NATIONAL_STAGE_UI: '0'[^\n]*\n\s+USD_QA_OUT: candidate-partner-review\/recipient\n\s+run: node scripts\/partner-national-stage-browser-qa\.mjs/);
  assert.doesNotMatch(reviewJob,/continue-on-error|self-hosted|api\.usd-russia\.ru/);
  assert.match(reviewJob,/if: always\(\)/);
 });

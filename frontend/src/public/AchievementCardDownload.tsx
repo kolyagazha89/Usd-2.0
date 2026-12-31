@@ -8,7 +8,7 @@ export type {ShareCard} from './poster-layout';
 type Photo={id:string;name:string;url:string};
 type Props={name:string;profilePath:string;photos:Photo[];cards:ShareCard[];profileStamp:string;participantPhotoUrl?:string;
  confirmOwner:(signal:AbortSignal)=>Promise<boolean>;loadTitles?:()=>void;loadAwards?:()=>void;retryTitles?:()=>void;retryAwards?:()=>void;loadingMore:boolean};
-export const profileRevision=(p:any)=>JSON.stringify([p.id,p.firstName,p.lastName,p.middleName,p.team,p.city,p.isPublic,p.photoUrl,p.cars,p.sportAwardsVisible,p.registrations]);
+export const profileRevision=(p:any)=>JSON.stringify([p.id,p.firstName,p.lastName,p.middleName,p.team,p.city,p.representedCountry,p.isPublic,p.photoUrl,p.cars,p.sportAwardsVisible,p.registrations]);
 
 async function readPublic(path:string,signal:AbortSignal){
  const response=await fetch(getPublicMediaApiBase()+path,{credentials:'omit',cache:'no-store',signal});

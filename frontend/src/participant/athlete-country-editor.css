@@ -1,0 +1,8 @@
+body .participant-portal.usd-member .athlete-country-editor{display:grid;gap:14px;min-width:0}
+body .participant-portal.usd-member .athlete-country-editor .ath-country-editor-fields{display:grid;gap:14px;max-width:640px;min-width:0}
+body .participant-portal.usd-member .athlete-country-editor .ath-country-editor-fields>label:first-child{display:grid;gap:8px;min-width:0}
+body .participant-portal.usd-member .athlete-country-editor select{min-width:0;width:100%;min-height:44px}
+body .participant-portal.usd-member .athlete-country-editor .ath-country-optin{display:flex;align-items:flex-start;gap:9px;min-width:0;line-height:1.45}
+body .participant-portal.usd-member .athlete-country-editor .ath-country-optin input{width:20px;height:20px;flex:none;accent-color:var(--usd-brand-bright,#f0475f);margin:2px 0 0}
+body .participant-portal.usd-member .athlete-country-editor .ath-country-help{font-size:13px;line-height:1.45;color:var(--usd-muted,#b7b7bf)}
+@media(max-width:600px){body .participant-portal.usd-member .athlete-country-editor .participant-form-actions{display:grid;grid-template-columns:1fr;gap:8px}}

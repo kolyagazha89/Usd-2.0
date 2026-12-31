@@ -112,6 +112,16 @@ export class ParticipantsController {
   }
 
   @Roles('PARTICIPANT')
+  @Header('Cache-Control','no-store')
+  @Get('participants/me/represented-country')
+  readRepresentedCountry(@Req() request:AuthenticatedRequest){return this.participantsService.readMyRepresentedCountry(request);}
+
+  @Roles('PARTICIPANT')
+  @Header('Cache-Control','no-store')
+  @Patch('participants/me/represented-country')
+  changeRepresentedCountry(@Req() request:AuthenticatedRequest,@Body() body:unknown){return this.participantsService.changeMyRepresentedCountry(request,body);}
+
+  @Roles('PARTICIPANT')
   @Patch('participants/me')
   updateMe(
     @Req() request: AuthenticatedRequest,
@@ -188,6 +198,7 @@ export class ParticipantsController {
   }
 
   @Public()
+  @Header('Cache-Control','no-store')
   @Get('participants/:id')
   findOne(
     @Param('id') id: string,

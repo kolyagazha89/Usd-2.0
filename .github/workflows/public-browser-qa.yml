@@ -624,16 +624,18 @@ jobs:
       - name: Build exact normal candidate with every experimental role flag off
         if: matrix.mode == 'normal'
         run: |
-          env -u VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE -u VITE_USD_REGIONAL_STAFF_ACTIVE_READ_RELEASE -u VITE_USD_REGIONAL_JUDGE_INSPECTION_CREATE_RELEASE -u VITE_USD_PARTNER_EVENT_DRAFT_RELEASE -u VITE_USD_PUBLIC_CALENDAR_RELEASE -u VITE_USD_PUBLIC_PERFORMANCE_RELEASE -u VITE_USD_REGIONAL_JUDGE_MEASUREMENT_RELEASE -u VITE_USD_NATIONAL_INTAKE_PREVIEW npm run build --prefix frontend
+          env -u VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE -u VITE_USD_REGIONAL_STAFF_ACTIVE_READ_RELEASE -u VITE_USD_REGIONAL_JUDGE_INSPECTION_CREATE_RELEASE -u VITE_USD_PARTNER_EVENT_DRAFT_RELEASE -u VITE_USD_PUBLIC_CALENDAR_RELEASE -u VITE_USD_PUBLIC_PERFORMANCE_RELEASE -u VITE_USD_REGIONAL_JUDGE_MEASUREMENT_RELEASE -u VITE_USD_NATIONAL_INTAKE_PREVIEW -u VITE_USD_PARTNER_NATIONAL_STAGE_ADMIN -u VITE_USD_PARTNER_COUNTRY_TARIFF_ADMIN_RELEASE -u VITE_USD_PARTNER_NATIONAL_SEASON_ADMIN npm run build --prefix frontend
           node scripts/public-entry-budget.mjs
       - name: Build separately gated synthetic candidate with independent role flags
         if: matrix.mode == 'gated'
         env:
           VITE_USD_REGIONAL_STAFF_ACTIVE_READ_RELEASE: active-readonly-v1
           VITE_USD_REGIONAL_JUDGE_INSPECTION_CREATE_RELEASE: vehicle-inspection-create-v1
-          VITE_USD_PARTNER_EVENT_DRAFT_RELEASE: partner-event-draft-v1
+          VITE_USD_PARTNER_NATIONAL_STAGE_ADMIN: partner-national-stage-admin-v1
+          VITE_USD_PARTNER_NATIONAL_SEASON_ADMIN: partner-national-season-admin-v1
+          VITE_USD_PARTNER_COUNTRY_TARIFF_ADMIN_RELEASE: partner-country-tariff-admin-v1
         run: |
-          env -u VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE -u VITE_USD_PUBLIC_CALENDAR_RELEASE -u VITE_USD_PUBLIC_PERFORMANCE_RELEASE -u VITE_USD_REGIONAL_JUDGE_MEASUREMENT_RELEASE -u VITE_USD_NATIONAL_INTAKE_PREVIEW npm run build --prefix frontend
+          env -u VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE -u VITE_USD_PUBLIC_CALENDAR_RELEASE -u VITE_USD_PUBLIC_PERFORMANCE_RELEASE -u VITE_USD_REGIONAL_JUDGE_MEASUREMENT_RELEASE -u VITE_USD_NATIONAL_INTAKE_PREVIEW -u VITE_USD_PARTNER_EVENT_DRAFT_RELEASE npm run build --prefix frontend
           node scripts/public-entry-budget.mjs
       - name: Verify independent judge admin grant and terminal revoke
         env:
@@ -645,11 +647,21 @@ jobs:
           USD_QA_JUDGE_INSPECTION_UI: ${{ matrix.mode == 'gated' && '1' || '0' }}
           USD_QA_OUT: candidate-role-authorities/judge-recipient
         run: node scripts/regional-judge-inspection-recipient-browser-qa.mjs
-      - name: Verify partner grant, revoke, own proposals and no stage creation
+      - name: Verify partner country-admin grant, revoke, direct stages and legacy proposal retirement
         env:
-          USD_QA_PARTNER_EVENT_DRAFT_UI: ${{ matrix.mode == 'gated' && '1' || '0' }}
+          USD_QA_PARTNER_NATIONAL_STAGE_UI: ${{ matrix.mode == 'gated' && '1' || '0' }}
           USD_QA_OUT: candidate-role-authorities/partner
-        run: node scripts/partner-event-draft-browser-qa.mjs
+        run: node scripts/partner-national-stage-browser-qa.mjs
+      - name: Verify partner season direct operations and empty-history gates
+        env:
+          USD_QA_PARTNER_NATIONAL_SEASON_UI: ${{ matrix.mode == 'gated' && '1' || '0' }}
+          USD_QA_OUT: candidate-role-authorities/partner-seasons
+        run: node scripts/partner-national-season-browser-qa.mjs
+      - name: Verify partner country and stage tariffs without global or payment authority
+        env:
+          USD_QA_PARTNER_COUNTRY_TARIFF_UI: ${{ matrix.mode == 'gated' && '1' || '0' }}
+          USD_QA_OUT: candidate-role-authorities/partner-tariffs
+        run: node scripts/partner-country-tariff-browser-qa.mjs
       - name: Verify calendar remains independently authorized in combined candidate
         env:
           USD_QA_REGIONAL_READ_UI: ${{ matrix.mode == 'gated' && '1' || '0' }}
@@ -696,7 +708,7 @@ jobs:
       - name: Build exact normal candidate with every experimental role flag off
         if: matrix.mode == 'normal'
         run: |
-          env -u VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE -u VITE_USD_REGIONAL_STAFF_ACTIVE_READ_RELEASE -u VITE_USD_REGIONAL_JUDGE_INSPECTION_CREATE_RELEASE -u VITE_USD_PARTNER_EVENT_DRAFT_RELEASE -u VITE_USD_PUBLIC_CALENDAR_RELEASE -u VITE_USD_PUBLIC_PERFORMANCE_RELEASE -u VITE_USD_REGIONAL_JUDGE_MEASUREMENT_RELEASE -u VITE_USD_NATIONAL_INTAKE_PREVIEW npm run build --prefix frontend
+          env -u VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE -u VITE_USD_REGIONAL_STAFF_ACTIVE_READ_RELEASE -u VITE_USD_REGIONAL_JUDGE_INSPECTION_CREATE_RELEASE -u VITE_USD_PARTNER_EVENT_DRAFT_RELEASE -u VITE_USD_PUBLIC_CALENDAR_RELEASE -u VITE_USD_PUBLIC_PERFORMANCE_RELEASE -u VITE_USD_REGIONAL_JUDGE_MEASUREMENT_RELEASE -u VITE_USD_NATIONAL_INTAKE_PREVIEW -u VITE_USD_PARTNER_NATIONAL_STAGE_ADMIN -u VITE_USD_PARTNER_COUNTRY_TARIFF_ADMIN_RELEASE -u VITE_USD_PARTNER_NATIONAL_SEASON_ADMIN npm run build --prefix frontend
           node scripts/public-entry-budget.mjs
       - name: Build separately gated synthetic review candidate
         if: matrix.mode == 'gated'
@@ -706,19 +718,18 @@ jobs:
           VITE_USD_PARTNER_EVENT_DRAFT_RELEASE: partner-event-draft-v1
           VITE_USD_PARTNER_PROPOSAL_REVIEW_RELEASE: proposal-central-review-v1
         run: |
-          env -u VITE_USD_PUBLIC_CALENDAR_RELEASE -u VITE_USD_PUBLIC_PERFORMANCE_RELEASE -u VITE_USD_REGIONAL_JUDGE_MEASUREMENT_RELEASE -u VITE_USD_NATIONAL_INTAKE_PREVIEW npm run build --prefix frontend
+          env -u VITE_USD_PUBLIC_CALENDAR_RELEASE -u VITE_USD_PUBLIC_PERFORMANCE_RELEASE -u VITE_USD_REGIONAL_JUDGE_MEASUREMENT_RELEASE -u VITE_USD_NATIONAL_INTAKE_PREVIEW -u VITE_USD_PARTNER_NATIONAL_STAGE_ADMIN -u VITE_USD_PARTNER_COUNTRY_TARIFF_ADMIN_RELEASE -u VITE_USD_PARTNER_NATIONAL_SEASON_ADMIN npm run build --prefix frontend
           node scripts/public-entry-budget.mjs
       - name: Verify central queue, contract refusal and terminal decision without publication
         env:
           USD_QA_PARTNER_PROPOSAL_REVIEW_UI: ${{ matrix.mode == 'gated' && '1' || '0' }}
           USD_QA_OUT: candidate-partner-review/central
         run: node scripts/partner-proposal-review-browser-qa.mjs
-      - name: Verify partner recipient terminal projection and exact own proposal behavior
+      - name: Verify old proposal flag never reopens partner proposal recipient
         env:
-          USD_QA_PARTNER_EVENT_DRAFT_UI: ${{ matrix.mode == 'gated' && '1' || '0' }}
-          USD_QA_PARTNER_PROPOSAL_REVIEW_UI: ${{ matrix.mode == 'gated' && '1' || '0' }}
+          USD_QA_PARTNER_NATIONAL_STAGE_UI: '0'
           USD_QA_OUT: candidate-partner-review/recipient
-        run: node scripts/partner-event-draft-browser-qa.mjs
+        run: node scripts/partner-national-stage-browser-qa.mjs
       - name: Save synthetic proposal review acceptance screenshots
         if: always()
         uses: actions/upload-artifact@v4

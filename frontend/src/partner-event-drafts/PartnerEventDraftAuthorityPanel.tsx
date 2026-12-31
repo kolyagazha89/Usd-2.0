@@ -6,14 +6,14 @@ import type {RegionalStaffAssignment} from '../admin/regional-staff-draft-model'
 import type {AuthorityState} from '../admin/RegionalStaffCalendarAuthorityPanel';
 import {partnerEventDraftUiAvailable} from './partner-event-draft-gate';
 import {authorityActionAvailable,authorityCommand,confirmsAuthorityCommand,confirmsAuthorityHistory,parsePartnerAuthority,type AuthorityKind,type PartnerAuthority} from './partner-event-draft-model';
-type Props={userId:string;assignment:RegionalStaffAssignment|null;calendarState:AuthorityState;disabled:boolean;refreshSerial:number;onBusyChange:(busy:boolean)=>void;onDenied:()=>void};
+type Props={historicalOnly?:boolean;userId:string;assignment:RegionalStaffAssignment|null;calendarState:AuthorityState;disabled:boolean;refreshSerial:number;onBusyChange:(busy:boolean)=>void;onDenied:()=>void};
 const statusOf=(e:unknown)=>(e as {status?:number}|null)?.status;
-export default function PartnerEventDraftAuthorityPanel({userId,assignment,calendarState,disabled,refreshSerial,onBusyChange,onDenied}:Props){
+export default function PartnerEventDraftAuthorityPanel({historicalOnly=false,userId,assignment,calendarState,disabled,refreshSerial,onBusyChange,onDenied}:Props){
  const endpoint='/competition-contexts/admin/regional-staff/users/'+encodeURIComponent(userId)+'/event-draft-authority';
  const [data,setData]=useState<PartnerAuthority|null>(null),[reading,setReading]=useState(true),[busy,setBusy]=useState(false),[hidden,setHidden]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState(''),[confirm,setConfirm]=useState<AuthorityKind|null>(null);
  const mounted=useRef(false),serial=useRef(0),lock=useRef(false),denied=useRef(false),known=useRef<Exclude<PartnerAuthority,{status:'NONE'}>|null>(null);
  const cb=useRef({onBusyChange,onDenied});cb.current={onBusyChange,onDenied};
- const gate=partnerEventDraftUiAvailable();
+ const gate=!historicalOnly&&partnerEventDraftUiAvailable();
  const context=endpoint+':'+refreshSerial+':'+calendarState;
  const [resolved,setResolved]=useState('');
  const current=(n:number)=>mounted.current&&!denied.current&&serial.current===n;
@@ -26,7 +26,7 @@ export default function PartnerEventDraftAuthorityPanel({userId,assignment,calen
    if(!next||!confirmsAuthorityHistory(known.current,next))throw Error('Invalid authority history');
    if(!current(n))return null;
    if(next.status!=='NONE')known.current=next;
-   setData(next);setResolved(context);setHidden(next.status==='NONE'&&!next.preparation&&assignment?.role!=='PARTNER');return next;
+   setData(next);setResolved(context);setHidden(next.status==='NONE'&&(historicalOnly||!next.preparation&&assignment?.role!=='PARTNER'));return next;
   }catch(e){if(current(n)){
    if(statusOf(e)===401||statusOf(e)===403)deny();
    else if(statusOf(e)===404&&!known.current){setHidden(true);setResolved(context)}
@@ -62,11 +62,11 @@ export default function PartnerEventDraftAuthorityPanel({userId,assignment,calen
    }
   }finally{lock.current=false;if(mounted.current){setBusy(false);cb.current.onBusyChange(false)}}
  }
- if(hidden||visible?.status==='NONE'&&assignment?.role!=='PARTNER')return null;
+ if(hidden||visible?.status==='NONE'&&(historicalOnly||assignment?.role!=='PARTNER'))return null;
  const scope=visible?.status==='NONE'?visible.preparation:visible;
  return <section className="regional-staff-hold" aria-label="Полномочие черновиков мероприятий" aria-busy={reading||busy}>
-  <header className="regional-staff-heading"><div><h4><CalendarPlus size={17} aria-hidden/> Предложения мероприятий</h4><p className="regional-staff-muted">Отдельное право партнёра · собственные черновики</p></div><button type="button" className="secondary-button compact" disabled={disabled||reading||busy||!!confirm} onClick={()=>void read()}><RefreshCw size={14} aria-hidden/>Сверить полномочие</button></header>
-  <div className="regional-staff-note"><ShieldCheck size={17} aria-hidden/><p>Партнёр может предложить название, город и дату для своего национального сезона. Это <strong>не создание этапа</strong>, не публикация, не регистрация и не финансовые права.</p></div>
+  <header className="regional-staff-heading"><div><h4><CalendarPlus size={17} aria-hidden/> {historicalOnly?'Архив полномочий предложений':'Предложения мероприятий'}</h4><p className="regional-staff-muted">{historicalOnly?'Прежний порядок · только отзыв':'Отдельное право партнёра · собственные черновики'}</p></div><button type="button" className="secondary-button compact" disabled={disabled||reading||busy||!!confirm} onClick={()=>void read()}><RefreshCw size={14} aria-hidden/>Сверить полномочие</button></header>
+  <div className="regional-staff-note"><ShieldCheck size={17} aria-hidden/><p>{historicalOnly?'Сохранены исторические записи. Новые полномочия предложений не выдаются. Действующие записи можно отозвать.':<>Партнёр может предложить название, город и дату для своего национального сезона. Это <strong>не создание этапа</strong>, не публикация, не регистрация и не финансовые права.</>}</p></div>
   {reading&&<p role="status">Сверяем журнал полномочий…</p>}{busy&&!reading&&<p role="status">Записываем решение…</p>}
   {error&&<p role="alert" className="regional-staff-error">{error}</p>}{notice&&<p role="status" className="regional-staff-success">{notice}</p>}
   {visible&&<div className="regional-staff-current"><span className="regional-staff-caption">Последняя проверенная запись</span><strong>{visible.status==='NONE'?'Отдельное право не выдано':visible.status==='ACTIVE_DRAFT_ONLY'?'Право записано в журнале':'Право терминально отозвано'}</strong>

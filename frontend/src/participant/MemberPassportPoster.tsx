@@ -1,3 +1,6 @@
+import {useEffect,useState} from 'react';
+import {flushSync} from 'react-dom';
+import {passportCountryDetail} from '../public/athlete-country-model';
 import {getVerifiedSession} from '../api';
 import {PageSkeleton} from '../ui/PageSkeleton';
 import AchievementCardDownload, {profileRevision,type ShareCard} from '../public/AchievementCardDownload';
@@ -19,7 +22,23 @@ const posterTitleRoles=['Чемпион','Вице-чемпион','Бронзо
 const unit=(point:{unit:string;direction:string;className:string})=>
  publicResultUnit(point.unit,{name:point.className,direction:{name:point.direction}});
 
-export default function MemberPassportPoster({accountId,participantId}:{accountId:string;participantId:string}){
+export default function MemberPassportPoster(props:{accountId:string;participantId:string}){
+ const [active,setActive]=useState(()=>document.visibilityState!=='hidden'),[revision,R]=useState(0);
+ useEffect(()=>{
+  const clear=()=>flushSync(()=>setActive(false));
+  const refresh=()=>{if(document.visibilityState!=='hidden'){R(value=>value+1);setActive(true)}};
+  const pageHide=(event:PageTransitionEvent)=>{if(event.persisted)clear()};
+  const pageShow=(event:PageTransitionEvent)=>{if(event.persisted)refresh()};
+  const visibility=()=>document.visibilityState==='hidden'?clear():refresh();
+  window.addEventListener('pagehide',pageHide);window.addEventListener('pageshow',pageShow);document.addEventListener('visibilitychange',visibility);
+  window.addEventListener('usd:participant-publication-changed',refresh);window.addEventListener('usd:athlete-country-changed',refresh);
+  return()=>{window.removeEventListener('pagehide',pageHide);window.removeEventListener('pageshow',pageShow);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('usd:participant-publication-changed',refresh);window.removeEventListener('usd:athlete-country-changed',refresh)};
+ },[]);
+ // Unmounting the local preview invalidates old blobs and in-flight downloads.
+ // A restored page must fetch the current public country again.
+ return active?<MemberPassportPosterContent key={props.accountId+':'+props.participantId+':'+revision} {...props}/>:null;
+}
+function MemberPassportPosterContent({accountId,participantId}:{accountId:string;participantId:string}){
  const settings=usePublicResource<{settings?:{features?:{sportPosters?:boolean}}}>('/site-settings/public?view=site');
  const enabled=settings.data?.settings?.features?.sportPosters===true;
  const profilePath='/participants/'+encodeURIComponent(participantId);
@@ -54,7 +73,7 @@ function OwnerPosterData({entity,profilePath,confirmOwner}:{entity:any;profilePa
   return point&&point.stageId===award.stage.id&&point.classId===award.class.id?point.carId||null:null;
  };
  const shareCards: ShareCard[] = [
-  {id:'passport',title:'Спортивный паспорт',detail:[entity.city,entity.team].filter(Boolean)},
+  {id:'passport',title:'Спортивный паспорт',detail:[passportCountryDetail(entity.representedCountry),entity.city,entity.team].filter(Boolean)},
   ...sportCards.results,
   ...sportCards.seasons,
   ...titles.rows.filter(row=>row.participantId===entity.id&&row.place>=1&&row.place<=3).map(row=>({

@@ -81,7 +81,7 @@ export default function PartnerProposalReviewPage({PageFrame}:{PageFrame:Compone
   finally{locked.current=false;if(live.current){setBusy(false);if(!current(n)&&!lost.current&&document.visibilityState!=='hidden')setEpoch(v=>v+1)}}
  }
  function chooseSeries(v:string){serial.current++;resetDetail();setQueue(null);setCursor(null);setSeasonId('');setSeasonPage(1);setSeries(v);setError('');setNotice('')}
- return <PageFrame title="Предложения партнёров" subtitle="Центральное рассмотрение национальных мероприятий">
+ return <PageFrame title="Архив предложений" subtitle="Прежний порядок, только исторические заявки">
  <div className="proposal-review">
  <section className="panel proposal-review-intro"><div><span className="eyebrow"><ClipboardCheck size={16}/> ЦЕНТРАЛЬНОЕ РАССМОТРЕНИЕ</span><h2>Очередь предложений</h2><p>Проверяйте заявки по стране и сезону. Одобрение создаёт только черновик этапа. Публикация, регистрация и финансовые операции недоступны.</p></div><button type="button" className="secondary-button compact" disabled={busy||loading||denied||!!unresolved} onClick={()=>{clear();setEpoch(n=>n+1)}}><RefreshCw size={15}/>Обновить контекст</button></section>
  {denied?<section className="panel" role="alert">Доступ не подтверждён. Войдите заново.</section>:<>

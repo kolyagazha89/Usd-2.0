@@ -1,0 +1,21 @@
+# Partner country administration: direct stage workspace
+
+Approved product requirement, 31 December 2026: a partner is an administrator of the assigned national country, not an applicant requiring approval from central staff. The UI now separates actual national stage administration from former proposals and never exposes the global CMS/admin shell to a scoped participant.
+
+## Current verified vertical slice
+
+- Current role: direct creation of a real unpublished DRAFT stage and editing of a server-marked editable national DRAFT; existing published/completed/cancelled or historical rows are visibly read-only. This is not a proposal and no central approval is required.
+- The independent build gate is `VITE_USD_PARTNER_NATIONAL_STAGE_ADMIN=partner-national-stage-admin-v1`, with regional calendar gate also required. LAN is denied. These flags are presentation gates only.
+- Backend contract: `GET/POST /competition-contexts/partner/stages`; `GET/PATCH /competition-contexts/partner/stages/:id`. Country, series and actor are not accepted from caller input: the server derives them from active assignment. The list projection requires the exact capability, foreign national scope, explicit `publishAuthorized:false` and `globalAuthority:false`, exact seasons/stages and editable flags. No action exposes registration/payment/publication until those capabilities are implemented and independently validated.
+- Entry appears only after genuine authenticated calendar PARTNER read and exact independently verified direct-stage scope. Former URL `/participant/partner-event-drafts` now opens the same direct-stage workspace, if enabled. No proposal creation or central queue in the normal recipient path.
+- Create body contains authorized active season, operation UUID, name, optional city, civil date. Edit reads exact same stage before opening form, uses UTC revision CAS. One-shot writes; acknowledgement requires exact operation, fields, stage identity and new monotonic revision, then fresh list confirms. A missing/malformed acknowledgment never causes an automatic retry or a guessed success. The user must check the actual list before another write.
+- Private data is purged on session expiry, hidden tab, account/route changes and persisted browser snapshots; on restore independently read rights again. Query parameters cannot alter the scope.
+- In the central account card, the separate `national-stage-admin-authority` grant/revoke panel verifies the existing target assignment/ledger and exact preparation, with user confirmation and session revocation. Read-back after POST verifies exact receipt lineage and current authority. Prior proposal authority records are preserved in a revoke-only panel; no new proposal grant UI. Central history review is separately gated and cannot block direct country operations.
+- Stage operation audit history is preserved and actor identity can be anonymized on account erasure. Deletion review text describes these consequences.
+- Light, high-contrast operational surface for use at competitions outdoors; scoped stylesheet `partner-national-admin-light.css` reused by independent partner workspaces, public website and ordinary member cabinet untouched.
+
+## Verification
+
+Pure tests: `frontend/test/partner-national-stage.test.mjs`, `frontend/test/partner-national-stage-authority.test.mjs`; historical proposal parser, calendar and busy-lane checks retained. Browser QA: `scripts/partner-national-stage-browser-qa.mjs` uses synthetic API fixtures, actual built app routes, and both Chromium and WebKit across the existing 375/390/430/768/1024/1440/1920 matrix, independently gated and normal. Tests cover no-profile participant calendar entry, direct stage creation/edit, CAS, ambiguous commit without duplicate, read-only stage, historical authority revoke visibility, exact central grant/revoke, BFCache/denial and rejection of forged query. The normal/legacy archive job explicitly proves old proposal flags cannot expose the former recipient route.
+
+This is source-only with release gates disabled; no actual country grant, activation, real stage or live data written by frontend tests. Further national publication/registration/results/fee/lifecycle work is separate. Do not equate this slice with the complete approved regional-admin product.

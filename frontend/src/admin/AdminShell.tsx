@@ -38,7 +38,7 @@ const nav = [
  {workspace:'events',label:'Результаты',path:'/admin/results',icon:Trophy,roles:['ADMIN']},
  {workspace:'events',label:'Сезоны',path:'/admin/seasons',icon:CalendarDays,roles:['ADMIN']},
  {workspace:'events',label:'Проверка региональной регистрации',path:intakeRoute,icon:ClipboardCheck,roles:['ADMIN']},
- {workspace:'events',label:'Предложения партнёров',path:reviewRoute,icon:ClipboardCheck,roles:['ADMIN']},
+ {workspace:'events',label:'Архив предложений',path:reviewRoute,icon:ClipboardCheck,roles:['ADMIN']},
  {workspace:'events',label:'Страны и тарифы участия',path:'/admin/country-tariffs',icon:Flag,roles:['ADMIN']},
  {workspace:'events',label:'Классы',path:'/admin/classes',icon:Gauge,roles:['ADMIN']},
  {workspace:'events',label:'Дисквалификации',path:'/admin/disqualifications',icon:AlertTriangle,roles:['ADMIN']},

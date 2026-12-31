@@ -11,7 +11,7 @@
     "results/results.controller.ts": "c8eb40138f518e42ffa200a4b6b67a2dc45d7a25f99f6782ce72e3eb3ef93d50",
     "results/results.service.ts": "10af530f5986af361119a8b5492de9869726e196187ae5c8f5d3c35f0e6b0f60",
     "results/results.module.ts": "261abfb4a9d46f37306327639fbec42d207aa4fbdafc840b19a838ffd1d50adc",
-    "auth/roles.guard.ts": "b21782a019e44cf37e4ae541f7df947a006b1395e822794f563335089a910216",
+    "auth/roles.guard.ts": "ff644e62954e7fb1dd5812cded731eda612a8ec3c61c62acb204c07e5cad890b",
     "auth/jwt-auth.guard.ts": "9a581c14604daf8e68e152fcd580bf764982aff8360285e9ef265f2ef3f3113f",
     "auth/venue-route-policy.ts": "13a64400ba37f2a9029707a7d1a66a3934cff69d40612b8ea86537f7c9d49aa6",
     "common/sporting-scope.ts": "60a0d3d272e4a38cb57a877ba434237b923480d4e93f1cd4fb78984b271c6e20",

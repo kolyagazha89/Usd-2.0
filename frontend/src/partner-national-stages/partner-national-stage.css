@@ -1,0 +1,13 @@
+.national-stage-workspace .national-stage-notice{
+ display:flex;align-items:flex-start;gap:8px;
+ margin:0;padding:10px 12px;border-left:3px solid var(--ui-accent-text,#fa526f);
+ background:rgba(125,132,147,.08);font-size:13px;line-height:1.55
+}
+.national-stage-notice svg{flex:none;margin-top:2px;color:var(--ui-accent-text,#fa526f)}
+.national-stage-readonly{font-size:12px;line-height:1.4;color:var(--ui-muted,#a6afbb)}
+@media(max-width:600px){
+ body .national-stage-workspace.usd-member .partner-draft-intro .participant-section-head{flex-wrap:nowrap;gap:8px;align-items:center!important}
+ .national-stage-workspace .partner-draft-intro .participant-section-head>div{min-width:0;flex:1}
+ .national-stage-workspace .partner-draft-intro .participant-section-head>button{flex:none;padding:0;width:44px;height:44px;min-width:44px;justify-content:center}
+ .national-stage-refresh-label{display:none}
+}

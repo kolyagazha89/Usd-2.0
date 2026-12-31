@@ -147,6 +147,7 @@ model User {
   resultsCreated           Result[]             @relation("ResultCreatedBy")
   resultsVerified          Result[]             @relation("ResultVerifiedBy")
   participant              Participant?             @relation(fields: [participantId], references: [id])
+  athleteCountryRepresentations AthleteCountryRepresentation[]
   assistantRequestsCreated  AssistantRequest[]      @relation("AssistantRequestCreatedBy")
   assistantRequestsApproved AssistantRequest[]      @relation("AssistantRequestApprovedBy")
   adminNotificationReads   AdminNotificationRead[]
@@ -184,6 +185,7 @@ model Participant {
   publicationRestrictions String? @db.VarChar(4000)
   legacyId          String?            @unique
   historicalAlias   String?            // Original name in archival Results when legal identity is unknown
+  athleteCountryRepresentation AthleteCountryRepresentation?
   createdAt         DateTime           @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime           @updatedAt @db.Timestamptz(3)
   birthDate         DateTime?          @db.Date
@@ -781,6 +783,7 @@ model Country {
   currencyExponent     Int?
   locales              String[]                @default([])
   isEnabled            Boolean                 @default(false)
+  athleteCountryRepresentations AthleteCountryRepresentation[]
   nationalSeries       CompetitionSeries?
   hostedStages         Stage[]
   eligibleSeasons      SeasonEligibleCountry[]
@@ -792,6 +795,24 @@ model Country {
   entryFeeTariffOperations EntryFeeTariffOperation[]
 
   @@unique([code, currencyCode, currencyExponent], map: "Country_entry_fee_currency_key")
+}
+
+// Voluntary sporting affiliation, independent from physical host, eligibility,
+// car registration and citizenship. No inferred legacy backfill.
+model AthleteCountryRepresentation {
+  participantId String @id
+  userId String
+  countryCode String @db.VarChar(2)
+  revision String @db.Uuid
+  declaredAt DateTime @db.Timestamptz(3)
+  publicConsentAt DateTime? @db.Timestamptz(3)
+  publicConsentVersion String?
+  participant Participant @relation(fields: [participantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  country Country @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userId])
+  @@index([countryCode])
 }
 
 model CompetitionSeries {

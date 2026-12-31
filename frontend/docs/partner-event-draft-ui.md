@@ -1,4 +1,6 @@
-# Partner proposal workspace and independent authority (release HOLD)
+# Historical partner proposal workspace (superseded)
+
+Owner correction 31 December 2026: partners administer their national country directly. The old proposal entry is no longer mounted, the former recipient URL resolves to the new direct stage workspace, and historical authority records are revoke-only in the central user card. The central legacy proposal archive remains an independently gated historical workspace. See [Partner national stage administration](partner-national-stage-admin-ui.md). The description below records the prior prototype, not a workflow to activate.
 
 The new UI is an isolated **proposal** capability. It never writes a Stage, publishes anything, registers a participant or handles finance/global operations. New grant and recipient UI require both exact build gates: `VITE_USD_PARTNER_EVENT_DRAFT_RELEASE=partner-event-draft-v1` and existing `VITE_USD_REGIONAL_STAFF_ACTIVE_READ_RELEASE=active-readonly-v1`. LAN denied. Build flags never grant server authority. Terminal revoke of a recorded proposal grant remains available to central admin even if build/server release is off.
 

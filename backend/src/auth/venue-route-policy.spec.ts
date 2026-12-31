@@ -38,6 +38,7 @@ describe('venue API is a subset of production administration',()=>{
    ['ParticipantsController','PATCH','/participants/me'],
    ['ParticipantsController','POST','/participants/me/cars'],
    ['ParticipantsController','PATCH','/participants/me/publication-consent'],
+   ['ParticipantsController','PATCH','/participants/me/represented-country'],
    ['ParticipantsController','POST','/participants/me/usd-id/rotate'],
    ['ParticipantsController','POST','/participants/participant-id/cars'],
    ['ParticipantsController','DELETE','/participants/participant-id'],

@@ -28,6 +28,7 @@ import {ResultsService} from '../src/results/results.service';
 import {ResultDeletionService} from '../src/results/result-deletion.service';
 import {BassRaceTextImportService} from '../src/results/bassrace-text-import.service';
 import {AdminDeletionService} from '../src/admin-deletion/admin-deletion.service';
+import {AdminDeletionController} from '../src/admin-deletion/admin-deletion.controller';
 import {RecordsService} from '../src/records/records.service';
 import {ResultsRankingService} from '../src/results/results-ranking.service';
 import {MediaService} from '../src/media/media.service';
@@ -72,7 +73,7 @@ suite('direct country-partner admin capability actual HTTP / auth / PG18',()=>{
   await db.regionalStaffAssignmentDraft.create({data:{userId:kz,role:'PARTNER',countryCode:'KZ',seriesCode:'KZ',stageId:null,revision:revKz}});
   jwt=new JwtService({secret:'disposable-partner-event-fixture-secret'});const authService=new AuthService(db,jwt,{} as never),never=()=>{throw Error('unauthorized handler was invoked');};
   deletion=new AdminDeletionService(db,new RecordsService(db),new ResultsRankingService(db),new MediaService(db));
-  const mod=await Test.createTestingModule({controllers:[CountryPartnerStagesController,PartnerEventDraftController,RegionalStaffActiveReadController,RegionalStaffActivationHoldController,AuthController,CompetitionContextsController,EntryFeeAdminController,ResultsController],providers:[{provide:PrismaService,useValue:db},{provide:AuthService,useValue:authService},{provide:CompetitionContextsService,useValue:{adminCatalog:never,createScopedStageDraft:never}},{provide:EntryFeeAdminService,useValue:{countries:never}},{provide:ResultsService,useValue:{findByStageAdmin:never,create:never}},{provide:ResultDeletionService,useValue:{}},{provide:BassRaceTextImportService,useValue:{preview:never}}]}).compile();
+  const mod=await Test.createTestingModule({controllers:[AdminDeletionController,CountryPartnerStagesController,PartnerEventDraftController,RegionalStaffActiveReadController,RegionalStaffActivationHoldController,AuthController,CompetitionContextsController,EntryFeeAdminController,ResultsController],providers:[{provide:AdminDeletionService,useValue:deletion},{provide:PrismaService,useValue:db},{provide:AuthService,useValue:authService},{provide:CompetitionContextsService,useValue:{adminCatalog:never,createScopedStageDraft:never}},{provide:EntryFeeAdminService,useValue:{countries:never}},{provide:ResultsService,useValue:{findByStageAdmin:never,create:never}},{provide:ResultDeletionService,useValue:{}},{provide:BassRaceTextImportService,useValue:{preview:never}}]}).compile();
   app=mod.createNestApplication();const reflector=mod.get(Reflector);app.useGlobalGuards(new JwtAuthGuard(jwt,reflector,db),new RolesGuard(reflector,db));app.useGlobalPipes(new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true}));await app.init();await app.listen(0,'127.0.0.1');
   for(const id of [admin,admin2,a,b,judge,outsider,kz])await login(id);
  });
@@ -142,6 +143,17 @@ suite('direct country-partner admin capability actual HTTP / auth / PG18',()=>{
   created=result.find(r=>r.status===200)!.body;
   await expect(db.$executeRaw`UPDATE "CountryPartnerStageOperation" SET name='Illegal' WHERE "stageId"=${created.id}`).rejects.toThrow();
   await expect(db.stage.delete({where:{id:created.id}})).rejects.toThrow();
+  const deletionPath='/admin/permanent-deletion/stage/'+created.id;
+  const originalGate=process.env[COUNTRY_PARTNER_ADMIN_GATE];
+  try{
+   for(const gate of [originalGate,undefined]){
+    if(gate===undefined)delete process.env[COUNTRY_PARTNER_ADMIN_GATE];else process.env[COUNTRY_PARTNER_ADMIN_GATE]=gate;
+    const blocked=await auth(req().get(deletionPath)).expect(409);
+    expect(blocked.body.message).toContain('неизменяемым журналом');
+   }
+  }finally{if(originalGate===undefined)delete process.env[COUNTRY_PARTNER_ADMIN_GATE];else process.env[COUNTRY_PARTNER_ADMIN_GATE]=originalGate;}
+  await auth(req().get(deletionPath),a).expect(403);
+  expect(await db.stage.findUnique({where:{id:created.id}})).not.toBeNull();
  });
  it('audit failure rolls back the actual Stage and the command receipt; global role routes remain forbidden',async()=>{
   const before=await counts(),input=createInput('Audit rollback');

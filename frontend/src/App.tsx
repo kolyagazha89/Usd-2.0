@@ -1,5 +1,8 @@
 import {regionalCalendarPath} from './regional-calendar/regional-calendar-model';
 import {partnerEventDraftPath} from './partner-event-drafts/partner-event-draft-model';
+import {partnerNationalStagesPath} from './partner-national-stages/partner-national-stage-model';
+import {partnerSeasonPath} from './partner-seasons/partner-season-model';
+import {partnerTariffPath} from './partner-tariffs/partner-tariff-model';
 import {canonicalWikiPath} from './wiki/wiki-route-model';
 import {publicQueryNavigationEvent} from './public/use-public-query';
 import {allowJudgingExit,allowJudgingHistoryChange,routeState} from './navigation/judgingExit';
@@ -27,7 +30,9 @@ const StudioPreviewRoute=lazy(()=>import('./studios/StudioPreviewRoute'));
 const StudioWriterRoute=lazy(()=>import('./studios/StudioWriterRoute'));
 const JournalWriterPage=lazy(()=>import('./garage-journal/JournalWriterPage').then(m=>({default:m.JournalWriterPage})));
 const ParticipantPortal=lazy(()=>import('./StaffPortal').then(m=>({default:m.ParticipantPortal})));
-const PartnerEventDraftWorkspace=lazy(()=>import('./partner-event-drafts/PartnerEventDraftWorkspace'));
+const PartnerNationalStageWorkspace=lazy(()=>import('./partner-national-stages/PartnerNationalStageWorkspace'));
+const PartnerSeasonWorkspace=lazy(()=>import('./partner-seasons/PartnerSeasonWorkspace'));
+const PartnerTariffWorkspace=lazy(()=>import('./partner-tariffs/PartnerTariffWorkspace'));
 const RegionalCalendarWorkspace=lazy(()=>import('./regional-calendar/RegionalCalendarWorkspace'));
 const LoginScreen=lazy(()=>import('./PublicAccount').then(m=>({default:m.LoginScreen})));
 const EmailVerificationPage=lazy(()=>import('./PublicAccount').then(m=>({default:m.EmailVerificationPage})));
@@ -180,7 +185,9 @@ export default function App(){
  if(writerTarget&&writerIdentity)return bootRoute(path,<JournalWriterPage target={writerTarget} user={writerIdentity}
   sessionExpired={!user} close={closeJournalWriter} seed={writerSeed?.path===path&&writerSeed.account===writerIdentity.id?writerSeed.input:undefined}/>);
  if(!user){if(/^\/participant(?:\/|\?|$)/.test(path))return <RouteBootSkeleton path={path}/>;if(path.startsWith('/login')||path.startsWith('/admin'))return bootRoute('/login',<LoginScreen onLogin={async(e,p)=>{const loggedInUser=await login(e,p);setUser(loggedInUser);const next=new URLSearchParams(path.split('?')[1]??'').get('next');go(accountLanding(loggedInUser,next,path.startsWith('/admin')))}}/>);return withInstallHint(path,!!user,<PublicSite path={path} go={go} user={user}/>,privacyNotice);}
- if(accountAction===partnerEventDraftPath)return bootRoute(path,<PartnerEventDraftWorkspace key={user.id+path} user={user} path={path} go={go} onLogout={async()=>{const signingOut=logout();setUser(null);await signingOut}}/>);
+ if(accountAction===partnerEventDraftPath||accountAction===partnerNationalStagesPath)return bootRoute(path,<PartnerNationalStageWorkspace key={user.id+path} user={user} path={path} go={go} onLogout={async()=>{const signingOut=logout();setUser(null);await signingOut}}/>);
+ if(accountAction===partnerSeasonPath)return bootRoute(path,<PartnerSeasonWorkspace key={user.id+path} user={user} path={path} go={go} onLogout={async()=>{const signingOut=logout();setUser(null);await signingOut}}/>);
+ if(accountAction===partnerTariffPath)return bootRoute(path,<PartnerTariffWorkspace key={user.id+path} user={user} path={path} go={go} onLogout={async()=>{const signingOut=logout();setUser(null);await signingOut}}/>);
  if(accountAction===regionalCalendarPath)return bootRoute(path,<RegionalCalendarWorkspace key={user.id+path} user={user} path={path} go={go} onLogout={async()=>{const signingOut=logout();setUser(null);await signingOut}}/>);
  if(/^\/participant(?:\/|\?|$)/.test(path)||(path.startsWith('/admin')&&!hasAdminPanelAccess(user))){
   const memberPath=path.startsWith('/admin')?'/participant':path;

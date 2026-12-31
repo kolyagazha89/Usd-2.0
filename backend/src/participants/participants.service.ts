@@ -23,6 +23,8 @@ import { isValidInternationalPhone, isValidRegistrationPlate } from './profile-v
 import {queryPublicDirectory,type DirectoryQuery} from './public-directory';
 import { assertVehicleCatalogSelection } from './vehicle-catalog-validation';
 import { publicOwnedStudios } from './public-studio-ownership';
+import {athleteCountryFeatureEnabled,athleteCountryRepresentationSelect,ownAthleteCountry,publicAthleteCountry} from './athlete-country-representation';
+import {readOwnAthleteCountry,changeOwnAthleteCountry} from './athlete-country-owner';
 
 const publicDirectorySelect = {
         id: true,
@@ -313,6 +315,7 @@ export class ParticipantsService {
   // =========================================================
 
   async findOne(id: string) {
+    const countryEnabled=athleteCountryFeatureEnabled();
     // Canonicalize historical public IDs without recursion or disclosing the alias row.
     const alias=await this.prisma.participantMergeRedirect?.findUnique({
       where:{sourceId:id},select:{targetId:true},
@@ -337,7 +340,8 @@ export class ParticipantsService {
           publicationConsentVersion: true,
           publicationRestrictions: true,
           mergeAsSource: { select: { targetId: true } },
-          user: {select: {isActive:true,studioApplications:{where:{state:'ACCEPTED',partnerId:{not:null}},take:1,select:{id:true}}}},
+          ...(countryEnabled?{birthDate:true,athleteCountryRepresentation:{select:athleteCountryRepresentationSelect}}:{}),
+          user: {select: {isActive:true,...(countryEnabled?{id:true,emailVerifiedAt:true}:{}),studioApplications:{where:{state:'ACCEPTED',partnerId:{not:null}},take:1,select:{id:true}}}},
           disqualifications: {where: {status: 'ACTIVE'}, select: {scope: true, stageId: true, seasonId: true}},
 
           cars: {
@@ -585,7 +589,7 @@ export class ParticipantsService {
 
     const { mergeAsSource: _mergedAlias, publicationConsent: _c,
       publicationConsentAt: _at, publicationConsentVersion: _v,
-      publicationRestrictions: _restrictions, disqualifications, user, registrations: _rawRegistrations, ...publicParticipant } = participant!;
+      publicationRestrictions: _restrictions, disqualifications, user, birthDate: _birthDate, athleteCountryRepresentation: _representation, registrations: _rawRegistrations, ...publicParticipant } = participant!;
     const ownedStudios = user?.isActive && user.studioApplications.length
       ? await publicOwnedStudios(this.prisma, canonicalId) : [];
     const showCars = mayPublish(participant, 'car', version);
@@ -593,6 +597,7 @@ export class ParticipantsService {
     const sportAwardsVisible = mayPublish(participant, 'results', version);
     return {
       ...publicParticipant,
+      ...(countryEnabled?{representedCountry:publicAthleteCountry(participant,version)}:{}),
       ownedStudios,
       sportAwardsVisible,
       team: mayPublish(participant, 'team', version) ? participant!.team : null,
@@ -694,6 +699,7 @@ export class ParticipantsService {
   // =========================================================
 
   async findMe(request: AuthenticatedRequest) {
+    const countryEnabled=athleteCountryFeatureEnabled();
     const user =
       await this.getAuthenticatedUser(request);
 
@@ -720,6 +726,7 @@ export class ParticipantsService {
           birthDate: true,
           city: true,
           isPublic: true,
+          ...(countryEnabled?{athleteCountryRepresentation:{select:athleteCountryRepresentationSelect}}:{}),
 
           user: {
             select: {
@@ -787,9 +794,10 @@ export class ParticipantsService {
       );
     }
 
+    const {athleteCountryRepresentation: _representation,...privateParticipant}=participant;
     return {
       hasProfile: true,
-      participant,
+      participant:{...privateParticipant,...(countryEnabled?{representedCountry:ownAthleteCountry(participant,user.id)}:{})},
     };
   }
 
@@ -959,6 +967,9 @@ export class ParticipantsService {
   // =========================================================
   // UPDATE CURRENT PARTICIPANT
   // =========================================================
+
+  readMyRepresentedCountry(request:AuthenticatedRequest){return readOwnAthleteCountry(this.prisma,request);}
+  changeMyRepresentedCountry(request:AuthenticatedRequest,body:unknown){return changeOwnAthleteCountry(this.prisma,request,body);}
 
   /** The account owner makes nine independent, versioned opt-in decisions. */
   async getPublicationConsent(request: AuthenticatedRequest) {

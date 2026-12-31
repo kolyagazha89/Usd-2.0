@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {parseNationalStageAuthority,authorityActionAvailable,nationalAuthorityCommand,confirmsAuthorityCommand,confirmsAuthorityHistory} from '../src/partner-national-stages/partner-national-stage-authority-model.ts';
+const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),hash='a'.repeat(64),userId='partner';
+const flags={capability:'OWN_NATIONAL_STAGE_ADMIN_V1',stageCreationAuthorized:false,publishAuthorized:false,financialAuthority:false,globalAuthority:false};
+const preparation={countryCode:'KZ',seriesCode:'USD_KZ',calendarOperationId:uuid(1),calendarReceiptDigest:hash,draftRevision:uuid(2),policyDigest:hash};
+const assignment={role:'PARTNER',countryCode:'KZ',seriesCode:'USD_KZ',stageId:null,revision:uuid(2)};
+const none={status:'NONE',userId,releaseEnabled:true,preparation,currentAuthority:'NOT_EVALUATED',...flags};
+const active={...flags,status:'ACTIVE_COUNTRY_ADMIN',userId,operationId:uuid(3),generation:1,previousOperationId:null,previousReceiptDigest:null,...preparation,activationReleaseSha:'a'.repeat(40),receiptDigest:hash,revokedSessionCount:2,replayed:false,releaseEnabled:true,currentAuthority:'NOT_EVALUATED',preparation:null};
+const activeRead={...active,currentAuthority:'ELIGIBLE',stageCreationAuthorized:true};
+const revoked={...active,status:'REVOKED_COUNTRY_ADMIN',generation:2,operationId:uuid(4),previousOperationId:uuid(3),previousReceiptDigest:hash,receiptDigest:'b'.repeat(64)};
+test('central authority never grants global, publication or financial rights',()=>{
+ assert.ok(parseNationalStageAuthority(none,userId,'GET'));
+ assert.ok(parseNationalStageAuthority(active,userId,'POST'));
+ assert.ok(parseNationalStageAuthority(activeRead,userId,'GET'));
+ for(const patch of [{stageCreationAuthorized:false},{publishAuthorized:true},{financialAuthority:true},{globalAuthority:true},{countryCode:'RU'},{seriesCode:'INT'},{userId:'other'},{capability:'OWN_NATIONAL_EVENT_PROPOSAL_DRAFT_V1'},{currentAuthority:'STALE'}]) assert.equal(parseNationalStageAuthority({...activeRead,...patch},userId,'GET'),null);
+ assert.equal(parseNationalStageAuthority(activeRead,userId,'POST'),null);
+});
+test('grant requires eligible fresh country assignment; regrant requires prior receipt; revoke remains explicit',()=>{
+ const first=parseNationalStageAuthority(none,userId,'GET');
+ assert.ok(authorityActionAvailable(first,assignment,'ACTIVE_COUNTRY_ADMIN',true));
+ for(const mismatch of [null,{...assignment,role:'JUDGE'},{...assignment,countryCode:'BY'},{...assignment,revision:uuid(9)}])assert.equal(authorityActionAvailable(first,mismatch,'ACTIVE_COUNTRY_ADMIN',true),false);
+ assert.equal(authorityActionAvailable(first,assignment,'ACTIVE_COUNTRY_ADMIN',false),false);
+ const grant=nationalAuthorityCommand(first,assignment,'ACTIVE_COUNTRY_ADMIN',uuid(3),true);
+ assert.deepEqual(grant,{kind:'ACTIVE_COUNTRY_ADMIN',operationId:uuid(3),expectedGeneration:0,previousOperationId:null,previousReceiptDigest:null,calendarOperationId:uuid(1),calendarReceiptDigest:hash,draftRevision:uuid(2),policyDigest:hash});
+ assert.ok(confirmsAuthorityCommand(parseNationalStageAuthority(active,userId,'POST'),grant,first));
+ const read=parseNationalStageAuthority(activeRead,userId,'GET');
+ assert.ok(authorityActionAvailable(read,null,'REVOKED_COUNTRY_ADMIN',false));
+ const revoke=nationalAuthorityCommand(read,null,'REVOKED_COUNTRY_ADMIN',uuid(4),false);
+ assert.ok(confirmsAuthorityCommand(parseNationalStageAuthority(revoked,userId,'POST'),revoke,read));
+ const revRead=parseNationalStageAuthority({...revoked,currentAuthority:'REVOKED',preparation},userId,'GET');
+ const regrant=nationalAuthorityCommand(revRead,assignment,'ACTIVE_COUNTRY_ADMIN',uuid(5),true);
+ assert.equal(regrant.expectedGeneration,2);assert.equal(regrant.previousOperationId,revoked.operationId);assert.equal(regrant.previousReceiptDigest,revoked.receiptDigest);
+ assert.equal(confirmsAuthorityHistory(read,first),false);assert.equal(confirmsAuthorityHistory(read,revRead),true);
+});

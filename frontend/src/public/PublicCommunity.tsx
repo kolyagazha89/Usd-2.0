@@ -14,6 +14,7 @@ import {garageFeedLink,garageFeedPage} from '../garage-journal/journal-api';
 import {PublicReadError} from './PremiumUI';
 import {PageSkeleton} from '../ui/PageSkeleton';
 import {useEffect,useRef,useState} from 'react';
+import {flushSync} from 'react-dom';
 import {AthleteCatalog,AthletePassport,Progress} from './AthletePassport';
 import {GarageCarDetail} from './AthleteGarage';
 import {ConfigurationTimeline} from './SportInsights';
@@ -63,8 +64,36 @@ function PublicCarPassport({car,accountId,showEquipment,journalFirst}:{car:any;a
 
 export default function PublicCommunity({path,go,settings,accountId,loadingSettings=false,settingsFailed=false,wikiStatus='idle',wikiRetry,legacyWikiCandidate=false,studioReaderPending=false,studioCompact=false,studioCatalogue,studioPortfolio,retryStudioCatalogue}:{path:string;go:(path:string)=>void;settings:any;accountId?:string;loadingSettings?:boolean;settingsFailed?:boolean;wikiStatus?:'idle'|'pending'|'ready'|'off'|'failed';wikiRetry?:()=>void;legacyWikiCandidate?:boolean;studioReaderPending?:boolean;studioCompact?:boolean;studioCatalogue?:StudioCatalogPage;studioPortfolio?:{protocol:1;pageSize:24};retryStudioCatalogue?:()=>void}){
  const segments=path.split('?')[0].split('/').filter(Boolean),kind=segments[0];let id='';try{id=decodeURIComponent(segments[1]??'')}catch{/* invalid share link */}
- const [entity,E]=useState<any>(null),[loading,L]=useState(()=>['participants','cars'].includes(kind)&&Boolean(id)),[error,F]=useState(''),[retry,R]=useState(0);
- useEffect(()=>{E(null);F('');if(!['participants','cars'].includes(kind)||!id){L(false);return;}let active=true;L(true);const url=kind==='cars'&&id?'/cars/'+encodeURIComponent(id):kind==='participants'&&id?'/participants/'+encodeURIComponent(id):'/participants';apiGet<any>(url).then(r=>{if(!active)return;E(r?.data??r)}).catch(e=>{if(active&&!(id&&['participants','cars'].includes(kind)&&(e as {status?:number})?.status===404))F((kind==='participants'?'Не удалось загрузить профиль.':'Не удалось загрузить автомобиль.')+' Проверьте соединение и попробуйте ещё раз.')}).finally(()=>{if(active)L(false)});return()=>{active=false}},[kind,id,retry]);
+ const entityKey=JSON.stringify([kind,id]);
+ const [entity,E]=useState<any>(null),[loadedEntityKey,K]=useState(''),[loading,L]=useState(()=>['participants','cars'].includes(kind)&&Boolean(id)),[error,F]=useState(''),[retry,R]=useState(0);
+ useEffect(()=>{
+  let active=true,generation=0;
+  const profile=kind==='participants'&&Boolean(id);
+  const clear=()=>{generation++;E(null);K(entityKey);F('');L(true)};
+  const reload=()=>{
+   clear();
+   if(!['participants','cars'].includes(kind)||!id){L(false);return}
+   if(profile&&document.visibilityState==='hidden')return;
+   const ticket=generation,url=(kind==='cars'?'/cars/':'/participants/')+encodeURIComponent(id);
+   void apiGet<any>(url).then(r=>{if(active&&ticket===generation)E(r?.data??r)})
+    .catch(e=>{if(active&&ticket===generation&&(e as {status?:number})?.status!==404)F((profile?'Не удалось загрузить профиль.':'Не удалось загрузить автомобиль.')+' Проверьте соединение и попробуйте ещё раз.')})
+    .finally(()=>{if(active&&ticket===generation)L(false)});
+  };
+  // Country representation and profile permission may be withdrawn while the
+  // document is backgrounded or frozen in history. Do not retain old identity.
+  const hidden=()=>flushSync(clear);
+  const pageHide=(event:PageTransitionEvent)=>{if(event.persisted)hidden()};
+  const pageShow=(event:PageTransitionEvent)=>{if(event.persisted)reload()};
+  const visibility=()=>{if(document.visibilityState==='hidden')hidden();else reload()};
+  if(profile){
+   window.addEventListener('pagehide',pageHide);window.addEventListener('pageshow',pageShow);
+   document.addEventListener('visibilitychange',visibility);
+   window.addEventListener('usd:participant-publication-changed',reload);window.addEventListener('usd:athlete-country-changed',reload);
+  }
+  reload();return()=>{active=false;generation++;
+   if(profile){window.removeEventListener('pagehide',pageHide);window.removeEventListener('pageshow',pageShow);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('usd:participant-publication-changed',reload);window.removeEventListener('usd:athlete-country-changed',reload)}
+  };
+ },[kind,id,retry,entityKey]);
  const params=new URLSearchParams(path.split('?')[1]??''),showGarage=params.get('feed')==='garage',following=showGarage&&params.get('view')==='following';
  const studioRoute=kind==='usd-pro'||params.get('view')==='studios';
  const studioProject=studioWorkRoute(path);
@@ -83,7 +112,7 @@ export default function PublicCommunity({path,go,settings,accountId,loadingSetti
  const wiki=news.filter(row=>row.wiki) as WikiArticle[],official=news.filter(row=>!row.wiki);
  if(settingsFailed&&['news','wiki','partners','usd-pro','contacts','documents'].includes(kind)&&!(kind==='documents'&&id))return null;
  if(loadingSettings&&['news','wiki','partners','usd-pro','contacts'].includes(kind))return <PageSkeleton layout={kind==='news'&&id?'news-detail':'cards'} label="Загружаем страницу"/>;
- if(loading)return <PageSkeleton layout={kind==='participants'?(id?'athlete-profile':'athlete-catalog'):kind==='teams'?(id?'team-profile':'team-catalog'):id?'profile':'cards'} label="Загружаем страницу"/>;
+ if(loading||Boolean(id)&&['participants','cars'].includes(kind)&&loadedEntityKey!==entityKey)return <PageSkeleton layout={kind==='participants'?(id?'athlete-profile':'athlete-catalog'):kind==='teams'?(id?'team-profile':'team-catalog'):id?'profile':'cards'} label="Загружаем страницу"/>;
  if(error)return <PublicReadError retry={()=>R(retry+1)}>{error}</PublicReadError>;
  if(kind==='participants'&&id){if(!entity)return <><h1>Профиль недоступен</h1><EmptyState title="Участник не найден">Профиль может быть закрыт владельцем или недоступен по этой ссылке.</EmptyState><Button to="/participants" quiet>Все участники</Button></>;return <AthletePassport key={entity.id} entity={entity} accountId={accountId} followingEnabled={settings?.features?.communityFollows===true} requestedCar={new URLSearchParams(path.split('?')[1]??'').get('garage')??''} history={<section className="p-section"><h2>Достижения и история участия</h2><div className="p-entry-list">{entity.registrations?.length?entity.registrations.map((r:any)=><PublicEntry key={r.id} entry={r}/>):<EmptyState title="История ещё впереди"/>}</div></section>}/>;}
  if(kind==='participants')return <AthleteCatalog/>;

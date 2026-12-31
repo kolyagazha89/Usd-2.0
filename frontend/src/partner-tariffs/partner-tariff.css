@@ -1,0 +1,41 @@
+/* Operational tariff page: white admin surfaces, shared scope keeps the member/public theme unchanged. */
+body .partner-tariff-workspace.usd-member .partner-tariff-scope{font-weight:650;color:#ad1731}
+body .partner-tariff-workspace.usd-member .usd-fee-card{display:grid;gap:12px;padding:20px!important;margin:0!important;min-width:0;background:#fff!important;border:1px solid rgba(125,132,147,.28)!important;border-radius:12px!important}
+body .partner-tariff-workspace.usd-member .usd-fee-card h2{color:#17233a;font-size:clamp(20px,2.4vw,27px);line-height:1.25;margin:0}
+body .partner-tariff-workspace.usd-member :is(.usd-fee-muted,.usd-fee-empty,.usd-fee-select-row small,.usd-fee-history small,.usd-fee-total>div>span){color:#475569}
+body .partner-tariff-workspace.usd-member :is(.usd-fee-note,.usd-fee-total,.usd-fee-select-row){background:#f4f8fc; border:1px solid #dce5ef;color:#17233a}
+body .partner-tariff-workspace.usd-member .usd-fee-note>svg{color:#ad1731}
+body .partner-tariff-workspace.usd-member .usd-fee-select-row[aria-pressed=true]{background:#fff0f2;border-color:#ad1731;box-shadow:inset 3px 0 #ad1731}
+body .partner-tariff-workspace.usd-member .usd-fee-select-row:disabled{opacity:.6;cursor:not-allowed}
+body .partner-tariff-workspace.usd-member .usd-fee-fields label{color:#17233a}
+body .partner-tariff-workspace.usd-member .usd-fee-fields :is(input:not([type=checkbox]),select){width:100%;min-width:0;min-height:44px;padding:9px 11px;border:1px solid rgba(125,132,147,.42);border-radius:8px;font:inherit;background:#fff;color:#17233a;color-scheme:light;box-sizing:border-box}
+body .partner-tariff-workspace.usd-member .usd-fee-fields input[aria-invalid=true]{border-color:#c92e42}
+body .partner-tariff-workspace.usd-member .usd-fee-fields input[type=checkbox]{accent-color:#e42c50}
+body .partner-tariff-workspace.usd-member .usd-fee-total strong{color:#17233a;font-variant-numeric:tabular-nums}
+body .partner-tariff-workspace.usd-member .usd-fee-tabs button[aria-pressed=true]{background:#fff0f2!important;color:#ad1731!important;border-color:#e4a6b0!important;box-shadow:inset 3px 0 #ad1731}
+body .partner-tariff-workspace.usd-member .usd-fee-error{color:#b91c1c}
+body .partner-tariff-workspace.usd-member .usd-fee-history,body .partner-tariff-workspace.usd-member .usd-fee-history>div{border-color:rgba(125,132,147,.25)}
+body .partner-tariff-workspace.usd-member .usd-fee-card .badge{background:#f1f5f9;color:#17233a;padding:4px 7px;border-radius:6px;border:1px solid rgba(125,132,147,.3);font-size:12px}
+body .partner-tariff-workspace.usd-member .usd-fee-card .badge.good{background:#e8f7ef;border-color:#96cbb1;color:#176443}
+@media(max-width:600px){body .partner-tariff-workspace.usd-member .usd-fee-card{padding:16px!important}body .partner-tariff-workspace.usd-member .usd-fee-actions button{flex:1;min-width:0;white-space:normal}body .partner-tariff-workspace.usd-member .usd-fee-total>div{text-align:left}}
+/* This lazy route can be entered directly, before any other cabinet chunk has
+   loaded. Own the geometry here rather than relying on a previous route. */
+body .participant-portal.usd-member.partner-tariff-workspace{padding-top:var(--usd-member-header-size,72px)!important;box-sizing:border-box}
+body .participant-portal.usd-member.partner-tariff-workspace .participant-portal-header{position:fixed!important;top:0!important;left:0;right:0;z-index:20;min-height:64px;padding:12px max(16px,calc((100vw - 1180px)/2))!important;box-sizing:border-box}
+body .participant-portal.usd-member.partner-tariff-workspace .participant-portal-main{width:min(1180px,100%)!important;max-width:1180px!important;margin:0 auto!important;padding:22px clamp(16px,3vw,28px) 48px!important;gap:14px!important;box-sizing:border-box;min-width:0}
+body .partner-tariff-workspace.usd-member .participant-section-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+body .partner-tariff-workspace.usd-member .usd-fee-card{color:#17233a!important;box-shadow:0 4px 18px rgba(42,59,80,.055)!important}
+body .partner-tariff-workspace.usd-member .usd-fee-select-row{background:#fff!important;color:#17233a!important;border-color:#cbd5e1!important}
+body .partner-tariff-workspace.usd-member .usd-fee-select-row[aria-pressed=true]{background:#fff0f2!important;color:#17233a!important;border-color:#ad1731!important}
+body .partner-tariff-workspace.usd-member .usd-fee-card :is(.usd-fee-history strong,.usd-fee-summary,.usd-fee-select-row strong){color:#17233a!important}
+body .partner-tariff-workspace.usd-member .usd-fee-card :is(.usd-fee-muted,.usd-fee-empty,.usd-fee-select-row small,.usd-fee-history small,.usd-fee-total>div>span){color:#475569!important}
+body .partner-tariff-workspace.usd-member :is(.primary-button,.secondary-button){display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding-inline:12px;white-space:normal}
+body .partner-tariff-workspace.usd-member :is(.primary-button,.secondary-button) svg{flex:none}
+body .partner-tariff-workspace.usd-member .usd-fee-tabs{padding:0!important;margin:0!important;gap:8px;display:flex}
+body .partner-tariff-workspace.usd-member .usd-fee-fields :is(input:not([type=checkbox]),select){background:white!important;color:#17233a!important}
+@media(max-width:760px){body .participant-portal.usd-member.partner-tariff-workspace .participant-portal-header{min-height:94px;padding:10px 16px!important}body .participant-portal.usd-member.partner-tariff-workspace .participant-portal-main{padding:16px 16px 32px!important}}
+@media(max-width:600px){body .partner-tariff-workspace.usd-member .usd-fee-tabs button{flex:1 1 0;justify-content:center}body .partner-tariff-workspace.usd-member .usd-fee-note{gap:9px}body .partner-tariff-workspace.usd-member .usd-fee-note>div{flex:1 1 100%}body .partner-tariff-workspace.usd-member .usd-fee-card .usd-fee-actions button{flex:1 1 100%}}
+body .participant-portal.partner-admin-scope.usd-member.partner-tariff-workspace .participant-portal-header{background:#fff!important;color:#142338!important;border-bottom:1px solid #cbd5e1!important;box-shadow:0 3px 12px rgba(30,49,72,.06)!important}
+body .participant-portal.partner-admin-scope.usd-member.partner-tariff-workspace .participant-portal-header>strong{color:#142338!important}
+@media(max-width:600px){body .partner-tariff-workspace.usd-member .regional-calendar-intro .participant-section-head{display:grid;grid-template-columns:1fr;gap:12px}body .partner-tariff-workspace.usd-member .regional-calendar-intro .participant-section-head>button{justify-self:start}}
+body .participant-portal.partner-admin-scope.usd-member.partner-tariff-workspace .participant-portal-header{background-color:#fff!important;background-image:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;isolation:isolate}

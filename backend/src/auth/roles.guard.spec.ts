@@ -251,6 +251,8 @@ describe('RolesGuard', () => {
     ['PATCH', '/participants/me/publication-consent'],
     ['GET', '/PARTICIPANTS/ME/PUBLICATION-CONSENT/'],
     ['PATCH', '/PARTICIPANTS/ME/PUBLICATION-CONSENT/'],
+    ['GET', '/participants/me/represented-country'],
+    ['PATCH', '/participants/me/represented-country'],
   ])('allows custom staff to %s their own publication consent at %s', async (method, path) => {
     prisma.role.findUnique.mockResolvedValue({ permissions: { inspections: ['view'] } });
     const request = { method, path, user: { sub: 'judge', role: 'PARTICIPANT', customRoleId: 'role-1' } };
@@ -263,6 +265,8 @@ describe('RolesGuard', () => {
     ['POST', '/participants/me/publication-consent'],
     ['PATCH', '/participants/other/publication-consent'],
     ['GET', '/participants/me/publication-consent/history'],
+    ['DELETE', '/participants/me/represented-country'],
+    ['PATCH', '/participants/other/represented-country'],
   ])('does not broaden custom staff rights to %s %s', async (method, path) => {
     prisma.role.findUnique.mockResolvedValue({ permissions: { inspections: ['view'] } });
     const request = { method, path, user: { sub: 'judge', role: 'PARTICIPANT', customRoleId: 'role-1' } };
