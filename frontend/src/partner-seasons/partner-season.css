@@ -25,6 +25,24 @@
 .partner-season-workspace .season-transition-form>p{margin:0;color:#364251;line-height:1.55}
 .partner-season-workspace .season-management-form{animation:partner-season-enter .18s ease-out}
 @keyframes partner-season-enter{from{opacity:.55;transform:translateY(-3px)}to{opacity:1;transform:translateY(0)}}
-@media(max-width:760px){.partner-season-workspace .season-management-row{grid-template-columns:76px minmax(0,1fr);gap:12px;padding:15px 0}.partner-season-workspace .season-management-year{font-size:25px}.partner-season-workspace .season-management-actions{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.partner-season-workspace .season-management-actions>button{font-size:12px;justify-content:center;flex-wrap:wrap;gap:4px;padding-inline:5px}.partner-season-workspace .season-management-row>span.season-management-help{grid-column:2}.partner-season-workspace .season-management-summary{gap:7px}.partner-season-workspace .season-management-summary>div{padding:10px}.partner-season-workspace .season-management-summary span{font-size:11px}}
+@media(max-width:760px){.partner-season-workspace .season-management-row{grid-template-columns:76px minmax(0,1fr);gap:12px;padding:15px 0}.partner-season-workspace .season-management-year{font-size:25px}.partner-season-workspace .season-management-actions{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.partner-season-workspace .season-management-actions:has(>button:nth-child(3))>button:first-child{grid-column:1/-1}.partner-season-workspace .season-management-actions>button{font-size:12px;justify-content:center;flex-wrap:wrap;gap:4px;padding-inline:5px}.partner-season-workspace .season-management-row>span.season-management-help{grid-column:2}.partner-season-workspace .season-management-summary{gap:7px}.partner-season-workspace .season-management-summary>div{padding:10px}.partner-season-workspace .season-management-summary span{font-size:11px}}
 @media(max-width:430px){.partner-season-workspace .season-management-summary>div{padding:8px}.partner-season-workspace .season-management-title h3{font-size:18px}.partner-season-workspace .season-management-actions>button{line-height:1.2}}
 @media(prefers-reduced-motion:reduce){.partner-season-workspace .season-management-form{animation:none}}
+
+/* Keep primary actions visibly aligned with their headings even if the
+   ordinary cabinet's lazy layout styles have not loaded. On phones the
+   compact refresh retains its accessible label and creation spans the row. */
+body .partner-season-workspace.usd-member .season-management-intro>.participant-section-head,
+body .partner-season-workspace.usd-member .season-management-list>.participant-section-head{
+ display:grid!important;grid-template-columns:minmax(0,1fr) max-content;align-items:start!important;gap:12px!important;
+}
+body .partner-season-workspace.usd-member .season-management-list>.participant-section-head{align-items:center!important}
+body .partner-season-workspace.usd-member .season-management-intro>.participant-section-head>button,
+body .partner-season-workspace.usd-member .season-management-list>.participant-section-head>button{justify-self:end}
+@media(max-width:760px){
+ body .partner-season-workspace.usd-member .season-management-list>.participant-section-head{grid-template-columns:1fr}
+ body .partner-season-workspace.usd-member .season-management-list>.participant-section-head>button{width:100%;justify-content:center}
+ body .partner-season-workspace.usd-member .season-management-intro>.participant-section-head{display:grid!important;grid-template-columns:minmax(0,1fr) 44px;align-items:start!important}
+ body .partner-season-workspace.usd-member .season-refresh-button{min-width:44px!important;width:44px!important;min-height:44px!important;padding:0!important;justify-content:center!important;align-self:start}
+ .partner-season-workspace .season-refresh-label{display:none}
+}
