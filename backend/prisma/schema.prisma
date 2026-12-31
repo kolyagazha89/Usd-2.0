@@ -50,6 +50,9 @@ model User {
   regionalSubjectMeasurements RegionalJudgeMeasurementCandidate[] @relation("RegionalMeasurementSubject")
   partnerEventDraftAuthorityReceipts PartnerEventDraftAuthority[] @relation("PartnerDraftAuthorityTarget")
   partnerEventDraftAuthorityActs PartnerEventDraftAuthority[] @relation("PartnerDraftAuthorityActor")
+  countryPartnerAdminReceipts CountryPartnerAdminAuthority[] @relation("CountryPartnerAdminTarget")
+  countryPartnerAdminActs CountryPartnerAdminAuthority[] @relation("CountryPartnerAdminActor")
+  countryPartnerStageActs CountryPartnerStageOperation[] @relation("CountryPartnerStageActor")
   partnerEventDraftReviewsOwned PartnerEventDraftReview[] @relation("PartnerDraftReviewOwner")
   partnerEventDraftReviewsActed PartnerEventDraftReview[] @relation("PartnerDraftReviewActor")
   partnerEventDraftProposals PartnerEventDraftProposal[]
@@ -891,6 +894,7 @@ model Stage {
   participantInspections ParticipantStageInspection[]
 
   partnerEventDraftReview PartnerEventDraftReview?
+  countryPartnerStageOperations CountryPartnerStageOperation[]
   @@unique([seasonId, stageNumber])
   @@index([seasonId])
   @@index([date])
@@ -4631,4 +4635,54 @@ model WikiForumReport {
   @@index([reporterUserId,createdAt])
   @@index([resolverUserId])
   @@index([threadId,postId])
+}
+
+model CountryPartnerAdminAuthority {
+  operationId String @id @db.Uuid
+  userId String
+  actorId String?
+  generation Int
+  kind String @db.VarChar(32)
+  previousOperationId String? @db.Uuid
+  previousReceiptDigest String? @db.Char(64)
+  calendarOperationId String @db.Uuid
+  calendarReceiptDigest String @db.Char(64)
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  draftRevision String @db.Uuid
+  policyDigest String @db.Char(64)
+  activationReleaseSha String @db.Char(40)
+  requestDigest String @db.Char(64)
+  receiptDigest String @db.Char(64)
+  revokedSessionCount Int
+  createdAt DateTime @db.Timestamptz(3)
+  user User @relation("CountryPartnerAdminTarget",fields:[userId],references:[id],onDelete:Cascade,onUpdate:Restrict,map:"CountryPartnerAdminAuthority_user_fkey")
+  actor User? @relation("CountryPartnerAdminActor",fields:[actorId],references:[id],onDelete:SetNull,onUpdate:Restrict,map:"CountryPartnerAdminAuthority_actor_fkey")
+  @@unique([userId,generation])
+  @@index([actorId])
+}
+model CountryPartnerStageOperation {
+  operationId String @id @db.Uuid
+  stageId String
+  actorId String?
+  grantOperationId String @db.Uuid
+  grantReceiptDigest String @db.Char(64)
+  seasonId String
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  stageNumber Int
+  generation Int
+  kind String @db.VarChar(8)
+  previousRevision DateTime? @db.Timestamptz(3)
+  previousReceiptDigest String? @db.Char(64)
+  revision DateTime @db.Timestamptz(3)
+  name String @db.VarChar(160)
+  city String? @db.VarChar(120)
+  calendarDate DateTime @db.Date
+  requestDigest String @db.Char(64)
+  receiptDigest String @db.Char(64)
+  stage Stage @relation(fields:[stageId],references:[id],onDelete:Restrict,onUpdate:Restrict,map:"CountryPartnerStageOperation_stage_fkey")
+  actor User? @relation("CountryPartnerStageActor",fields:[actorId],references:[id],onDelete:SetNull,onUpdate:Restrict,map:"CountryPartnerStageOperation_actor_fkey")
+  @@unique([stageId,generation])
+  @@index([actorId])
 }

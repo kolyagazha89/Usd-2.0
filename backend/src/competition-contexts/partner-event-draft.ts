@@ -1,3 +1,4 @@
+import {countryPartnerAdminModeSelected} from './country-partner-admin-authority';
 import {createHash,randomUUID} from 'node:crypto';
 import {requireMatchingPartnerProposalReview,type ProposalReviewBinding} from './partner-event-draft-review-consistency';
 import {isProxy} from 'node:util/types';
@@ -37,7 +38,7 @@ type OperationRow=Fields&{operationId:string;proposalId:string;ownerId:string;ki
 const identityTuple=(x:Identity)=>[x.calendarOperationId,x.calendarReceiptDigest,x.countryCode,x.seriesCode,x.draftRevision];
 const sameIdentity=(a:Identity,b:Identity)=>identityTuple(a).every((v,i)=>v===identityTuple(b)[i]);
 export const partnerEventDraftPolicyDigest=()=>hash(['usd-partner-event-proposal-policy',1,capability,['OWN_CREATE','OWN_EDIT','OWN_LIST','OWN_DETAIL'],['ACTIVE_EXPLICIT_NON_RU_NATIONAL_SEASON','EXACT_SAME_COUNTRY','CIVIL_DATE_WITHIN_SEASON','NAME_CITY_DATE_ONLY','NO_STAGE_WRITE','NO_PUBLICATION','NO_REGISTRATION','NO_FINANCE']]);
-function enabledRevision(){if(process.env.USD_VENUE_LAN_MODE==='true')return null;const rev=readReleaseInfo().revision;return process.env[PARTNER_EVENT_DRAFT_GATE]===PARTNER_EVENT_DRAFT_GATE_VALUE&&release(rev)&&process.env[PARTNER_EVENT_DRAFT_RELEASE_SHA]===rev?rev:null;}
+function enabledRevision(){if(process.env.USD_VENUE_LAN_MODE==='true'||countryPartnerAdminModeSelected())return null;const rev=readReleaseInfo().revision;return process.env[PARTNER_EVENT_DRAFT_GATE]===PARTNER_EVENT_DRAFT_GATE_VALUE&&release(rev)&&process.env[PARTNER_EVENT_DRAFT_RELEASE_SHA]===rev?rev:null;}
 function gate(){if(process.env.USD_VENUE_LAN_MODE==='true')throw denied();const rev=enabledRevision();if(!rev)throw new ServiceUnavailableException({code:'PARTNER_EVENT_DRAFT_DISABLED',message:'Черновики мероприятий отключены'});return rev;}
 function exact(value:unknown,keys:readonly string[]){if(!value||typeof value!=='object'||isProxy(value)||Array.isArray(value)||![Object.prototype,null].includes(Object.getPrototypeOf(value)))throw invalid();const d=Object.getOwnPropertyDescriptors(value);if(Reflect.ownKeys(d).length!==keys.length||keys.some(k=>!Object.hasOwn(d,k)||!d[k].enumerable||!Object.hasOwn(d[k],'value')))throw invalid();return Object.fromEntries(keys.map(k=>[k,d[k].value]));}
 export function readPartnerEventDraftAuthorityInput(value:unknown):AuthorityInput{
