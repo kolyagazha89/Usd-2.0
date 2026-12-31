@@ -1,0 +1,53 @@
+name: National reconciliation domain plans (179 source only)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/country-national-reconciliation-plans179-20261231
+
+permissions:
+  contents: read
+
+jobs:
+  bounded-plans:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      CI: 'true'
+      # Prisma generate only; no database or application server is started.
+      DATABASE_URL: postgresql://postgres:fixture@127.0.0.1:5432/usd_plan_source_only
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - name: Install locked backend dependencies
+        run: bash ../scripts/ci-backend-install.sh
+      - name: Prove exact inherited 179 schema and migration source
+        run: node --test scripts/ci-ordered179-migrate.test.mjs
+      - name: Generate exact client (no database connection)
+        run: npx --no-install prisma generate --config prisma7.config.ts
+      - name: Strict product TypeScript
+        run: npx --no-install tsc --noEmit -p tsconfig.build.json
+      - name: Verify bounded national protocol and finance plans plus neighbors
+        run: >-
+          npm test -- --runInBand --runTestsByPath
+          src/competition-contexts/country-repeat-official-protocol.spec.ts
+          src/competition-contexts/country-official-protocol-readiness.spec.ts
+          src/competition-contexts/country-first-official-protocol-receipt.spec.ts
+          src/competition-contexts/country-first-official-protocol.spec.ts
+          src/entry-fees/national-fee-correction-plan.spec.ts
+          src/entry-fees/entry-fee-receipt.service.spec.ts
+          src/disqualifications/disqualifications.scope-race.spec.ts
+      - name: Check that source-only plans have no runtime imports
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs'; import path from 'node:path'; import assert from 'node:assert/strict';
+          const roots=['country-repeat-official-protocol','national-fee-correction-plan'];
+          function scan(dir){for(const e of fs.readdirSync(dir,{withFileTypes:true})){const p=path.join(dir,e.name);if(e.isDirectory()){if(e.name!=='generated')scan(p);continue;}if(!e.isFile()||!p.endsWith('.ts')||p.endsWith('.spec.ts')||roots.some(n=>e.name===n+'.ts'))continue;const s=fs.readFileSync(p,'utf8');for(const n of roots)assert.ok(!s.includes(n),`Unexpected runtime reference to dormant ${n}: ${p}`);}}
+          scan('src'); console.log('PASS source-only domain plans remain unmounted');
+          JS

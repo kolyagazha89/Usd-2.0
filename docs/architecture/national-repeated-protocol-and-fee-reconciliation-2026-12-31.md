@@ -1,0 +1,25 @@
+# Следующий спортивно-финансовый срез после проверенного 179
+
+База: `82e6cd644d51bb44272e1778029496f7f7e44710`, [dedicated GitHub CI](https://github.com/kolyagazha89/Usd-2.0/actions/runs/52988118584) SUCCESS 26/26. Не слито/не выпущено. В этом срезе нет нового SQL, API writer, реальных платежей, активации flags, production или изменения истории.
+
+## Повторные национальные этапы
+
+Existing RU implementation provides technical reference, not a local country's sporting law. `results/results-ranking.service.ts` orders ordinary results by value DESC with createdAt/id fallback; BassRace places are imported and not recalculated, active sanctioned athletes excluded. That tie order is technical legacy behavior and is not assumed to be a national or international tie rule. `records/records.service.ts` reconciles all-time current series/class record, not stage-local best; `records/record-writer-scope.ts` deliberately restricts live writer to RU. Thus do not extend global writer mechanically. `sport-achievements/season-final-source.ts` requires explicit final pointer and frozen program (USD master plan 15 December, champion from completed published official final), unique verified podium, no privacy promotion. No inference from date, name, host, or first measured value.
+
+Next necessary domain: a repeated stage can only consider prior **official** results with exact immutable source receipt, current canonical stage/season/series/class/number/registration lineage, valid signed legal/rule policy for that series and exact current record state. Use fixed-point numeric comparisons only, refuse mixed units or unsupported classes, tie/manual override/unproven state. Lower new result retains prior record, higher proposes a state transition in its own series/class, equal requires approved policy. Result/rank/current record and prior `isBest` demotion must be atomic, never rewrite historical receipts. Any sanction/correction/withdrawal/erasure affecting published results requires versioned audited operation and atomic reconciliation of all affected exact pairs. No unrestricted DB update or automatic activation.
+
+## Взносы и исправления
+
+Сайт считает цену. Деньги принимаются на месте наличными или переводом; отметка сотрудника не является банковской квитанцией, онлайн-оплата не входит в текущий спортивный блок. Исторический снимок тарифа/регистрации и исходные финансовые доказательства не редактировать. Строгое сопоставление активного цикла, версии assessment, валюты, исходной записи collection, её остатка после коррекций и возвратов, целевой страны и этапа. План возврата не означает передачи денег. Коррекция ошибочной записи и фактический возврат различны. Повтор, чужая серия, неопределённое состояние, превышение остатка, платная отмена без сверки, опубликованный протокол удерживаются. После 177/179 изменение классов, отмена и финансовая операция потребуют отдельного неизменяемого версионированного свидетельства и авторизации; не обходить triggers.
+
+## Пределы текущего среза
+
+Обе части — только планирующая доменная логика для следующего writer. Нужны данные, реально прочитанные из БД/полномочия и транзакционные блокировки, отдельная миграция/versioned receipts, точные API/клиентские операции, полный native PostgreSQL proof, юридические документы (отложены владельцем до после праздников). Международная квалификация/финалы, BassRace, ничьи, возвраты и исправления официальных результатов не активируются решением о создании этого среза.
+
+## Реализованный ограниченный source-срез
+
+`backend/src/competition-contexts/country-repeat-official-protocol.ts` — `planSecondNationalProtocol`: первый → второй обычный национальный этап (ровно один предыдущий неподменённый first-protocol receipt), проверяет независимые immutable measurement/admission projections, точную серию, классы, fixed-point результаты, прежний результат/рекорд, флаг isBest; возвращает RETAIN/CREATE/SUPERSEDE и привязанный digest. Равный результат, смешанные единицы, BassRace/FINAL, ручной/непроверенный рекорд, сторонняя серия, отсутствующее/лишнее доказательство → HOLD. Публикация запрещена. 18 модульных тестов.
+
+`backend/src/entry-fees/national-fee-correction-plan.ts` — `planNationalFeeCorrection`: exact registration/cycle/assessment/witness and current stage country/host/series, ISO currency exponent, полный projection immutable receipts/cross-cycle evidence, сумма остатка на исходном collection, stale digest, duplicates and over-refund checks. CANCEL unpaid remains versioned-operation HOLD; paid cancellation/terminal state separately HOLD; correction reversal/actual refund distinct and tender-matched, always mutationAuthorized=false/moneyMovementAuthorized=false. 19 модульных тестов. Подробности в `backend/docs/national-fee-correction-plan.md`.
+
+Объединённые 7 соседних suites: 92/92 local, product strict TypeScript exit0, наследуемый exact179 schema/migration helper tests 7/7. Static scan confirms neither domain helper is referenced from production runtime sources. Dedicated CI-only unit workflow, no DB connection or new migration. No production/main.
