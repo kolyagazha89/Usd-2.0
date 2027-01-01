@@ -60,6 +60,7 @@ model User {
   countryPartnerCalendarZoneActs CountryPartnerCalendarZonePolicy[] @relation("CountryPartnerCalendarZoneActor")
   countryPartnerRegistrationActs CountryPartnerStageRegistrationOperation[]
   countryFirstOfficialProtocolActs CountryFirstOfficialProtocolPublication[]
+  countrySecondOfficialProtocolActs CountrySecondOfficialProtocolPublication[]
   countryPartnerCalendarPublishActs CountryPartnerStageCalendarPublication[] @relation("CountryPartnerCalendarPublishActor")
   countryPartnerCalendarWithdrawActs CountryPartnerStageCalendarWithdrawal[] @relation("CountryPartnerCalendarWithdrawActor")
   partnerEventDraftReviewsOwned PartnerEventDraftReview[] @relation("PartnerDraftReviewOwner")
@@ -930,6 +931,7 @@ model Stage {
   countryPartnerCalendarPublication CountryPartnerStageCalendarPublication?
   countryPartnerRegistrationOperations CountryPartnerStageRegistrationOperation[]
   countryFirstOfficialProtocolPublication CountryFirstOfficialProtocolPublication?
+  countrySecondOfficialProtocolPublication CountrySecondOfficialProtocolPublication?
   countryPartnerCalendarWithdrawal CountryPartnerStageCalendarWithdrawal?
   @@unique([seasonId, stageNumber])
   @@index([seasonId])
@@ -4751,6 +4753,7 @@ model CountryPartnerCalendarZonePolicy {
 }
 model CountryPartnerStageCalendarPublication {
   firstOfficialProtocol CountryFirstOfficialProtocolPublication?
+ secondOfficialProtocol CountrySecondOfficialProtocolPublication?
   registrationOperations CountryPartnerStageRegistrationOperation[]
   operationId String @id @db.Uuid
   stageId String @unique
@@ -4843,6 +4846,7 @@ model CountryJudgeAssignmentOperation {
 
 model CountryPartnerStageRegistrationOperation {
  firstOfficialProtocol CountryFirstOfficialProtocolPublication?
+ secondOfficialProtocol CountrySecondOfficialProtocolPublication?
   nationalAdmissionWitnesses CountryNationalAdmissionWitness[]
  operationId String @id @db.Uuid
  stageId String
@@ -4904,6 +4908,7 @@ model CountryJudgeMeasurementCandidateV2 {
 // Immutable admission evidence independent of staff account/audit erasure.
 // No backfill; helper functions and triggers are migration-owned.
 model CountryNationalAdmissionWitness {
+  feeMutations CountryNationalFeeMutation[]
   registrationId String @id
   stageId String
   seasonId String
@@ -4962,4 +4967,75 @@ model CountryFirstOfficialProtocolPublication {
   calendarPublication CountryPartnerStageCalendarPublication @relation(fields:[calendarPublicationOperationId],references:[operationId],onDelete:Restrict,onUpdate:Restrict)
   actor User? @relation(fields:[actorId],references:[id],onDelete:SetNull,onUpdate:Restrict)
   @@index([actorId])
+  secondOfficialProtocol CountrySecondOfficialProtocolPublication?
+}
+
+
+model CountrySecondOfficialProtocolPublication {
+  operationId String @id @db.Uuid
+  stageId String @unique
+  seasonId String
+  countryCode String @db.VarChar(2)
+  seriesCode String @unique @db.VarChar(32)
+  priorOperationId String @unique @db.Uuid
+  priorReceiptDigest String @db.Char(64)
+  transitions Json
+  closeOperationId String @unique @db.Uuid
+  calendarPublicationOperationId String @unique @db.Uuid
+  actorId String
+  previousRevision DateTime @db.Timestamptz(3)
+  revision DateTime @db.Timestamptz(3)
+  grantOperationId String @db.Uuid
+  grantReceiptDigest String @db.Char(64)
+  legalEvidenceDigest String @db.Char(64)
+  policyDigest String @db.Char(64)
+  releaseSha String @db.Char(40)
+  planDigest String @db.Char(64)
+  results Json
+  receiptDigest String @db.Char(64)
+  prior CountryFirstOfficialProtocolPublication @relation(fields:[priorOperationId],references:[operationId],onDelete:Restrict,onUpdate:Restrict)
+  stage Stage @relation(fields:[stageId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  closeOperation CountryPartnerStageRegistrationOperation @relation(fields:[closeOperationId],references:[operationId],onDelete:Restrict,onUpdate:Restrict)
+  calendarPublication CountryPartnerStageCalendarPublication @relation(fields:[calendarPublicationOperationId],references:[operationId],onDelete:Restrict,onUpdate:Restrict)
+  actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  @@index([actorId])
+}
+
+// Immutable pre-inspection national fee correction/cancellation evidence.
+model CountryNationalFeeMutation {
+  operationId String @id @db.Uuid
+  registrationId String
+  stageId String
+  seasonId String
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  cycleId String
+  assessmentId String
+  admissionReceiptDigest String @db.Char(64)
+  version Int @default(1)
+  generation Int
+  previousOperationId String? @db.Uuid
+  previousReceiptDigest String? @db.Char(64)
+  kind String @db.VarChar(24)
+  originalCollectionId String?
+  amountMinor BigInt?
+  tender EntryFeeTender?
+  occurredAt DateTime? @db.Timestamptz(3)
+  beforeNetMinor BigInt
+  afterNetMinor BigInt
+  currencyCode String @db.VarChar(3)
+  currencyExponent Int
+  grantOperationId String @db.Uuid
+  grantReceiptDigest String @db.Char(64)
+  legalEvidenceDigest String @db.Char(64)
+  operationPolicyDigest String @db.Char(64)
+  releaseSha String @db.Char(40)
+  requestDigest String @db.Char(64)
+  snapshotDigest String @db.Char(64)
+  evidenceDigest String @db.Char(64)
+  receiptDigest String @db.Char(64)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  admission CountryNationalAdmissionWitness @relation(fields:[registrationId],references:[registrationId],onDelete:Restrict,onUpdate:Restrict)
+  @@unique([cycleId,generation])
+  @@index([registrationId])
 }

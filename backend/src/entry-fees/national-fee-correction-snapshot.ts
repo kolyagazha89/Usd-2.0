@@ -1,9 +1,10 @@
 import {BadRequestException,ConflictException,NotFoundException,ServiceUnavailableException} from '@nestjs/common';
 import type {PrismaService} from '../prisma/prisma.service';
+import type {Prisma} from '../generated/prisma/client';
 import {lockCatalogAdmission} from '../classes/catalog-admission-lock';
 import {lockEntryFeeIdentityRead} from './entry-fee-identity-lock';
 import {assertEntryFeeVenueReady} from './venue-fee-readiness';
-import {beginCountryPartnerAdminWrite,assertCurrentCountryPartnerAdmin,translateCountryPartnerAdminConflict,type CountryPartnerAdminCredential} from '../competition-contexts/country-partner-admin-authority';
+import {beginCountryPartnerAdminWrite,assertCurrentCountryPartnerAdmin,translateCountryPartnerAdminConflict,type CountryPartnerAdminCredential,type CountryPartnerAdminScope} from '../competition-contexts/country-partner-admin-authority';
 import {readCountryNationalAdmissionWitness} from '../competition-contexts/country-national-admission-witness';
 import {requireNationalIntakeV2Revision} from '../competition-contexts/national-intake-v2';
 import {assertCountryStageIntakeConfigured} from '../competition-contexts/country-partner-stage-registration-proof';
@@ -12,6 +13,7 @@ import {nationalFeeSnapshotDigest,planNationalFeeCorrection,type NationalFeeRequ
 
 type Db=Pick<PrismaService,'$transaction'>;
 type Locator={stageId:string;registrationId:string;operationId:string};
+export type FeeCorrectionContext={tx:Prisma.TransactionClient;grant:CountryPartnerAdminScope;releaseSha:string;legalEvidenceDigest:string};
 const MAX_HISTORY_RECEIPTS=256;
 const id=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v);
@@ -31,10 +33,10 @@ type LedgerRow={
 };
 const tender=(v:string|null):v is 'CASH'|'BANK_TRANSFER'=>v==='CASH'||v==='BANK_TRANSFER';
 
-/** Internal, unmounted transaction adapter. No DML; row locks intentionally match
- * the national intake writer. Never expose raw snapshots, evidence references
- * or unrelated operation IDs in an HTTP response. */
-async function snapshot<T>(db:Db,req:CountryPartnerAdminCredential,input:Locator,use:(s:NationalFeeSnapshot)=>T){
+/** Internal, unmounted transaction adapter. All readers and the separately
+ * gated writer share the same scope/identity/receipt/stage/cycle locks. Never
+ * expose the raw snapshot or unrelated receipts in an HTTP response. */
+export async function withNationalFeeCorrectionSnapshot<T>(db:Db,req:CountryPartnerAdminCredential,input:Locator,use:(s:NationalFeeSnapshot,ctx:FeeCorrectionContext)=>T|Promise<T>,replay?:(ctx:FeeCorrectionContext)=>Promise<T|null>){
  const sha=revision();const target=locator(input);
  try{return await db.$transaction(async tx=>{
   await tx.$executeRaw`SET LOCAL lock_timeout='3000ms'`;await tx.$executeRaw`SET LOCAL statement_timeout='5000ms'`;await tx.$executeRaw`SET LOCAL TIME ZONE 'UTC'`;
@@ -60,6 +62,10 @@ async function snapshot<T>(db:Db,req:CountryPartnerAdminCredential,input:Locator
    WHERE o."stageId"=${stage.id} AND o.action='OPEN' AND o."legalEvidenceDigest"=${policy.legalEvidenceDigest}
    AND o."rulesSnapshot"->'blocks'=s.registration->'rulesDocument'->'published'->'blocks') AS safe`;
   if(!proof||legal?.safe!==true)throw stale();
+  const ctx={tx,grant,releaseSha:sha,legalEvidenceDigest:policy.legalEvidenceDigest};
+  // Replay remains scoped and release/legal/current-grant checked even if
+  // cancellation has made the original active snapshot unavailable.
+  if(replay){const previous=await replay(ctx);if(previous!==null){await assertCurrentCountryPartnerAdmin(tx,grant);if(revision()!==sha)throw stale();return previous;}}
 
   if(!await tx.registration.findFirst({where:{id:target.registrationId,stageId:stage.id,status:'ACTIVE'},select:{id:true}}))throw missing();
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${target.registrationId}))`;
@@ -103,6 +109,15 @@ async function snapshot<T>(db:Db,req:CountryPartnerAdminCredential,input:Locator
   }
   const global=await tx.entryFeeReceipt.findUnique({where:{operationId:target.operationId},select:{operationId:true}});
   if(global&&!ledger.some(r=>r.operationId===global.operationId))otherOperationIds.push(global.operationId);
+  // The writer's cancellation has no financial EntryFeeReceipt. Detect that
+  // UUID too when the additive table exists; exact 179 read-only rehearsal
+  // remains supported without installing the later migration.
+  const [capability]=await tx.$queryRaw<{present:boolean}[]>`SELECT to_regclass('public."CountryNationalFeeMutation"') IS NOT NULL AS present`;
+  if(capability?.present===true&&!ledger.some(r=>r.operationId===target.operationId)&&!otherOperationIds.includes(target.operationId)){
+   const existing=await tx.$queryRaw<{exists:boolean}[]>`SELECT (EXISTS(SELECT 1 FROM "CountryNationalFeeMutation" WHERE "operationId"=${target.operationId}::uuid) OR EXISTS(SELECT 1 FROM "EntryFeeReceipt" WHERE lower("operationId")=${target.operationId})) AS exists`;
+   if(existing[0]?.exists===true)otherOperationIds.push(target.operationId);
+  }
+  if(!capability||typeof capability.present!=='boolean')throw stale();
   const canonical={registrationId:registration.id,stageId:stage.id,seasonId:stage.seasonId,countryCode:stage.hostCountryCode,seriesCode:stage.seriesCode};
   const currency={currencyCode:cycle.currencyCode,currencyExponent:cycle.currencyExponent};
   const s:NationalFeeSnapshot={stage:{...canonical,...currency,hostCountryCode:stage.hostCountryCode,seriesKind:'NATIONAL',status:'PUBLISHED',isDeleted:false,resultsPublishedAt:null},
@@ -111,7 +126,9 @@ async function snapshot<T>(db:Db,req:CountryPartnerAdminCredential,input:Locator
    assessment:{id:assessment.id,cycleId:cycle.id,revision:assessment.revision,quoteDigest:assessment.quoteDigest,totalMinor:assessment.totalMinor.toString()},
    witness,receipts,otherOperationIds,otherTenderEvidence};
   await assertCurrentCountryPartnerAdmin(tx,grant);if(revision()!==sha)throw stale();
-  return use(s);
+  const result=await use(s,ctx);
+  await assertCurrentCountryPartnerAdmin(tx,grant);if(revision()!==sha)throw stale();
+  return result;
  },{isolationLevel:'ReadCommitted',maxWait:3000,timeout:15000});}catch(e){return translateCountryPartnerAdminConflict(e);}
 }
 
@@ -119,7 +136,7 @@ async function snapshot<T>(db:Db,req:CountryPartnerAdminCredential,input:Locator
  * digest other than target admission, or foreign/global IDs. A caller must reuse
  * the same operation UUID when asking for a plan. */
 export function readNationalFeeCorrectionPreview(db:Db,req:CountryPartnerAdminCredential,input:Locator){
- return snapshot(db,req,input,s=>{
+ return withNationalFeeCorrectionSnapshot(db,req,input,s=>{
   const common={registrationId:s.cycle.registrationId,stageId:s.cycle.stageId,seasonId:s.cycle.seasonId,countryCode:s.cycle.countryCode,seriesCode:s.cycle.seriesCode,
     currencyCode:s.cycle.currencyCode,currencyExponent:s.cycle.currencyExponent,cycleId:s.cycle.id,assessmentId:s.assessment.id,assessmentRevision:s.assessment.revision,
     admissionReceiptDigest:s.witness.receiptDigest,expectedSnapshotDigest:nationalFeeSnapshotDigest(s),operationId:input.operationId};
@@ -131,5 +148,5 @@ export function readNationalFeeCorrectionPreview(db:Db,req:CountryPartnerAdminCr
  });
 }
 export function planNationalFeeCorrectionPreview(db:Db,req:CountryPartnerAdminCredential,input:NationalFeeRequest){
- return snapshot(db,req,input,s=>planNationalFeeCorrection(s,input));
+ return withNationalFeeCorrectionSnapshot(db,req,input,s=>planNationalFeeCorrection(s,input));
 }

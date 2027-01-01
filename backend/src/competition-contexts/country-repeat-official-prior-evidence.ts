@@ -6,6 +6,7 @@ import {readCountryFirstOfficialProtocolPublication} from './country-first-offic
 import {readCountryJudgeMeasurementReceipt} from './country-judge-measurement-v2';
 import {readCountryNationalAdmissionWitness} from './country-national-admission-witness';
 import {readCountryJudgeAssignmentWitness} from './country-judge-assignment-v2';
+import {assertCurrentCountryPartnerAdmin,type CountryPartnerAdminScope} from './country-partner-admin-authority';
 
 type Tx=Prisma.TransactionClient;
 type Scope=SecondNationalProtocolEvidence['scope'];
@@ -22,10 +23,10 @@ const numericUnit=(u:unknown):u is 'DB'|'MPS'=>u==='DB'||u==='MPS';
  * Exact first receipt and full ledger only; cannot reconstruct erased graphs,
  * manufacture prior history, or use legacy results as national evidence.
  */
-export async function readSecondNationalPriorEvidence(tx:Tx,scope:Scope):Promise<PriorEvidence>{
+async function readPrior(tx:Tx,scope:Scope,locked:boolean):Promise<PriorEvidence>{
  if(!scope||typeof scope.countryCode!=='string'||!/^[A-Z]{2}$/.test(scope.countryCode)||scope.countryCode==='RU'||typeof scope.seriesCode!=='string'||!/^[A-Z][A-Z0-9_-]{1,31}$/.test(scope.seriesCode)||['RU','INT'].includes(scope.seriesCode))throw hold();
  const runtime=await tx.$queryRaw<{readOnly:string;isolation:string;schemaReady:boolean}[]>`SELECT current_setting('transaction_read_only') AS "readOnly",current_setting('transaction_isolation') AS isolation,to_regclass('public."CountryFirstOfficialProtocolPublication"') IS NOT NULL AND to_regprocedure('public.usd_country_first_official_protocol_graph("CountryFirstOfficialProtocolPublication")') IS NOT NULL AS "schemaReady"`;
- if(runtime.length!==1||runtime[0].readOnly!=='on'||!['repeatable read','serializable'].includes(runtime[0].isolation)||runtime[0].schemaReady!==true)throw hold();
+ if(runtime.length!==1||(locked?(runtime[0].readOnly!=='off'||runtime[0].isolation!=='read committed'):(runtime[0].readOnly!=='on'||!['repeatable read','serializable'].includes(runtime[0].isolation)))||runtime[0].schemaReady!==true)throw hold();
  // Broad scope: explicit series, linked stage and detached season evidence.
  // A malformed second receipt must not be hidden by filtering to safe rows.
  const prior=await tx.$queryRaw<{stageId:string}[]>`SELECT p."stageId" FROM "CountryFirstOfficialProtocolPublication" p LEFT JOIN "Stage" st ON st.id=p."stageId" LEFT JOIN "Season" s ON s.id=st."seasonId" LEFT JOIN "Season" direct ON direct.id=p."seasonId" WHERE p."seriesCode"=${scope.seriesCode} OR s."seriesCode"=${scope.seriesCode} OR direct."seriesCode"=${scope.seriesCode} ORDER BY p."stageId" LIMIT 2`;
@@ -84,3 +85,22 @@ export async function readSecondNationalPriorEvidence(tx:Tx,scope:Scope):Promise
  if(records.length!==winners.length||records.length>MAX||records.some(r=>{const z=winners.find(w=>w.recordId===r.recordId);return !z||r.resultId!==z.resultId||r.stageId!==z.stageId||r.seasonId!==z.seasonId||r.seriesCode!==z.seriesCode||r.classId!==z.classId||r.value!==z.value||r.unit!==z.unit||r.isCurrent!==true||r.isManualOverride!==false;}))throw hold();
  return {priorStage:{...stage,kind:'REGULAR'},priorReceipt:receipt,priorPublicationCount:1,priorResults,priorMeasurements,records};
 }
+
+/** Historical inspection with no authorization: requires a read-only snapshot. */
+export function readSecondNationalPriorEvidence(tx:Tx,scope:Scope):Promise<PriorEvidence>{return readPrior(tx,scope,false);}
+/**
+ * Deliberately internal preparation under an actual, current transaction claim.
+ * Until scoped graph fences exist, use bounded NOWAIT table locks to prove the
+ * complete prior graph is unchanged across read-committed statements. Never
+ * expose this operation via runtime routes or silently retry these locks.
+ */
+export async function lockSecondNationalHistory(tx:Tx,scope:CountryPartnerAdminScope){
+ await assertCurrentCountryPartnerAdmin(tx,scope);
+ const runtime=await tx.$queryRaw<{readOnly:string;isolation:string}[]>`SELECT current_setting('transaction_read_only') AS "readOnly",current_setting('transaction_isolation') AS isolation`;
+ if(runtime.length!==1||runtime[0].readOnly!=='off'||runtime[0].isolation!=='read committed')throw hold();
+ // Retention protects first receipts and attached graph. These additional
+ // locks also cover detached/cross-stage rows, mutable audits and stages,
+ // class catalogs and current registry; conflict instead of blocking users.
+ await tx.$executeRaw`LOCK TABLE "Stage","StageMetadata","SeasonActiveFinal","Season","CompetitionSeries","Country","Result","Record","Registration","RegistrationClass","RegistrationNumber","StageClass","Class","Direction","AuditLog","CountryJudgeAssignmentOperation","CountryFirstOfficialProtocolPublication" IN SHARE ROW EXCLUSIVE MODE NOWAIT`;
+}
+export async function readLockedSecondNationalPriorEvidence(tx:Tx,scope:CountryPartnerAdminScope):Promise<PriorEvidence>{await lockSecondNationalHistory(tx,scope);return readPrior(tx,scope,true);}

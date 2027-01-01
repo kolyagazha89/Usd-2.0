@@ -1,3 +1,4 @@
+import {recordNationalFeeMutation} from '../src/entry-fees/national-fee-correction-writer';
 import {readNationalFeeCorrectionPreview,planNationalFeeCorrectionPreview} from '../src/entry-fees/national-fee-correction-snapshot';
 import type {NationalFeeRequest} from '../src/entry-fees/national-fee-correction-plan';
 import {NationalIntakeV2Controller,NationalIntakeSelfV2Controller} from '../src/competition-contexts/national-intake-v2.controller';
@@ -52,7 +53,7 @@ suite('national intake v2 actual HTTP/auth/PG18',()=>{
  const season='proposal-season-by',foreign='proposal-season-kz',intSeason='proposal-season-int',stage='proposal-stage-by';
  const revA=randomUUID(),revB=randomUUID(),revJudge=randomUUID(),revKz=randomUUID(),password='Fixture-password-2027!',release='e'.repeat(40),tokens:Record<string,string>={};
  const previousCwd=process.cwd();let metadataDir:string|undefined;
- const gateKeys=[REGIONAL_STAFF_READ_GATE,REGIONAL_STAFF_READ_RELEASE,REGIONAL_STAFF_HOLD_GATE,PARTNER_EVENT_DRAFT_GATE,PARTNER_EVENT_DRAFT_RELEASE_SHA,COUNTRY_PARTNER_ADMIN_GATE,COUNTRY_PARTNER_ADMIN_RELEASE_SHA,'USD_FOREIGN_SEASON_DRAFT_RELEASE',COUNTRY_ZONE_POLICY_GATE,COUNTRY_ZONE_POLICY_SHA,COUNTRY_CALENDAR_PUBLICATION_GATE,COUNTRY_CALENDAR_PUBLICATION_SHA,'USD_PUBLIC_CALENDAR_RELEASE','USD_PUBLIC_CALENDAR_SERIES_CODES','USD_COUNTRY_STAGE_REGISTRATION','USD_COUNTRY_STAGE_REGISTRATION_RELEASE_SHA','USD_NATIONAL_INTAKE_V2','USD_NATIONAL_INTAKE_V2_RELEASE_SHA','USD_ENTRY_FEES_ENABLED','USD_NATIONAL_FEE_CORRECTION_PREVIEW','USD_NATIONAL_FEE_CORRECTION_PREVIEW_SHA'] as const,oldEnv=Object.fromEntries(gateKeys.map(k=>[k,process.env[k]]));
+ const gateKeys=[REGIONAL_STAFF_READ_GATE,REGIONAL_STAFF_READ_RELEASE,REGIONAL_STAFF_HOLD_GATE,PARTNER_EVENT_DRAFT_GATE,PARTNER_EVENT_DRAFT_RELEASE_SHA,COUNTRY_PARTNER_ADMIN_GATE,COUNTRY_PARTNER_ADMIN_RELEASE_SHA,'USD_FOREIGN_SEASON_DRAFT_RELEASE',COUNTRY_ZONE_POLICY_GATE,COUNTRY_ZONE_POLICY_SHA,COUNTRY_CALENDAR_PUBLICATION_GATE,COUNTRY_CALENDAR_PUBLICATION_SHA,'USD_PUBLIC_CALENDAR_RELEASE','USD_PUBLIC_CALENDAR_SERIES_CODES','USD_COUNTRY_STAGE_REGISTRATION','USD_COUNTRY_STAGE_REGISTRATION_RELEASE_SHA','USD_NATIONAL_INTAKE_V2','USD_NATIONAL_INTAKE_V2_RELEASE_SHA','USD_ENTRY_FEES_ENABLED','USD_NATIONAL_FEE_CORRECTION_PREVIEW','USD_NATIONAL_FEE_CORRECTION_PREVIEW_SHA','USD_NATIONAL_FEE_CORRECTION_WRITE','USD_NATIONAL_FEE_CORRECTION_WRITE_SHA'] as const,oldEnv=Object.fromEntries(gateKeys.map(k=>[k,process.env[k]]));
  const path=(id:string)=>`/competition-contexts/admin/regional-staff/users/${id}/national-stage-admin-authority`,calendarPath=(id:string)=>`/competition-contexts/admin/regional-staff/users/${id}/calendar-authority`,holdPath=(id:string)=>`/competition-contexts/admin/regional-staff/users/${id}/activation-hold`,stages='/competition-contexts/partner/stages';
  const req=()=>request(app.getHttpServer());const auth=(r:request.Test,id=admin)=>r.set('Authorization','Bearer '+tokens[id]);
  const login=async(id:string)=>{const response=await req().post('/auth/login').send({email:id+'@example.invalid',password}).expect(201);tokens[id]=response.body.accessToken;return response.body;};
@@ -201,4 +202,107 @@ suite('national intake v2 actual HTTP/auth/PG18',()=>{
    await expect(readNationalFeeCorrectionPreview(db,correctionCred(a),{...loc,registrationId:'missing-registration'})).rejects.toMatchObject({status:404});
    expect(await created()).toEqual(before);expect(await db.auditLog.count()).toBe(auditBefore);
  });
+ const feeMutationTest=process.env.USD_NATIONAL_FEE_MUTATION_TEST==='1'?it:it.skip;
+ const mutationInput=(p:any,extra:Record<string,unknown>)=>({
+   stageId:p.stageId,seasonId:p.seasonId,countryCode:p.countryCode,seriesCode:p.seriesCode,registrationId:p.registrationId,currencyCode:p.currencyCode,currencyExponent:p.currencyExponent,cycleId:p.cycleId,assessmentId:p.assessmentId,assessmentRevision:p.assessmentRevision,admissionReceiptDigest:p.admissionReceiptDigest,expectedSnapshotDigest:p.expectedSnapshotDigest,operationId:p.operationId,reason:'Synthetic accounting correction',confirmed:true,...extra,
+ });
+ const correctionPolicy=(operations:string[])=>writeFileSync(join(metadataDir!,'usd-national-fee-correction-policy.json'),JSON.stringify({releaseRevision:release,countries:[{countryCode:'BY',seriesCode:'USD_BY',legalEvidenceDigest:'a'.repeat(64),operationPolicyDigest:'b'.repeat(64),operations}]}));
+ let reversal:Record<string,unknown>,refund:Record<string,unknown>,cancellation:Record<string,unknown>;
+ feeMutationTest('fee writer disabled, exact separate policy, raw unversioned adjustment refused and rollback on audit failure',async()=>{
+   const before=await created(),mutations=await db.countryNationalFeeMutation.count();
+   const loc={stageId:event,registrationId:op2,operationId:randomUUID()},p=await readNationalFeeCorrectionPreview(db,correctionCred(a),loc);
+   reversal=mutationInput(p,{kind:'CORRECTION_REVERSAL',originalCollectionId:payment2.operationId,amountMinor:'100000',evidenceRef:'fixture-correction'});
+   await expect(recordNationalFeeMutation(db,correctionCred(a),reversal)).rejects.toMatchObject({status:503});
+   process.env.USD_NATIONAL_FEE_CORRECTION_WRITE='national-fee-correction-write-v1';process.env.USD_NATIONAL_FEE_CORRECTION_WRITE_SHA=release;
+   await expect(recordNationalFeeMutation(db,correctionCred(a),reversal)).rejects.toMatchObject({status:409});
+   correctionPolicy(['REFUND']);
+   await expect(recordNationalFeeMutation(db,correctionCred(a),reversal)).rejects.toMatchObject({status:409});
+   correctionPolicy(['REFUND','CORRECTION_REVERSAL','CANCEL']);
+   await expect(recordNationalFeeMutation(db,correctionCred(kz),reversal)).rejects.toMatchObject({status:404});
+   await expect(recordNationalFeeMutation(db,correctionCred(a),{...reversal,amountMinor:'350001'})).rejects.toMatchObject({status:409});
+   await expect(recordNationalFeeMutation(db,correctionCred(a),{...reversal,confirmed:false})).rejects.toMatchObject({status:400});
+   const original=await db.entryFeeReceipt.findUniqueOrThrow({where:{operationId:payment2.operationId}});
+   const rawOp=randomUUID();
+   await expect(db.entryFeeReceipt.create({data:{id:rawOp,operationId:rawOp,requestDigest:'a'.repeat(64),cycleId:original.cycleId,assessmentId:original.assessmentId,assessmentRevision:1,kind:'CORRECTION_REVERSAL',amountMinor:1n,actorId:a,evidenceRef:'raw-fixture',reason:'raw bypass',originalCollectionId:original.id,originalKind:'COLLECTION'}})).rejects.toBeDefined();
+   for(const tender of ['CASH','CARD'] as const){
+    const untracked=randomUUID();
+    await expect(db.entryFeeReceipt.create({data:{id:untracked,operationId:untracked,requestDigest:'a'.repeat(64),cycleId:original.cycleId,assessmentId:original.assessmentId,assessmentRevision:1,kind:'COLLECTION',amountMinor:1n,actorId:a,tender,occurredAt:new Date(),evidenceRef:untracked}})).rejects.toBeDefined();
+   }
+   await expect(db.registration.update({where:{id:op2},data:{status:'CANCELLED'}})).rejects.toBeDefined();
+   // An actual transaction failure after receipt + mutation insertion must
+   // roll everything back, not leave a partial version or accounting change.
+   await db.$executeRawUnsafe(`CREATE FUNCTION usd_fixture_fee_audit_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='NATIONAL_FEE_CORRECTION_REVERSAL' THEN RAISE EXCEPTION 'synthetic rollback fixture'; END IF; RETURN NEW; END $$`);
+   await db.$executeRawUnsafe(`CREATE TRIGGER "usd_fixture_fee_audit_fail" BEFORE INSERT ON "AuditLog" FOR EACH ROW EXECUTE FUNCTION usd_fixture_fee_audit_fail()`);
+   try{await expect(recordNationalFeeMutation(db,correctionCred(a),reversal)).rejects.toBeDefined();}
+   finally{await db.$executeRawUnsafe('DROP TRIGGER "usd_fixture_fee_audit_fail" ON "AuditLog"');await db.$executeRawUnsafe('DROP FUNCTION usd_fixture_fee_audit_fail()');}
+   expect(await db.countryNationalFeeMutation.count()).toBe(mutations);expect(await created()).toEqual(before);
+ });
+ feeMutationTest('concurrent accounting reversal records once; immutable replay, stale snapshot, wrong tender and duplicate UUID denied',async()=>{
+   const raw2={...reversal,operationId:randomUUID(),evidenceRef:'fixture-other-reversal'};
+   const settled=await Promise.allSettled([recordNationalFeeMutation(db,correctionCred(a),reversal),recordNationalFeeMutation(db,correctionCred(a),raw2)]);
+   expect(settled.filter(x=>x.status==='fulfilled')).toHaveLength(1);
+   const winner=settled[0].status==='fulfilled'?reversal:raw2,loser=settled[0].status==='fulfilled'?raw2:reversal;
+   reversal=winner;
+   expect(await recordNationalFeeMutation(db,correctionCred(a),winner)).toMatchObject({status:'RECORDED',generation:1,replayed:true,beforeNetMinor:'350000',afterNetMinor:'250000',moneyMovementAuthorized:false});
+   await expect(recordNationalFeeMutation(db,correctionCred(a),loser)).rejects.toMatchObject({status:409});
+   await expect(recordNationalFeeMutation(db,correctionCred(a),{...winner,reason:'changed intent'})).rejects.toMatchObject({status:409});
+   const original=await db.entryFeeReceipt.findUniqueOrThrow({where:{operationId:payment2.operationId}});expect(original.amountMinor).toBe(350000n);
+   const row=await db.countryNationalFeeMutation.findUniqueOrThrow({where:{operationId:String(winner.operationId)}});
+   expect(row).toMatchObject({generation:1,previousOperationId:null,version:1});
+   await expect(db.countryNationalFeeMutation.update({where:{operationId:row.operationId},data:{afterNetMinor:1n}})).rejects.toBeDefined();
+   await expect(db.countryNationalFeeMutation.delete({where:{operationId:row.operationId}})).rejects.toBeDefined();
+   const next=await readNationalFeeCorrectionPreview(db,correctionCred(a),{stageId:event,registrationId:op2,operationId:randomUUID()});
+   refund=mutationInput(next,{kind:'REFUND',originalCollectionId:payment2.operationId,amountMinor:'100000',evidenceRef:'fixture-bank-refund',tender:'BANK_TRANSFER',occurredAt:new Date().toISOString()});
+   await expect(recordNationalFeeMutation(db,correctionCred(a),{...refund,tender:'CASH'})).rejects.toMatchObject({status:409});
+   await expect(recordNationalFeeMutation(db,correctionCred(a),{...refund,occurredAt:'2000-01-01T00:00:00.000Z'})).rejects.toMatchObject({status:400});
+   await expect(recordNationalFeeMutation(db,correctionCred(a),mutationInput(next,{kind:'CANCEL'}))).rejects.toMatchObject({status:409});
+   const result=await recordNationalFeeMutation(db,correctionCred(a),refund);
+   expect(result).toMatchObject({status:'RECORDED',generation:2,replayed:false,afterNetMinor:'150000',moneyMovementAuthorized:false});
+   expect(await db.countryNationalFeeMutation.findUnique({where:{operationId:String(refund.operationId)}})).toMatchObject({previousOperationId:row.operationId,previousReceiptDigest:row.receiptDigest});
+   expect(await db.entryFeeReceipt.findUnique({where:{operationId:String(refund.operationId)}})).toMatchObject({kind:'REFUND',tender:'BANK_TRANSFER',amountMinor:100000n});
+   const nextRefund=await readNationalFeeCorrectionPreview(db,correctionCred(a),{stageId:event,registrationId:op2,operationId:randomUUID()});
+   const remaining=mutationInput(nextRefund,{kind:'REFUND',originalCollectionId:payment2.operationId,amountMinor:'150000',evidenceRef:'FIXTURE-BANK-REFUND',tender:'BANK_TRANSFER',occurredAt:new Date().toISOString()});
+   await expect(recordNationalFeeMutation(db,correctionCred(a),remaining)).rejects.toMatchObject({status:409});
+   expect(await recordNationalFeeMutation(db,correctionCred(a),{...remaining,evidenceRef:'fixture-bank-refund-remainder'})).toMatchObject({generation:3,afterNetMinor:'0'});
+
+ });
+ feeMutationTest('unpaid cancellation preserves numbers and witness, exact retry without active registration; no reopening',async()=>{
+   const p=await readNationalFeeCorrectionPreview(db,correctionCred(a),{stageId:event,registrationId:op2,operationId:randomUUID()});
+   const before=await db.countryNationalAdmissionWitness.findUniqueOrThrow({where:{registrationId:op2}});
+   const oldReg=await db.registration.findUniqueOrThrow({where:{id:op2}});
+   const numbers=await db.registrationNumber.findMany({where:{registrationId:op2},orderBy:{id:'asc'}});
+   cancellation=mutationInput(p,{kind:'CANCEL'});
+   const unrelated=await db.entryFeeReceipt.findFirstOrThrow({where:{cycleId:{not:before.cycleId},kind:'COLLECTION'}});
+   const collision={id:String(cancellation.operationId),operationId:String(cancellation.operationId),requestDigest:'a'.repeat(64),cycleId:unrelated.cycleId,assessmentId:unrelated.assessmentId,assessmentRevision:1,kind:'COLLECTION' as const,amountMinor:1n,actorId:a,tender:'CASH' as const,occurredAt:new Date(),evidenceRef:'collision-fixture'};
+   let snapshotReady!:()=>void,continueStale!:()=>void;
+   const ready=new Promise<void>(resolve=>{snapshotReady=resolve;}),resume=new Promise<void>(resolve=>{continueStale=resolve;});
+   const stale= db.$transaction(async tx=>{await tx.$queryRaw`SELECT count(*) FROM "CountryNationalFeeMutation"`;snapshotReady();await resume;await tx.entryFeeReceipt.create({data:collision});},{isolationLevel:'RepeatableRead',timeout:15000});
+   // Attach rejection handler now, before allowing the stale writer to run.
+   const staleRejected=expect(stale).rejects.toBeDefined();await ready;
+   const result=await recordNationalFeeMutation(db,correctionCred(a),cancellation).finally(continueStale);await staleRejected;
+   await expect(db.entryFeeReceipt.create({data:collision})).rejects.toBeDefined();
+   expect(result).toMatchObject({kind:'CANCEL',generation:4,beforeNetMinor:'0',afterNetMinor:'0',replayed:false,moneyMovementAuthorized:false});
+   expect(await recordNationalFeeMutation(db,correctionCred(a),cancellation)).toMatchObject({receiptDigest:result.receiptDigest,replayed:true});
+   expect(await db.registration.findUnique({where:{id:op2}})).toEqual({...oldReg,status:'CANCELLED'});
+   expect(await db.entryFeeCycleState.findUnique({where:{cycleId:before.cycleId}})).toMatchObject({status:'CANCELLED',currentRevision:1,currentAssessmentId:before.assessmentId});
+   expect(await db.countryNationalAdmissionWitness.findUnique({where:{registrationId:op2}})).toEqual(before);
+   expect(await db.registrationNumber.findMany({where:{registrationId:op2},orderBy:{id:'asc'}})).toEqual(numbers);
+   expect(await db.entryFeeReceipt.findUnique({where:{operationId:String(cancellation.operationId)}})).toBeNull();
+   await expect(db.registration.update({where:{id:op2},data:{status:'ACTIVE'}})).rejects.toBeDefined();
+   await expect(recordNationalFeeMutation(db,correctionCred(kz),cancellation)).rejects.toMatchObject({status:404});
+   expect(await readNationalFeeCorrectionPreview(db,correctionCred(a),{stageId:event,registrationId:op,operationId:String(cancellation.operationId)})).toMatchObject({status:'DENIED',reason:'DUPLICATE_OPERATION'});
+ });
+ feeMutationTest('inspection or measurement history cannot be reconciled by this pre-sport writer',async()=>{
+   const p:any=await readNationalFeeCorrectionPreview(db,correctionCred(a),{stageId:event,registrationId:op,operationId:randomUUID()});
+   const original=p.collections[0];
+   const q=mutationInput(p,{kind:'CORRECTION_REVERSAL',originalCollectionId:original.id,amountMinor:'1',evidenceRef:'fixture-after-inspection'});
+   // Synthetic pre-existing sport artifact. The writer must refuse regardless
+   // of PASS vs FAILED and regardless of the previous accounting balance.
+   await db.inspection.create({data:{registrationId:op,status:'FAILED'}});
+   const count=await db.countryNationalFeeMutation.count(),receiptCount=await db.entryFeeReceipt.count();
+   await expect(recordNationalFeeMutation(db,correctionCred(a),q)).rejects.toMatchObject({status:409});
+   expect(await db.countryNationalFeeMutation.count()).toBe(count);expect(await db.entryFeeReceipt.count()).toBe(receiptCount);
+
+ });
+
 });

@@ -11,10 +11,14 @@ export async function measurementErasureSnapshot(tx:Tx,kind:string,id:string):Pr
  if(catalog?.present===true){
   const v2=await tx.$queryRaw<MeasurementErasure['candidates']>`SELECT "operationId"::text,"actorId","subjectUserId","participantId","stageId","registrationId","receiptDigest",true AS v2 FROM "CountryJudgeMeasurementCandidateV2" WHERE (${kind}='user' AND ("actorId"=${id} OR "subjectUserId"=${id})) OR (${kind}='participant' AND "participantId"=${id}) OR (${kind}='stage' AND "stageId"=${id}) ORDER BY "operationId" LIMIT 10001`;
   if(v2.length){
-   const [published]=await tx.$queryRaw<{present?:boolean}[]>`SELECT to_regclass('public."CountryFirstOfficialProtocolPublication"') IS NOT NULL AS present`;
+   const [published]=await tx.$queryRaw<{present?:boolean;secondPresent?:boolean}[]>`SELECT to_regclass('public."CountryFirstOfficialProtocolPublication"') IS NOT NULL AS present,to_regclass('public."CountrySecondOfficialProtocolPublication"') IS NOT NULL AS "secondPresent"`;
    if(published?.present===true){
     const retained=await tx.$queryRaw<{found:boolean}[]>`SELECT EXISTS(SELECT 1 FROM "CountryFirstOfficialProtocolPublication" p JOIN "CountryJudgeMeasurementCandidateV2" m ON m."stageId"=p."stageId" WHERE m."operationId"::text=ANY(${v2.map(r=>r.operationId)}::text[])) AS found`;
     if(retained.length!==1||retained[0].found!==false)throw new ConflictException({code:'NATIONAL_OFFICIAL_MEASUREMENT_ERASURE_HOLD',message:'Удаление затрагивает замер опубликованного национального протокола. Требуется отдельное решение о хранении или обезличивании; результаты и доказательства должны сохраниться.'});
+   }
+   if(published?.secondPresent===true){
+    const retained=await tx.$queryRaw<{found:boolean}[]>`SELECT EXISTS(SELECT 1 FROM "CountrySecondOfficialProtocolPublication" p JOIN "CountryJudgeMeasurementCandidateV2" m ON m."stageId"=p."stageId" WHERE m."operationId"::text=ANY(${v2.map(r=>r.operationId)}::text[])) AS found`;
+    if(retained.length!==1||retained[0].found!==false)throw new ConflictException({code:'NATIONAL_OFFICIAL_MEASUREMENT_ERASURE_HOLD',message:'Удаление затрагивает замер опубликованного повторного национального протокола; требуется отдельное решение по хранению или обезличиванию.'});
    }
   }
   candidates.push(...v2);
