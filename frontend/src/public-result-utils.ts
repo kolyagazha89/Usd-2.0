@@ -79,7 +79,7 @@ export function selectHomepageResults(rows:any[]){
  const directionKind=(row:any)=>{
   const cls=classItem(row);
   const direction=String(cls.direction?.name??row.registrationClass?.direction?.name??row.direction?.name??row.result?.registrationClass?.class?.direction?.name??'').toLocaleUpperCase('ru-RU').replace(/\s/g,'').replace(/[_-]/g,'');
-  if(/BASSRACE|STORMWALL|HURRICAN/.test(direction))return 'OTHER';
+  if(isPublicBassRaceClass(cls,row.registrationClass?.direction?.name??row.direction?.name)||/STORMWALL|HURRICAN/.test(direction))return 'OTHER';
   if(direction.includes('BFSPL'))return 'BFSPL';
   if(direction.includes('BDW')||direction.includes('DBW'))return 'BDWSPL';
   if(direction.includes('SPL'))return 'SPL';

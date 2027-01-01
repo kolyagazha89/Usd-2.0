@@ -106,3 +106,11 @@ test('stage report exposes registered team people independently from podium meda
  assert.equal(result.teams[0].gold,1);
  assert.equal(buildStageReport(fixture).teamParticipation,null,'an older API must not be reported as zero registrations');
 });
+test('read-only stage statistics and podiums separate imported BassRace from actual SPL',()=>{
+ const r=(id,name,code)=>({id,name,code,direction:{name:'SPL'}});
+ const classes=[r('reg','Bass Racer','SPL_RACER'),r('cyr','Басс Рейс 139.9','GENERIC'),r('code','129.9','BASS_RACE_129')];
+ const report=buildStageReport({...fixture,stats:{...fixture.stats,registrationClasses:classes.map(cls=>({class:cls,registrations:1})),classResults:classes.map(cls=>({class:cls,results:[{id:cls.id,place:1}]}))}});
+ assert.deepEqual(report.classGroups.map(g=>[g.direction,g.rows.length]),[['SPL',1],['BassRace',2]]);
+ assert.deepEqual(report.podiumGroups.map(g=>[g.direction,g.rows.length]),[['SPL',1],['BassRace',2]]);
+ assert.deepEqual(report.directions.map(g=>[g.direction,g.registrations]),[['SPL',1],['BassRace',2]]);
+});

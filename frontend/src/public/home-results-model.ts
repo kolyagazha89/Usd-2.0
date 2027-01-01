@@ -15,7 +15,7 @@ export function groupLiveByClass(rows:any[]){
   if(!row||typeof row!=='object')continue;
   const cls=resultClass(row),direction=cls.direction??{};
   const name=String(cls.name??'').trim()||'Класс не указан';
-  const directionName=String(direction.name??'').trim();
+  const directionName=isPublicBassRaceClass(cls)?'BassRace':String(direction.name??'').trim();
   const key=String(cls.id??row.registrationClass?.classId??[directionName,name].join(':')).toLocaleLowerCase('ru');
   let group=groups.get(key);
   if(!group){
