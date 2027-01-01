@@ -138,6 +138,11 @@ test('differential against actual online quoteEntryFee and entryFeeBalance for f
  }
  assert.ok(compared>=36);t.diagnostic('Compared '+compared+' online quote/balance projections');
 });
+test('signed new collections refuse card and other tender but a historical recorded tender remains read-only evidence',()=>{
+ for(const tender of ['CASH','BANK_TRANSFER']){const b=baseline(),c=collectExisting(1);c.payload.tender=tender;assert.equal(reduce(fixture(b,[c])).cycles[0].status,'PAID');}
+ for(const tender of ['CARD','OTHER']){const b=baseline(),c=collectExisting(1);c.payload.tender=tender;denied(fixture(b,[c]),'FEE_BASELINE_JOURNAL');}
+ const b=historyCollection();b.cycles[0].collections[0].tender='CARD';const c=changeExisting(b);const result=reduce(fixture(b,[c]));assert.equal(result.cycles[0].collectedMinor,'120000');assert.equal(result.decision,'FEE_SEMANTICS_CANDIDATE_ONLY');
+});
 test('a later class change cannot predate the preceding collection or assessment on the same cycle',()=>{
  const b=baseline(),c=collectExisting(1),next=changeExisting(b,2);next.occurredAt=at(3,0);
  denied(fixture(b,[c,next]),'FEE_BASELINE_TIME');

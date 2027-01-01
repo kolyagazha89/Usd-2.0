@@ -63,6 +63,11 @@ test('collect minor units, full known local due, repeated receipt/assessment or 
  bad(()=>run(build(m,[register(m),collect(m),collect(m,subject(),3,30,1,'200000','cash-02')]),m));
  bad(()=>run(build(m,[register(m),collect(m),change(m),collect(m,subject(),4,31,2,'100000','ＣＡＳＨ-01',id(103))]),m));
 });
+test('new sporting collections accept only cash or bank transfer, including fully rehashed claims',()=>{
+ const m=manifest();
+ for(const tender of ['CASH','BANK_TRANSFER']){const c=collect(m);c.payload.tender=tender;assert.equal(run(build(m,[register(m),c]),m).eventCount,2);}
+ for(const tender of ['CARD','OTHER','ONLINE','PAYMENT_LINK']){const c=collect(m);c.payload.tender=tender;bad(()=>run(build(m,[register(m),c]),m));}
+});
 test('baseline historical cycle is not assigned current tariff, invented net or admission: structurally valid but still requires full baseline semantic validation',()=>{
  const m=manifest(),sub=subject(60),c=change(m,sub);c.dependsOnOperationId=null;c.expectedAssessment={assessmentId:id(70),revision:4};Object.assign(c.payload,{assessmentId:id(71),assessmentRevision:5,tariffVersionId:id(72),tariffRevision:2,tariffDigest:h('a'),quoteDigest:h('9'),totalMinor:'77'});const x=collect(m,sub,4,71,5,'20','baseline-proof',id(103));const r=run(build(m,[c,x]),m);assert.equal(r.requiresSemanticValidation,true);
  const x2=collect(m,sub,5,71,5,'20','baseline-proof-2',id(104));bad(()=>run(build(m,[c,x,x2]),m));

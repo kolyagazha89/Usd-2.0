@@ -1,0 +1,41 @@
+name: National offline tender policy isolated checks
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/country-national-offline-tender-hold-20270101
+permissions:
+  contents: read
+jobs:
+  offline-tender-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - name: Install exact backend dependency lock
+        run: bash ../scripts/ci-backend-install.sh
+      - name: Verify signed journal, legacy baseline, and adjacent offline authority contracts
+        run: >-
+          node --test
+          scripts/venue-sync/venue-fee-journal-v2.test.mjs
+          scripts/venue-sync/venue-fee-baseline-semantics-v2.test.mjs
+          scripts/venue-sync/venue-fee-authority-v2.test.mjs
+          scripts/venue-sync/venue-fee-manifest-v2.test.mjs
+          scripts/venue-sync/venue-fee-return-commitment-v2.test.mjs
+          scripts/venue-sync/venue-fee-signature-v2.test.mjs
+          scripts/venue-sync/venue-fee-stage-guard.test.mjs
+      - name: No migration or route changes in this candidate
+        run: |
+          node --test scripts/ci-ordered179-migrate.test.mjs
+          node --input-type=module <<'JS'
+          import fs from 'node:fs'; import path from 'node:path'; import assert from 'node:assert/strict';
+          const roots=['venue-fee-journal-v2','venue-fee-baseline-semantics-v2'];
+          function scan(dir){for(const e of fs.readdirSync(dir,{withFileTypes:true})){const p=path.join(dir,e.name);if(e.isDirectory()){if(e.name!=='generated')scan(p);continue;}if(!e.isFile()||!p.endsWith('.ts')||p.endsWith('.spec.ts'))continue;const s=fs.readFileSync(p,'utf8');for(const n of roots)assert.ok(!s.includes(n),`Unexpected runtime reference to dormant ${n}: ${p}`);}}
+          scan('src'); console.log('PASS candidate remains unmounted');
+          JS
