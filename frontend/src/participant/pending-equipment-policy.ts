@@ -1,3 +1,4 @@
+import {isBassRaceStageOption} from './registration-classes.ts';
 type EquipmentClass = {class?:{name?:string|null;code?:string|null;direction?:{name?:string|null}|null}|null};
 type EquipmentZone = 'SUB'|'FRONT'|'REAR';
 const zoneLabel:Record<EquipmentZone,string>={SUB:'сабвуфер',FRONT:'фронтальная акустика',REAR:'тыловая акустика'};
@@ -8,9 +9,10 @@ function requiredZone(row:EquipmentClass):EquipmentZone|null{
  const cls=row.class;
  const direction=normalize(cls?.direction?.name);
  const identity=[cls?.name,cls?.direction?.name,cls?.code].map(normalize).join(' ');
+ if(isBassRaceStageOption(cls))return 'SUB';
  if(identity.includes('bfspl'))return 'FRONT';
  if(identity.includes('bdw')||identity.includes('dbwspl')||direction==='dbw')return 'REAR';
- if(['spl','bassrace','hurrican','hurricane'].includes(direction)||identity.includes('bassrace')||identity.includes('stormwall'))return 'SUB';
+ if(['spl','hurrican','hurricane'].includes(direction)||identity.includes('stormwall'))return 'SUB';
  return null;
 }
 function currentDeferredZones(snapshot:Record<string,unknown>,classes?:readonly EquipmentClass[]|null):EquipmentZone[]|null{

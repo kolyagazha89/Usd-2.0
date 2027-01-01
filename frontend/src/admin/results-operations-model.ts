@@ -1,3 +1,4 @@
+import {isBassRaceStageOption} from '../participant/registration-classes.ts';
 /** Pure helpers for the stage-scoped judging desk; service validation is authoritative. */
 type R=Record<string,any>;
 const clean=(value:unknown)=>String(value??'').normalize('NFKC').toLocaleLowerCase('ru')
@@ -93,9 +94,9 @@ export function pendingJudgeRegistrations(registrations:R[],results:R[],search:s
 export function groupJudgingResults(rows:R[]):{id:string;name:string;sort:number;rows:R[]}[]{
  const groups=new Map<string,{id:string;name:string;sort:number;rows:R[]}>();
  for(const row of rows){
-  const direction=row?.registrationClass?.class?.direction??{};
-  const name=String(direction.name??'Без направления');
-  const id=direction.id!=null?'id:'+String(direction.id):'name:'+name;
+  const direction=row?.registrationClass?.class?.direction??{},bass=isBassRaceStageOption(row?.registrationClass);
+  const name=bass?'BassRace':String(direction.name??'Без направления');
+  const id=bass?'bassrace':direction.id!=null?'id:'+String(direction.id):'name:'+name;
   if(!groups.has(id))groups.set(id,{id,name,sort:direction.sortOrder!=null&&Number.isFinite(Number(direction.sortOrder))?Number(direction.sortOrder):999,rows:[]});
   groups.get(id)!.rows.push(row);
  }
@@ -143,9 +144,10 @@ export type SplEntry={registrationId:string;registrationClassId:string;value:str
 export function judgingEntryClasses(registration:R|undefined,results:R[],mode:JudgingEntryMode):R[]{
  if(!registration||!canJudgeRegistration(registration))return [];
  return remainingJudgingClasses(registration,results).filter(c=>{
+  if(isBassRaceStageOption(c))return false;
   const direction=compact(c.class?.direction?.name);
   if(mode==='spl')return direction==='spl';
-  return direction!=='spl'&&direction!=='bassrace'&&!compact(c.class?.name).startsWith('bassrace');
+  return direction!=='spl';
  });
 }
 export const splParticipantKey=(registration:R|undefined)=>String(registration?.participantId??registration?.participant?.id??registration?.id??'');
@@ -176,7 +178,7 @@ export function searchSplParticipants(registrations:R[],results:R[],term:string,
  return searchDirectionParticipants(registrations,results,term,'spl',other);
 }
 
-export const judgingDirectionKey=(classEntry:R)=>compact(classEntry?.class?.direction?.name);
+export const judgingDirectionKey=(classEntry:R)=>isBassRaceStageOption(classEntry)?'bassrace':compact(classEntry?.class?.direction?.name);
 export function directionJudgingClasses(registration:R|undefined,results:R[],direction:string):R[]{
  if(!direction||direction==='bassrace')return [];
  return judgingEntryClasses(registration,results,direction==='spl'?'spl':'single').filter(c=>judgingDirectionKey(c)===direction);

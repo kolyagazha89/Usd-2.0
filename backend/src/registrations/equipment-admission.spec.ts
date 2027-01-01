@@ -12,6 +12,13 @@ describe('read-only equipment preview matches registration admission',()=>{
   expect(filledEquipmentZones([row('SUB','OTHER'),{...row('REAR','MIDBASS'),quantity:0},{...row('REAR','HORN'),brand:' '}])).toEqual([]);
   expect(filledEquipmentZones(equipment)).toEqual(['SUB','FRONT']);
  });
+ it('uses the exact BassRace classification for required SUB equipment, independently of imported direction',()=>{
+  const cyr={name:'Басс-рейс 139.9',direction:{name:'Общие'}};
+  const code={name:'129.9',code:'BASS_RACE_129',direction:{name:'BFSPL'}};
+  expect(requiredEquipmentZone(cyr)).toBe('SUB');expect(requiredEquipmentZone(code)).toBe('SUB');
+  expect(requiredEquipmentZone({name:'Bass Racer',direction:{name:'Общие'}})).toBeNull();
+  expect(missingEquipmentRequirement(cyr,[])).toContain('сабвуфер');
+ });
  it('preserves code fallback on historic completion when the projection includes it',()=>{
   expect(requiredEquipmentZone({name:'Исторический класс',code:'BFSPL',direction:{name:'SPL'}})).toBe('FRONT');
  });

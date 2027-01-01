@@ -1,5 +1,6 @@
 import {Prisma} from '../generated/prisma/client';
 import {verifiedSportResult} from './sport-publication';
+import {bassRaceClassSql} from '../common/bassrace-sql';
 
 /** Official stored places already contain the discipline's tie-breaks.
  * Identity publication is applied after validity, to avoid promoting anyone. */
@@ -15,6 +16,14 @@ export function seasonFinalSource(year:number|null,classId:string|null,direction
    WHERE g.status='COMPLETED' AND NOT g."isDeleted"
     AND (s."seriesCode" = 'RU' OR s."seriesCode" IS NULL)
     AND g."resultsPublishedAt" IS NOT NULL
+    -- A pointer is necessary but not sufficient: older import/rollback paths
+    -- may have left another independently active final. Never award from an
+    -- ambiguous season, even if its pointer still references a valid stage.
+    AND NOT EXISTS (
+      SELECT 1 FROM "Stage" other JOIN "StageMetadata" om ON om."stageId"=other.id AND om.kind='FINAL'
+      WHERE other."seasonId"=g."seasonId" AND other.id<>g.id AND NOT other."isDeleted"
+       AND other.status IN ('PUBLISHED','COMPLETED')
+    )
     ${year!==null?Prisma.sql`AND s.year=${year}`:Prisma.empty}
     ${seasonId!==null?Prisma.sql`AND s.id=${seasonId}`:Prisma.empty}
   ), official_placements AS (
@@ -49,6 +58,10 @@ export function seasonFinalSource(year:number|null,classId:string|null,direction
    SELECT g.id AS "sourceStageId",program."classId"
    FROM season_finals g
    CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(g."publishedBassRaceClasses")='array' THEN g."publishedBassRaceClasses" ELSE '[]'::jsonb END) program("classId")
+   WHERE NOT EXISTS (
+    SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(g."publishedBassRaceClasses")='array' THEN g."publishedBassRaceClasses" ELSE '[]'::jsonb END) value
+    WHERE jsonb_typeof(value) IS DISTINCT FROM 'string'
+   )
   ), checked_king_classes AS (
    SELECT k."sourceStageId",k."classId",MIN(f."participantId") FILTER(WHERE f.place=1) AS "winnerId"
    FROM king_classes k LEFT JOIN official_placements f
@@ -61,11 +74,16 @@ export function seasonFinalSource(year:number|null,classId:string|null,direction
    SELECT k."sourceStageId",MIN(c."winnerId") AS "participantId"
    FROM king_classes k LEFT JOIN checked_king_classes c USING("sourceStageId","classId")
    WHERE NOT EXISTS (
+     SELECT 1 FROM king_classes kc LEFT JOIN "Class" cls ON cls.id=kc."classId"
+     LEFT JOIN "Direction" direction ON direction.id=cls."directionId"
+     WHERE kc."sourceStageId"=k."sourceStageId"
+       AND (cls.id IS NULL OR direction.id IS NULL OR NOT ${bassRaceClassSql(Prisma.sql`direction.name`,Prisma.sql`cls.name`,Prisma.sql`cls.code`)})
+   ) AND NOT EXISTS (
      SELECT 1 FROM official_placements f
      JOIN "Class" extra ON extra.id=f."classId"
      JOIN "Direction" d ON d.id=extra."directionId"
      WHERE f."sourceStageId"=k."sourceStageId"
-      AND regexp_replace(lower(d.name),'[[:space:]_-]','','g')='bassrace'
+      AND ${bassRaceClassSql(Prisma.sql`d.name`,Prisma.sql`extra.name`,Prisma.sql`extra.code`)}
       AND NOT EXISTS (SELECT 1 FROM king_classes enrolled WHERE enrolled."sourceStageId"=k."sourceStageId" AND enrolled."classId"=f."classId")
    )
    GROUP BY k."sourceStageId"

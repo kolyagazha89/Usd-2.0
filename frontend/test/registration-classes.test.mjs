@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {MAX_REGISTRATION_CLASSES,MAX_PRIMARY_NUMBER_CLASSES,primaryNumberClassCount,isBassRaceStageOption,nextRegistrationClassIds,canContinueVehicleRegistration} from '../src/participant/registration-classes.ts';
+import {chooseWalkInClass} from '../src/admin/walk-in-form-journey.ts';
+import {restoreDraftClasses} from '../src/participant/registration-draft.ts';
+import {MAX_REGISTRATION_CLASSES,MAX_PRIMARY_NUMBER_CLASSES,primaryNumberClassCount,isBassRaceStageOption,nextRegistrationClassIds,canContinueVehicleRegistration,groupRegistrationClasses,registrationDirectionKey,initialInspectionClassSelections} from '../src/participant/registration-classes.ts';
 
 const regular=(n)=>({classId:'r'+n,class:{name:'SPL '+n,direction:{name:'SPL'}}});
 const bass=(n)=>({classId:'b'+n,class:{name:'BassRace '+n,direction:{name:'BassRace'}}});
@@ -82,4 +84,22 @@ test('participant registration shows class names without exposing technical clas
  assert.match(row,/<strong>\{c\.name\|\|'Класс'\}<\/strong>/);
  assert.match(row,/\{missing&&<small>\{missing\}<\/small>\}/,'configuration warning remains visible if a class is blocked');
  assert.doesNotMatch(row,/c\.code|class\.code|Класс USD/,'internal class codes are not a second label');
+});
+
+test('BassRace recognition matches server labels including Cyrillic, code-only and token boundaries',()=>{
+ const option=(name,code='',direction='SPL')=>({class:{name,code,direction:{name:direction}}});
+ for(const row of [option('Басс Рейс 129.9'),option('Бас-рейс139.9'),option('139.9','BASS_RACE_139_9'),option('139.9','','БассРейс'),option('BassRace129.9'),{class:{name:'129.9'},directionName:'BassRace'},{class:{name:'139.9'},direction:{name:'Басс Рейс'}}])assert.equal(isBassRaceStageOption(row),true);
+ for(const row of [option('NotBassRace'),option('Bass Racer'),option('Бас-рейсер'),option('139.9'),option('Класс','NOTBASSRACE')])assert.equal(isBassRaceStageOption(row),false);
+});
+test('mixed imported direction separates actual BassRace from single regular row and seeds inspection from catalog identity',()=>{
+ const row=(id,name,code,directionId='spl')=>({classId:id,class:{id,name,code,direction:{id:directionId,name:'SPL',sortOrder:1}}});
+ const options=[row('reg','Street','SPL_STREET'),row('reg2','Bass Racer','SPL_RACER'),row('bass','129.9','BASS_RACE_129'),row('bass2','Басс Рейс 139.9','OTHER'),row('other','Wall','WALL','wall')];
+ const groups=groupRegistrationClasses(options);
+ assert.deepEqual(groups.map(g=>[g.name,g.bass,g.items.map(x=>x.classId)]),[['SPL',false,['reg','reg2']],['BassRace',true,['bass','bass2']],['SPL',false,['other']]]);
+ assert.notEqual(registrationDirectionKey(options[0]),registrationDirectionKey(options[4]));
+ assert.deepEqual(initialInspectionClassSelections(groups,[{classId:'reg'}, {classId:'bass2'}, {classId:'bass'}]),{[groups[0].id]:['reg'],[groups[1].id]:['bass2','bass'],[groups[2].id]:['']},'preserve stored class order when opening inspection');
+ assert.deepEqual(chooseWalkInClass(['reg','bass','bass2','other'],'reg2',options),['bass','bass2','other','reg2']);
+ assert.deepEqual(restoreDraftClasses(['reg','bass','reg2','bass2','other'],options,()=>true),['reg','bass','bass2','other']);
+ // A historical ordinary duplicate remains visible until an operator explicitly corrects it.
+ assert.deepEqual(initialInspectionClassSelections(groups,[{classId:'reg'}, {classId:'reg2'}])[groups[0].id],['reg','reg2']);
 });

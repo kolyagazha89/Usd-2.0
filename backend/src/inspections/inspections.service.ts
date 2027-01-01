@@ -273,11 +273,6 @@ export class InspectionsService {
     throw new NotFoundException('Инспекция автомобиля на этом этапе не найдена');
   }
 
-  private isBassRaceClass(className: string, directionName = ''): boolean {
-    const normalize = (value: string) => value.trim().toLocaleUpperCase('ru-RU').replace(/\s/g, '').replace(/[_-]/g, '');
-    return normalize(className).includes('BASSRACE') || normalize(directionName).includes('BASSRACE');
-  }
-
   private async pendingRegistrationRows(stageId: string) {
     await this.assertScopedStage(stageId);
     return this.prisma.registration.findMany({
@@ -403,7 +398,7 @@ export class InspectionsService {
       // Prefer preserving the existing BassRace class on the primary sticker
       // if primary has room. Never renumber a recorded class silently.
       const oldPrimaryBass=existing.find((item:any)=>
-        item.numberId===primaryNumber.id && isBassRaceStageClass(item.class.name,item.class.direction?.name??'')
+        item.numberId===primaryNumber.id && isBassRaceStageClass(item.class.name,item.class.direction?.name??'',item.class.code)
         && requestedSet.has(item.classId));
       const primaryBassId=numbering.bassOnPrimaryId
         ?oldPrimaryBass?.classId??numbering.bassOnPrimaryId:null;
@@ -571,7 +566,7 @@ export class InspectionsService {
       this.assertClassLink(registrationClass);
       await lockInspectionClassTarget(tx,registrationClass.id,registrationClass.registrationId,registrationClass.registration.stageId,true);
       await this.assertFreshMutation(registrationClass,readClass);
-      if (!this.isBassRaceClass(registrationClass.class.name, registrationClass.class.direction?.name ?? '')) {
+      if (!isBassRaceStageClass(registrationClass.class.name, registrationClass.class.direction?.name ?? '',registrationClass.class.code)) {
         throw new BadRequestException('Отдельная инспекция по классу используется для выступлений BassRace');
       }
       if (registrationClass.registration.status !== 'ACTIVE') throw new ConflictException('Нельзя проверить неактивную регистрацию');

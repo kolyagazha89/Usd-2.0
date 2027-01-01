@@ -94,7 +94,7 @@ suite('national intake v2 actual HTTP/auth/PG18',()=>{
  let policy:any,draft:any,published:any,publishBody:any;
 
  const pathV2='/competition-contexts/partner/national-intake',self='/competition-contexts/national-intake/me';
- let event:string,openRevision:string,quoteBody:any,quote:any,payment:any,payment2:any;const op=randomUUID(),op2=randomUUID();
+ let event:string,openRevision:string,quoteBody:any,quote:any,payment:any,payment2:any;let extraBassClasses:string[]=[];const op=randomUUID(),op2=randomUUID();
  const correctionCred=(uid:string)=>{const p=jwt.verify<{sub:string;fid:string;exp:number}>(tokens[uid]);return {user:{sub:p.sub,role:'PARTICIPANT' as const,sportAuthorityMode:'SCOPED' as const},authenticatedSessionFamilyId:p.fid,authenticatedAccessExpiresAt:p.exp*1000};};
  let previewBefore:NationalFeeRequest;
  const created=async()=>({registrations:await db.registration.count(),numbers:await db.registrationNumber.count(),classes:await db.registrationClass.count(),cycles:await db.entryFeeParticipationCycle.count(),receipts:await db.entryFeeReceipt.count()});
@@ -112,7 +112,12 @@ suite('national intake v2 actual HTTP/auth/PG18',()=>{
    process.env.USD_COUNTRY_STAGE_REGISTRATION='country-stage-registration-v1';process.env.USD_COUNTRY_STAGE_REGISTRATION_RELEASE_SHA=release;
    const d=await db.direction.create({data:{name:'Synthetic direction'}}),c=await db.class.create({data:{name:'Synthetic class',code:'INTAKE_V2_TEST',directionId:d.id}});
    const d2=await db.direction.create({data:{name:'Second synthetic direction'}}),c2=await db.class.create({data:{name:'Second class',code:'INTAKE_V2_TEST2',directionId:d2.id}});
-   const opened=(await auth(req().post(stages+'/'+event+'/registration-setup'),a).send({operationId:randomUUID(),expectedRevision:published.revision,action:'OPEN',classes:[{classId:c.id,participantLimit:12},{classId:c2.id,participantLimit:12}],registrationStartsAt:new Date(Date.now()-86400000).toISOString(),registrationEndsAt:day+'T23:59:00.000Z'}).expect(200)).body;openRevision=opened.revision;
+   if(process.env.USD_NATIONAL_BASSRACE_NUMBER_TEST==='1'){
+    const brName=await db.class.create({data:{name:'Басс-рейс 139.9',code:'INTAKE_CYRILLIC',directionId:d.id}});
+    const brCode=await db.class.create({data:{name:'129.9',code:'INTAKE_BASS_RACE_129',directionId:d.id}});
+    extraBassClasses=[brName.id,brCode.id];
+   }
+   const opened=(await auth(req().post(stages+'/'+event+'/registration-setup'),a).send({operationId:randomUUID(),expectedRevision:published.revision,action:'OPEN',classes:[{classId:c.id,participantLimit:12},{classId:c2.id,participantLimit:12},...extraBassClasses.map(classId=>({classId,participantLimit:12}))],registrationStartsAt:new Date(Date.now()-86400000).toISOString(),registrationEndsAt:day+'T23:59:00.000Z'}).expect(200)).body;openRevision=opened.revision;
    await db.participant.create({data:{id:person,firstName:'Synthetic',lastName:'Athlete',usdIdToken:'f'.repeat(48),birthDate:new Date('1990-01-01')}});
    const now=new Date(),passwordHash=await bcrypt.hash(password,4);
    await db.user.create({data:{id:owner,email:owner+'@example.invalid',passwordHash,role:'PARTICIPANT',participantId:person,emailVerifiedAt:now,privacyConsentAt:now,privacyConsentVersion:'privacy-vfixture-v1',termsAcceptedAt:now,termsVersion:'terms-vfixture-v1',protocolConsentAt:now,protocolConsentVersion:'protocol-vfixture-v1@'+targetId}});
@@ -158,6 +163,18 @@ suite('national intake v2 actual HTTP/auth/PG18',()=>{
    expect(original).toMatchObject({totalMinor:'300000',paidMinor:'0'});
    expect(await db.registration.findUnique({where:{id:op2}})).toMatchObject({source:'ON_SITE'});
    payment2={stageId:event,registrationId:op2,operationId:randomUUID(),assessmentRevision:registered.assessmentRevision,quoteDigest:registered.quoteDigest,tender:'BANK_TRANSFER',amountMinor:'350000',confirmed:true};
+ });
+ if(process.env.USD_NATIONAL_BASSRACE_NUMBER_TEST==='1')it('real national registration with Cyrillic and code-only BassRace uses independent numbers even in a generic shared direction',async()=>{
+   const mixedCar=await db.car.create({data:{participantId:person,brand:'Synthetic',model:'Mixed classes',registrationNumber:'PRIVATE-MIXED'}});
+   const config=await db.carConfiguration.create({data:{carId:mixedCar.id,name:'Synthetic mixed config',versions:{create:{version:1,audioComponents:{create:{direction:'SUB',type:'SUBWOOFER',brand:'Synthetic',model:'Sub',quantity:1}}}}},include:{versions:true}});
+   const input={...quoteBody,carId:mixedCar.id,configurationVersionId:config.versions[0].id,classIds:[...quoteBody.classIds,...extraBassClasses]};
+   const q=(await auth(req().post(pathV2+'/quote'),a).send(input).expect(200)).body;
+   expect(q.totalMinor).toBe('550000');const operationId=randomUUID();
+   await auth(req().post(pathV2+'/register'),a).send({...input,operationId,quoteDigest:q.quoteDigest,rulesAccepted:true}).expect(200);
+   const actual=await db.registrationClass.findMany({where:{registrationId:operationId},include:{number:true}});
+   expect(actual).toHaveLength(4);expect(actual.find(x=>x.classId===extraBassClasses[0])?.number.isPrimary).toBe(true);
+   expect(actual.find(x=>x.classId===extraBassClasses[1])?.number.isPrimary).toBe(false);
+   expect(new Set(actual.map(x=>x.numberId)).size).toBe(2);expect(await db.entryFeeReceipt.count()).toBe(0);
  });
  it('close blocks new intake; partner lookup recovers existing registration and exact unpaid balance; concurrent cash/transfer records only once',async()=>{
    await auth(req().post(stages+'/'+event+'/registration-setup'),a).send({operationId:randomUUID(),expectedRevision:openRevision,action:'CLOSE'}).expect(200);

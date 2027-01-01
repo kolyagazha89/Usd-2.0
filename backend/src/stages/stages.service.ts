@@ -15,7 +15,8 @@ import { criticalStageChanges, criticalStageSnapshot, CRITICAL_STAGE_LABELS, typ
 import {resolveStageSchedule,type StageScheduleInput} from './stage-schedule';
 import {assertLegacyScheduleWritable,legacyScheduleWhere,legacyScheduleWrite} from './stage-legacy-schedule-guard';
 import { calendarNumbers, numberedStages, stageNumberSelect } from './stage-calendar-number';
-import {isBassRace,lockStageSeason,pendingBassRaceProgramme,publicStageKind,stageDetailRelations,stageKindOf,stageKindSelection,syncStageFinal} from './stage-final-state';
+import {lockStageSeason,pendingBassRaceProgramme,publicStageKind,stageDetailRelations,stageKindOf,stageKindSelection,syncStageFinal} from './stage-final-state';
+import {isBassRaceClass} from '../common/bassrace-class';
 
 @Injectable()
 export class StagesService {
@@ -172,8 +173,8 @@ export class StagesService {
         current.metadata.programPublishedAt?.getTime()!==publishedAt.getTime())){
         // Capture every class of the declared programme, including classes with no result.
         const assigned=await tx.stageClass.findMany({where:{stageId:id,isActive:true},
-          select:{classId:true,class:{select:{direction:{select:{name:true}}}}},orderBy:{classId:'asc'}});
-        programme=assigned.filter(row=>isBassRace(row.class.direction.name)).map(row=>row.classId);
+          select:{classId:true,class:{select:{name:true,code:true,direction:{select:{name:true}}}}},orderBy:{classId:'asc'}});
+        programme=assigned.filter(row=>isBassRaceClass(row.class)).map(row=>row.classId);
         await tx.stageMetadata.update({where:{stageId:id},data:{publishedBassRaceClasses:programme,programPublishedAt:publishedAt}});
       }else if(!published&&current.metadata?.publishedBassRaceClasses!=null){
         await tx.stageMetadata.update({where:{stageId:id},data:{publishedBassRaceClasses:Prisma.DbNull,programPublishedAt:null}});

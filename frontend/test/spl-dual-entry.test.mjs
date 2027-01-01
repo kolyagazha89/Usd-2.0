@@ -34,3 +34,10 @@ test('partial save preserves each outcome and retry can send only the failed lan
  assert.deepEqual(await submitSplPair([empty,rows[1]],async v=>sent.push(v.registrationId)),[{index:1,ok:true}]);
  assert.deepEqual(sent,['a','b','b']);
 });
+test('imported BassRace classes cannot enter SPL or individual manual measurement even under generic direction',()=>{
+ const item=(id,name,code,direction)=>({id,class:{id,name,code,direction:{name:direction}}});
+ const mixed=reg('mix',[item('regular','Bass Racer','SPL_RACER','SPL'),item('code','129.9','BASS_RACE_129','SPL'),item('cyr','Бас Рейс 139.9','GENERIC','BFSPL'),item('single','NotBassRace','REGULAR','BFSPL')]);
+ assert.deepEqual(judgingEntryClasses(mixed,[],'spl').map(c=>c.id),['regular']);
+ assert.deepEqual(judgingEntryClasses(mixed,[],'single').map(c=>c.id),['single']);
+ assert.equal(canSubmitSplPair([slot('mix','code'),empty],[mixed],[]),false);
+});

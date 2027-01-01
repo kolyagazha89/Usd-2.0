@@ -1,3 +1,4 @@
+import {isBassRaceStageOption} from '../participant/registration-classes.ts';
 import {judgingDirectionKey,judgingResultLink,matchesJudgeSearch} from './results-operations-model.ts';
 type Row=Record<string,any>;
 export type PendingGroup={id:string;name:string;rows:Row[]};
@@ -13,7 +14,7 @@ export function pendingQueue(groups:PendingGroup[],direction:string,search:strin
  })).sort((a,b)=>(a.number??Infinity)-(b.number??Infinity)||a.name.localeCompare(b.name,'ru')||a.id.localeCompare(b.id));
 }
 export function queueResultPath(stageId:string,row:QueueRow){
- if(!row.directionKey||row.directionKey.includes('bassrace')||String(row.className).toLowerCase().replace(/\W/g,'').includes('bassrace'))return null;
+ if(!row.directionKey||isBassRaceStageOption(row.registrationClass))return null;
  return judgingResultLink(stageId,row.registrationId)+'&judgingDirection='+encodeURIComponent(row.directionKey);
 }
 function cell(value:unknown){

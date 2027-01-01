@@ -1,3 +1,4 @@
+import {isBassRaceStageOption} from '../participant/registration-classes.ts';
 type Named=string|{name?:string|null}|null;
 type GateClass={class?:{name?:string|null;code?:string|null;direction?:{name?:string|null}|null}|null;number?:{number?:number|null}|null};
 type GateRow={
@@ -17,7 +18,7 @@ const headers=['Инспекция','№ участника','ФИО','Авто'
 const limits=[[8,10],[7,8],[20,29],[13,20],[11,14],[9,18],[9,18],[10,18],[10,18],[11,18]];
 function classColumn(c:GateClass):number{
  const d=normalize(c.class?.direction?.name),identity=[d,normalize(c.class?.name),normalize(c.class?.code)].join(' ');
- if(identity.includes('bassrace')||identity.includes('bacc race'))return 8;
+ if(isBassRaceStageOption(c))return 8;
  if(identity.includes('bfspl'))return 6;
  if(identity.includes('bdw')||identity.includes('dbwspl'))return 7;
  if(identity.includes('hurrican')||identity.includes('stormwall'))return 9;

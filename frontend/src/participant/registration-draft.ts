@@ -1,4 +1,4 @@
-import {isBassRaceStageOption,nextRegistrationClassIds,type StageClassChoice} from './registration-classes.ts';
+import {isBassRaceStageOption,nextRegistrationClassIds,type StageClassChoice,registrationDirectionKey} from './registration-classes.ts';
 export type RegistrationDraft={carId:string;configurationId:string;classIds:string[];savedAt:number};
 const lifetime=24*60*60*1000;
 const key=(userId:string,stageId:string)=>'usd:registration-draft:'+encodeURIComponent(userId)+':'+encodeURIComponent(stageId);
@@ -14,7 +14,7 @@ export function restoreDraftClasses(ids:string[],classes:(StageClassChoice&{isAc
  const lookup=new Map(current.map(c=>[c.classId??c.class?.id??c.id,c]));
  const directions=new Set<string>();let selected:string[]=[];
  for(const id of ids){const c=lookup.get(id);if(!c||!allowed(c))continue;
- const dir=(c.class??c).direction?.name??'Без направления';
+ const dir=registrationDirectionKey(c);
  if(!isBassRaceStageOption(c)&&directions.has(dir))continue;
  const next=nextRegistrationClassIds(selected,id,true,current);
  if(next.length>selected.length&&!isBassRaceStageOption(c))directions.add(dir);

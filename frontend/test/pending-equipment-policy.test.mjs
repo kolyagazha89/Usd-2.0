@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {overdueEquipment,isUndocumentedEquipment} from '../src/participant/pending-equipment-policy.ts';
+import {overdueEquipment,isUndocumentedEquipment,equipmentDeferralLabels} from '../src/participant/pending-equipment-policy.ts';
 
 const date='2026-10-01T15:00:00Z';
 const pending=(extra={})=>({
@@ -69,4 +69,13 @@ test('a later switch away from the deferred equipment zone does not show a stale
  assert.equal(isUndocumentedEquipment(snapshot,stillFront),true);
  assert.equal(isUndocumentedEquipment(snapshot,undefined),true);
  assert.equal(isUndocumentedEquipment({configurationPending:true},spl),true);
+});
+
+test('legacy BassRace imports retain deferred SUB until documented, but false positives do not',()=>{
+ const snapshot={configurationPending:true,deferredEquipmentZones:['SUB']};
+ for(const cls of [{name:'Бас рейс 139.9',direction:{name:'BFSPL'}},{name:'129.9',code:'BASSRACE_129_9',direction:{name:'Другое'}}]){
+  assert.equal(isUndocumentedEquipment(snapshot,[{class:cls}]),true);
+  assert.deepEqual(equipmentDeferralLabels(snapshot,[{class:cls}]),['сабвуфер']);
+ }
+ assert.equal(isUndocumentedEquipment(snapshot,[{class:{name:'Бас-рейсер',direction:{name:'Другое'}}}]),false);
 });

@@ -125,7 +125,7 @@ test('differential against actual online quoteEntryFee and entryFeeBalance for f
   if(modules.has(path))return modules.get(path);
   const source=readFileSync(new URL('../../src/'+path,import.meta.url),'utf8');
   const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-  const exports={},localRequire=name=>name==='./registration-class-numbering'?load('registrations/registration-class-numbering.ts'):require(name);
+  const exports={},localRequire=name=>name==='./registration-class-numbering'?load('registrations/registration-class-numbering.ts'):name==='../common/bassrace-class'?load('common/bassrace-class.ts'):require(name);
   new Function('require','exports',compiled)(localRequire,exports);modules.set(path,exports);return exports;
  }
  const {quoteEntryFee}=load('registrations/entry-fee-quote.ts'),{entryFeeBalance}=load('entry-fees/entry-fee-balance.ts');

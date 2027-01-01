@@ -3,10 +3,10 @@
   "activationAuthorized": false,
   "files": {
     "registrations/registrations.controller.ts": "748bdf04669ec288ca2239d54372b5ffd45c478d41dd4d0a6fffd2aa95174e62",
-    "registrations/registrations.service.ts": "1e92b23649ff9f291432497becf2fde25bb89324501530ac59234106553bc8da",
+    "registrations/registrations.service.ts": "122f27b5cc097252d8b6b755ba06b535e43fa9db2502eb006c9160812611974d",
     "registrations/registrations.module.ts": "315664ce07f4276a74312576cdecd3559989b2333a3a3fd3bcc07f26001a6352",
     "inspections/inspections.controller.ts": "c69613c37e38428ed98c71cff3bfaa664d4c90933e398790b0d5753dc50f4477",
-    "inspections/inspections.service.ts": "92feff3aeb7dd7b479b747f16fd2a8c86119f9cd0dbfe319596b5112ffc3be5a",
+    "inspections/inspections.service.ts": "6d015550c36501ecdbeec491e2d4a2b638c6ec9742dce46c5f4b7a268d6a672a",
     "inspections/inspections.module.ts": "41903ff2e8eb38fa1846336039d1156695017e0ad01f9c57843d81c0bc763234",
     "results/results.controller.ts": "c8eb40138f518e42ffa200a4b6b67a2dc45d7a25f99f6782ce72e3eb3ef93d50",
     "results/results.service.ts": "10af530f5986af361119a8b5492de9869726e196187ae5c8f5d3c35f0e6b0f60",
@@ -20,16 +20,17 @@
     "registrations/entry-fee-registration.ts": "a6dcf42d285f5dfec7c75d75dffd7ee57a9a455033cab36bef8d57aec6359317",
     "entry-fees/entry-fee-identity-lock.ts": "e00b49bf0fbd202c32b2218e9c4aa38406498016a902605b7d306f7b53a9eeb2",
     "classes/catalog-admission-lock.ts": "e430c06a75561e88a9b75d22cf4b4933cbb38ca8bddd2a10cf2ae4b606ca1e13",
-    "registrations/registration-class-numbering.ts": "9daf796bbc123677efff7463c654d14d95c7ec8d65ed4b2a93aeb436e93fafb2",
-    "registrations/equipment-admission.ts": "530353d40ae4103f829023eef06858837cd36547aa0777769101923f306e152c",
+    "registrations/registration-class-numbering.ts": "e871874844b5d4422168aafe703afd727733c12fdc934106c046c76d2bc5a25d",
+    "registrations/equipment-admission.ts": "e5fe6845dcbb5d74d64e4fcafef637eb6171c981b9bc998a3ebade9786094b96",
     "results/results-ranking.service.ts": "b5f81d6c3c1f350487b81aadffc5fdf546d098fe49d399e2c43bb6c554ab6120",
-    "results/bassrace-text-import.service.ts": "1f3c2f17ce8b1a1a4760097fbe0e19a241756eeb74924d77901dc90e10f9a21a",
+    "results/bassrace-text-import.service.ts": "ee35b30a6879771d7b59928285cfc98fb515509dab0e7eeaaa072d6af98f65b1",
     "results/result-deletion.service.ts": "bc624cb059d55c47bd9966d270f09c5093c569936adb20692a84aad02d09a897",
     "records/records.service.ts": "094f5d173e644b423d170f8b11140266940b10cfa5e70f249acdd2e2e0001ae1",
     "records/record-writer-scope.ts": "021c59703e2465eaaf074f091d29b6a138fa6ac5db95fd6418766ec9325043bd",
     "mail/email-notifications.service.ts": "077823afb0dfb249a64bdd0f29a9499fb114198ae9571873052232733d0d655e",
     "common/inspection-concurrency.ts": "1cd71ebc9dbc9f74d46017faddd68295ee88f7c9ab3c4bbf973b6917f5ada6af",
-    "common/prisma-write-conflict.ts": "9bc3b5b8e8c871ee25d2f288baa1651026dba5b867b13a506fc24e00d444434b"
+    "common/prisma-write-conflict.ts": "9bc3b5b8e8c871ee25d2f288baa1651026dba5b867b13a506fc24e00d444434b",
+    "common/bassrace-class.ts": "03aab079985f9c168806a58b30a2f05c8797cf4a7a2b654e81aa5018a6e99406"
   },
   "routes": [
     {

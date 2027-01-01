@@ -12,7 +12,7 @@ import {entryFeeBalance} from '../entry-fees/entry-fee-balance';
 import {isoCurrencyExponent} from '../entry-fees/iso-currency-exponent';
 import {currentRegistrationFeeQuote,freezeRegistrationFee,serializeFeeQuote} from '../registrations/entry-fee-registration';
 import {configurationStillPending,pendingEquipmentClassProjection} from '../registrations/pending-configuration';
-import {isBassRaceStageClass,MAX_REGISTRATION_CLASS_IDS,planRegistrationClassNumbers} from '../registrations/registration-class-numbering';
+import {MAX_REGISTRATION_CLASS_IDS,planRegistrationClassNumbers} from '../registrations/registration-class-numbering';
 import {missingEquipmentRequirement} from '../registrations/equipment-admission';
 import {beginCountryPartnerAdminWrite,assertCurrentCountryPartnerAdmin,translateCountryPartnerAdminConflict,type CountryPartnerAdminCredential,type CountryPartnerAdminScope} from './country-partner-admin-authority';
 import {consentOwnerSelect,consentReady,currentPolicy,documentsReady,loadNationalStage,NationalIntakeLookupLimiter} from './national-intake-readiness';
@@ -111,8 +111,8 @@ async function prepare(tx:Tx,stage:Stage,revision:string,input:QuoteInput,source
  if(!car)throw missing();
  if(await tx.registration.findUnique({where:{stageId_carId:{stageId:stage.id,carId:car.id}},select:{id:true}}))throw stale();
  const classes=await catalog(tx,stage,input.classIds);if(classes.length!==input.classIds.length)throw stale();
- const dirs=classes.filter(r=>!isBassRaceStageClass(r.class.name,r.class.direction.name)).map(r=>r.class.directionId);if(new Set(dirs).size!==dirs.length)throw invalid();
  let plan:ReturnType<typeof planRegistrationClassNumbers>;try{plan=planRegistrationClassNumbers(input.classIds,classes);}catch{throw invalid();}
+ const dirs=plan.regularClassIds.map(id=>classes.find(r=>r.classId===id)!.class.directionId);if(new Set(dirs).size!==dirs.length)throw invalid();
  const shared=await tx.participantStageInspection.findUnique({where:{participantId_stageId:{participantId:input.participantId,stageId:stage.id}},select:{id:true,status:true}});if(shared?.status==='FAILED')throw stale();
   const [lineage]=await tx.$queryRaw<{bad:boolean}[]>`SELECT EXISTS(SELECT 1 FROM "Registration" r WHERE r."stageId"=${stage.id} AND r.status='ACTIVE' AND (r."participantNumber"<=0 OR NOT EXISTS(SELECT 1 FROM "RegistrationClass" rc WHERE rc."registrationId"=r.id) OR (SELECT count(*) FROM "RegistrationNumber" n WHERE n."registrationId"=r.id AND n."isPrimary")<>1 OR NOT EXISTS(SELECT 1 FROM "RegistrationNumber" n WHERE n."registrationId"=r.id AND n."stageId"=r."stageId" AND n."isPrimary" AND n.number=r."participantNumber"))) OR EXISTS(SELECT 1 FROM "RegistrationNumber" n JOIN "Registration" r ON r.id=n."registrationId" WHERE (n."stageId"=${stage.id} OR r."stageId"=${stage.id}) AND (n."stageId"<>r."stageId" OR (r.status='ACTIVE' AND (n.number<=0 OR NOT EXISTS(SELECT 1 FROM "RegistrationClass" rc WHERE rc."numberId"=n.id AND rc."registrationId"=r.id))))) OR EXISTS(SELECT 1 FROM "RegistrationClass" rc JOIN "Registration" r ON r.id=rc."registrationId" JOIN "RegistrationNumber" n ON n.id=rc."numberId" WHERE r."stageId"=${stage.id} AND r.status='ACTIVE' AND (n."registrationId"<>r.id OR n."stageId"<>r."stageId")) AS bad`;
   if(lineage?.bad!==false)throw new ConflictException('Нарушена история стартовых номеров');

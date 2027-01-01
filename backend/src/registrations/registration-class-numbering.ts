@@ -1,3 +1,5 @@
+import {isBassRaceClass} from '../common/bassrace-class';
+
 /** Sticker numbering policy for USD competitions.
  * Five is the limit on a single PRIMARY competitor number, not a limit
  * on BassRace classes in the complete registration. Each additional
@@ -8,12 +10,11 @@ export const MAX_REGISTRATION_CLASS_IDS=100; // Input safety bound, not a five-c
 
 export type NumberingStageClass={
  classId:string;
- class:{name:string;direction?:{name?:string|null}|null};
+ class:{code?:string|null;name:string;direction?:{name?:string|null}|null};
 };
 
-export function isBassRaceStageClass(className:string,directionName=''):boolean{
- const normalize=(name:string)=>String(name??'').trim().toLowerCase().replace(/[\s_-]/g,'');
- return normalize(className).includes('bassrace')||normalize(directionName).includes('bassrace');
+export function isBassRaceStageClass(className:string,directionName='',code?:string|null):boolean{
+ return isBassRaceClass({name:className,code,direction:{name:directionName}});
 }
 
 export function planRegistrationClassNumbers(
@@ -24,7 +25,7 @@ export function planRegistrationClassNumbers(
  for(const id of requestedIds){
   const entry=byId.get(id);
   if(!entry)throw new Error('Недоступный класс в заявке.');
-  if(isBassRaceStageClass(entry.class.name,entry.class.direction?.name??''))bassRaceClassIds.push(id);
+  if(isBassRaceClass(entry.class))bassRaceClassIds.push(id);
   else regularClassIds.push(id);
  }
  if(regularClassIds.length>MAX_CLASSES_ON_PRIMARY_NUMBER)
