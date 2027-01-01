@@ -53,7 +53,7 @@ function setup(people: any[], opts: { sameStageInspections?: boolean; conflictin
       upsert: jest.fn(async () => ({})),
       deleteMany: jest.fn(async () => ({})),
     },
-    $queryRaw: jest.fn(async () => []),
+    $queryRaw: jest.fn(async (strings: TemplateStringsArray) => strings.join(' ').includes('historical_scope_conflict') ? [{ historical_scope_conflict: false }] : []),
     $executeRaw:jest.fn(async()=>0),entryFeeParticipationCycle:{findFirst:jest.fn(async()=>null)},
   };
   db.$transaction = jest.fn(async (cb: (tx: any) => Promise<unknown>) => cb(db));
@@ -82,6 +82,23 @@ describe('historical identity consolidation', () => {
     }));
   });
 
+
+  it('holds a group with retained foreign scope before any identity reassignment or deletion',async()=>{
+    const {db,updates}=setup([p('a','34sound','2026-01-01'),p('b','34 Sound','2026-01-02')]);
+    db.$queryRaw.mockImplementation(async (strings:TemplateStringsArray)=>strings.join(' ').includes('historical_scope_conflict')?[{historical_scope_conflict:true}]:[]);
+    const result=await consolidateApprovedHistoricalIdentities(db,names);
+    expect(result.profilesMerged).toBe(0);
+    expect(result.skipped[0].reason).toContain('другой спортивной серии');
+    expect(updates).toEqual([]);
+  });
+  it('fails closed if the fresh scoped history proof is absent',async()=>{
+    const {db,updates}=setup([p('a','34sound','2026-01-01'),p('b','34 Sound','2026-01-02')]);
+    db.$queryRaw.mockResolvedValue([]);
+    const result=await consolidateApprovedHistoricalIdentities(db,names);
+    expect(result.profilesMerged).toBe(0);
+    expect(result.skipped[0].reason).toContain('другой спортивной серии');
+    expect(updates).toEqual([]);
+  });
 
   it('skips archive alias consolidation when either profile has fee history, preserving all rows',async()=>{
     const items=[p('a','34sound','2026-01-01'),p('b','34 Sound','2026-01-02')];

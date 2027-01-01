@@ -26,6 +26,77 @@ const globalLegacyId = (aliasKey: string) =>
   'HISTORICAL_ALIAS:' + createHash('sha256').update('GLOBAL:' + aliasKey).digest('hex');
 
 /**
+ * This is a legacy Russian archive operation, not a cross-country identity
+ * reconciliation. NULL series is legacy RU, matching sporting-scope.ts.
+ * Fence all effective provenance edges while taking a separate fresh read:
+ * the merge transaction is SERIALIZABLE and may have waited on its mutex.
+ * Never infer countries from a participant's current profile or alias.
+ */
+async function assertRussianArchiveMergeScope(prisma:PrismaService,tx:Prisma.TransactionClient,ids:string[]){
+  const hold='Объединение затрагивает историю другой спортивной серии или её нельзя подтвердить. Требуется отдельная сверка.';
+  try {
+    await tx.$executeRaw`LOCK TABLE "Car","Registration","RegistrationClass","RegistrationNumber","Result","Record","Stage","Season","Disqualification","ParticipantStageInspection","SeasonClassification","SeasonClassificationEntry","ImportJob","ImportRow" IN SHARE ROW EXCLUSIVE MODE NOWAIT`;
+    const rows=await prisma.$transaction(async fresh=>{
+      await fresh.$executeRaw`SET TRANSACTION READ ONLY`;
+      await fresh.$executeRaw`SET LOCAL statement_timeout = '3000ms'`;
+      return fresh.$queryRaw<{historical_scope_conflict:boolean}[]>`
+        WITH group_cars AS (
+          SELECT id FROM "Car" WHERE "participantId"=ANY(${ids}::text[])
+        ), group_registrations AS (
+          SELECT id,"stageId" FROM "Registration" WHERE "participantId"=ANY(${ids}::text[])
+             OR "carId" IN (SELECT id FROM group_cars)
+        ), group_results AS (
+          SELECT z.id FROM "Result" z
+          JOIN "RegistrationClass" rc ON rc.id=z."registrationClassId"
+          JOIN "RegistrationNumber" n ON n.id=rc."numberId"
+          WHERE z."registrationId" IN (SELECT id FROM group_registrations)
+             OR rc."registrationId" IN (SELECT id FROM group_registrations)
+             OR n."registrationId" IN (SELECT id FROM group_registrations)
+        ), relevant_records AS (
+          SELECT rec.* FROM "Record" rec
+          WHERE rec."participantId"=ANY(${ids}::text[])
+             OR rec."carId" IN (SELECT id FROM group_cars)
+             OR rec."resultId" IN (SELECT id FROM group_results)
+        ), relevant_results AS (
+          SELECT id FROM group_results UNION SELECT "resultId" FROM relevant_records WHERE "resultId" IS NOT NULL
+        )
+        SELECT (
+          EXISTS(SELECT 1 FROM group_registrations r JOIN "Stage" st ON st.id=r."stageId"
+            JOIN "Season" se ON se.id=st."seasonId" WHERE se."seriesCode"<>'RU')
+          OR EXISTS(SELECT 1 FROM "ImportRow" ir JOIN "ImportJob" j ON j.id=ir."importJobId"
+            JOIN "Stage" st ON st.id=j."stageId" JOIN "Season" se ON se.id=st."seasonId"
+            WHERE (ir."participantId"=ANY(${ids}::text[]) OR ir."registrationId" IN (SELECT id FROM group_registrations)) AND se."seriesCode"<>'RU')
+          OR EXISTS(SELECT 1 FROM "ParticipantStageInspection" i JOIN "Stage" st ON st.id=i."stageId"
+            JOIN "Season" se ON se.id=st."seasonId" WHERE i."participantId"=ANY(${ids}::text[]) AND se."seriesCode"<>'RU')
+          OR EXISTS(SELECT 1 FROM "Disqualification" d LEFT JOIN "Stage" st ON st.id=d."stageId"
+            LEFT JOIN "Season" stage_se ON stage_se.id=st."seasonId"
+            LEFT JOIN "Season" direct_se ON direct_se.id=d."seasonId"
+            WHERE d."participantId"=ANY(${ids}::text[]) AND
+              (d.scope='STAGE' AND stage_se."seriesCode"<>'RU' OR d.scope='SEASON' AND direct_se."seriesCode"<>'RU'))
+          OR EXISTS(SELECT 1 FROM "SeasonClassificationEntry" e JOIN "SeasonClassification" sc ON sc.id=e."classificationId"
+            JOIN "Season" se ON se.id=sc."seasonId" WHERE e."participantId"=ANY(${ids}::text[]) AND se."seriesCode"<>'RU')
+          OR EXISTS(SELECT 1 FROM relevant_records rec LEFT JOIN "Stage" st ON st.id=rec."stageId"
+            LEFT JOIN "Season" stage_se ON stage_se.id=st."seasonId"
+            LEFT JOIN "Season" direct_se ON direct_se.id=rec."seasonId"
+            WHERE rec."seriesCode"<>'RU' OR stage_se."seriesCode"<>'RU' OR direct_se."seriesCode"<>'RU')
+          OR EXISTS(SELECT 1 FROM relevant_results rel JOIN "Result" z ON z.id=rel.id
+            JOIN "RegistrationClass" rc ON rc.id=z."registrationClassId"
+            JOIN "RegistrationNumber" n ON n.id=rc."numberId"
+            JOIN "Stage" stn ON stn.id=n."stageId" JOIN "Season" sn ON sn.id=stn."seasonId"
+            JOIN "Registration" r1 ON r1.id=z."registrationId"
+            JOIN "Registration" r2 ON r2.id=rc."registrationId"
+            JOIN "Registration" r3 ON r3.id=n."registrationId"
+            JOIN "Stage" t1 ON t1.id=r1."stageId" JOIN "Season" s1 ON s1.id=t1."seasonId"
+            JOIN "Stage" t2 ON t2.id=r2."stageId" JOIN "Season" s2 ON s2.id=t2."seasonId"
+            JOIN "Stage" t3 ON t3.id=r3."stageId" JOIN "Season" s3 ON s3.id=t3."seasonId"
+            WHERE sn."seriesCode"<>'RU' OR s1."seriesCode"<>'RU' OR s2."seriesCode"<>'RU' OR s3."seriesCode"<>'RU')
+        ) AS historical_scope_conflict`;
+    },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted,timeout:5000,maxWait:3000});
+    if(rows.length!==1||rows[0].historical_scope_conflict!==false)throw new Error(hold);
+  }catch{throw new Error(hold);}
+}
+
+/**
  * Consolidate ONLY operator-approved repeat labels / exact full-name pairs.
  * All dependent rows are transferred in one SERIALIZABLE transaction per
  * group. Stage-level results, cars and immutable configuration snapshots
@@ -222,6 +293,7 @@ export async function consolidateApprovedHistoricalIdentities(
         const otherIds = ids.filter(id => id !== target.id);
         if (!otherIds.length) return 0;
         await assertFreshFeeIdentityMergeAllowed(prisma,tx,{participantIds:ids});
+        await assertRussianArchiveMergeScope(prisma,tx,ids);
         // Move the direct participant references; all registration/result
         // IDs remain identical, so their historical snapshot does not change.
         await tx.car.updateMany({ where: { participantId: { in: otherIds } }, data: { participantId: target.id } });

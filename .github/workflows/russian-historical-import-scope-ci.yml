@@ -1,0 +1,60 @@
+name: Russian historical import scope and retained foreign evidence
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/russian-historical-import-scope-20270101
+permissions:
+  contents: read
+jobs:
+  native-import-scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      CI: 'true'
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: venue-ci-only-password
+          POSTGRES_DB: usd_return_ci
+          TZ: UTC
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres -d usd_return_ci" --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - name: Install exact candidate backend dependencies
+        run: bash ../scripts/ci-backend-install.sh
+      - name: Replay pinned exact189 on fresh synthetic PostgreSQL
+        env:
+          DATABASE_URL: postgresql://postgres:venue-ci-only-password@127.0.0.1:5432/usd_return_ci
+          USD_CI_DISPOSABLE_MIGRATION: '1'
+        run: |
+          node --test scripts/ci-disposable-candidate-migrate.test.mjs
+          node scripts/ci-disposable-candidate-migrate.mjs
+          npx --no-install prisma generate --config prisma7.config.ts
+      - name: Verify actual legacy RU consolidation and non-RU evidence preservation
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: venue-ci-only-password
+          DATABASE_URL: postgresql://postgres:venue-ci-only-password@127.0.0.1:5432/usd_historical_identity_scope_test
+          USD_HISTORICAL_IDENTITY_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_return_ci usd_historical_identity_scope_test
+          trap 'dropdb --if-exists usd_historical_identity_scope_test' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_historical_identity_scope_test -c "ALTER DATABASE usd_historical_identity_scope_test SET timezone='UTC'"
+          node --import tsx test/historical-identity-scope-native.mjs
+      - name: Verify legacy historical imports and strict product types
+        run: |
+          npm test -- --runInBand src/imports/historical-identity-consolidation.spec.ts src/imports/global-historical-import.service.spec.ts src/imports/global-historical-commit.spec.ts
+          npx --no-install tsc --noEmit -p tsconfig.build.json
