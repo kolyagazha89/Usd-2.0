@@ -45,6 +45,15 @@ describe('BassRace ADMIN paste import', () => {
     expect(db.result.create).not.toHaveBeenCalled();
   });
 
+  it('accepts actual Cyrillic and code-only BassRace in generic direction without accepting similar non-BassRace labels',async()=>{
+    const base={classId:'bass-129',isActive:true};
+    for(const cls of [{id:'bass-129',name:'Басс-рейс 129.9',code:'LEGACY_129',direction:{name:'SPL'}},{id:'bass-129',name:'129.9',code:'IMPORTED_BASS_RACE_129',direction:{name:'SPL'}}]){
+      db.stageClass.findMany.mockResolvedValue([{...base,class:cls},{classId:'regular',isActive:true,class:{id:'regular',name:'Bass Racer 129.9',code:'SPL_129',direction:{name:'SPL'}}}]);
+      const preview=await service.preview(stage.id,source);expect(preview.canCommit).toBe(true);expect(preview.rows.map(r=>r.place)).toEqual([1,5]);
+    }
+    db.stageClass.findMany.mockResolvedValue([{...base,class:{id:'bass-129',name:'NotBassRace 129.9',code:'SPL_129',direction:{name:'SPL'}}}]);
+    const denied=await service.preview(stage.id,source);expect(denied.canCommit).toBe(false);expect(denied.errors.join(' ')).toContain('отсутствует');
+  });
   it('atomically writes official places and audit after explicit confirmed preview', async () => {
     const preview = await service.preview(stage.id, source);
     const result = await service.commit(stage.id, source, preview.previewHash, admin);

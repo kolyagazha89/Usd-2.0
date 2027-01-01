@@ -44,3 +44,7 @@ test('results actions expose the stage-wide pending list and do not confuse fail
  assert.match(page,/!pendingReady/);
  assert.match(page,/setPendingReady\(true\)/);
 });
+test('legacy BassRace shares no pending group with ordinary SPL',()=>{
+ const mixed=reg('a',7,[entry('regular','Bass Racer',spl,7),entry('race','Басс Рейс 139.9',spl,8)]);
+ assert.deepEqual(groupPendingMeasurements([mixed],[]).map(g=>[g.name,g.rows.map(r=>r.id)]).sort(),[['BassRace',['race']],['SPL',['regular']]]);
+});

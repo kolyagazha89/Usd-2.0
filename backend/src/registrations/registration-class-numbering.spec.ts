@@ -30,6 +30,14 @@ describe('USD primary number / BassRace allocation',()=>{
   const planned=planRegistrationClassNumbers(stage.map(x=>x.classId),stage);
   expect(planned).toMatchObject({primaryClassCount:5,requiredNumberCount:2,bassRaceClassIds:['legacy-br'],bassOnPrimaryId:null});
  });
+ it('uses the same Unicode/token-aware classifier for names, generic-direction codes, and extra sticker allocation',()=>{
+  const stage=[...Array.from({length:5},(_,i)=>row('r'+i,'Regular '+i,'Direction '+i)),
+   row('br-cyr','Басс-рейс 139.9','SPL'),{classId:'br-code',class:{name:'129.9',code:'SPL_BASS_RACE_129',direction:{name:'SPL'}}}];
+  expect(isBassRaceStageClass('Басс-рейс 139.9','SPL')).toBe(true);
+  expect(isBassRaceStageClass('Bass Racer','SPL')).toBe(false);
+  expect(isBassRaceStageClass('NotBassRace','SPL')).toBe(false);
+  expect(planRegistrationClassNumbers(stage.map(x=>x.classId),stage)).toMatchObject({primaryClassCount:5,requiredNumberCount:3,bassRaceClassIds:['br-cyr','br-code'],bassOnPrimaryId:null});
+ });
  it('rejects six regular classes even when BassRace classes also exist',()=>{
   const stage=Array.from({length:6},(_,i)=>row('r'+i,'SPL '+i,'SPL '+i));
   expect(()=>planRegistrationClassNumbers(stage.map(x=>x.classId),stage)).toThrow('не более 5');

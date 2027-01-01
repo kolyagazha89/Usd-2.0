@@ -4,6 +4,8 @@ import {Prisma} from '../src/generated/prisma/client';
 import {PrismaService} from '../src/prisma/prisma.service';
 import {SeasonClassificationsService} from '../src/sport-achievements/season-classifications.service';
 import {StagesService} from '../src/stages/stages.service';
+import {isBassRaceClass} from '../src/common/bassrace-class';
+import {bassRaceClassSql} from '../src/common/bassrace-sql';
 
 const suite=process.env.USD_SPORT_ACHIEVEMENTS_TEST==='1'?describe:describe.skip;
 suite('season finals and stable calendar numbers on disposable PostgreSQL 18',()=>{
@@ -199,6 +201,69 @@ suite('season finals and stable calendar numbers on disposable PostgreSQL 18',()
   await db.result.update({where:{id:last},data:{isHistorical:true,verificationStatus:'PENDING'}});
   expect(await king()).toBeUndefined();
   expect((await titles.publicList({year:2089})).data.every(row=>row.nomination!=='KING_OF_BASSRACE')).toBe(true);
+ });
+
+ it('holds a King when the frozen programme omits a generic-direction Cyrillic BassRace result and freezes imported classes on republish',async()=>{
+  const stageId=r+'-final',bassId=r+'-bass',id=r+'-imported-bass',regId=r+'-imported-bass-row',participantId=r+'-athlete-2';
+  await db.result.update({where:{id:r+'-bass-row-14'},data:{isHistorical:false,verificationStatus:'NOT_REQUIRED'}});
+  const king=async()=>(await titles.publicList({year:2088,directionId:bassId})).data.find(row=>row.nomination==='KING_OF_BASSRACE');
+  expect(await king()).toBeDefined();
+  await db.class.create({data:{id,code:'БАСС-РЕЙС 169.9',name:'169.9',directionId:r}});
+  await db.stageClass.create({data:{classId:id,stageId}});
+  await db.car.create({data:{id:regId,participantId,brand:'Fixture',model:'Auto',registrationNumber:'FINALS-BR-IMPORTED'}});
+  await db.carConfiguration.create({data:{id:regId,carId:regId,name:'Fixture'}});
+  await db.carConfigurationVersion.create({data:{id:regId,configurationId:regId,version:1}});
+  await db.registration.create({data:{id:regId,participantId,carId:regId,stageId,participantNumber:16,
+    configurationVersionId:regId,configurationSnapshot:{},source:'PRE_REGISTRATION'}});
+  await db.registrationNumber.create({data:{id:regId,registrationId:regId,stageId,number:16,isPrimary:true}});
+  await db.registrationClass.create({data:{id:regId,registrationId:regId,classId:id,numberId:regId}});
+  await db.result.create({data:{id:regId,registrationId:regId,registrationClassId:regId,value:161,unit:'DB',place:1}});
+  expect(await king()).toBeUndefined();
+  expect((await titles.publicList({year:2088,classId:id})).data[0]).toMatchObject({place:1,finalMeasure:null});
+  await stages.setResultsPublication(stageId,false,true,request);
+  await stages.setResultsPublication(stageId,true,true,request);
+  expect((await db.stageMetadata.findUnique({where:{stageId}}))?.publishedBassRaceClasses).toEqual(expect.arrayContaining([id]));
+  expect(await king()).toBeUndefined();
+  // Changing the frozen programme manually to a non-BassRace class must never grant a false title.
+  const meta=await db.stageMetadata.findUniqueOrThrow({where:{stageId}});
+  await db.stageMetadata.update({where:{stageId},data:{publishedBassRaceClasses:[r]}});
+  expect((await titles.publicList({year:2088})).data.some(row=>row.nomination==='KING_OF_BASSRACE')).toBe(false);
+  await db.stageMetadata.update({where:{stageId},data:{publishedBassRaceClasses:meta.publishedBassRaceClasses as Prisma.InputJsonValue}});
+ });
+
+ it('refuses a corrupted non-BassRace or non-string frozen programme even when its lone class is won',async()=>{
+  const stageId=r+'-other-final',stage=await db.stage.findUniqueOrThrow({where:{id:stageId}}),meta=await db.stageMetadata.findUniqueOrThrow({where:{stageId}});
+  expect(stage.resultsPublishedAt).toBeTruthy();
+  for(const programme of [[r],[r,123]]){
+   await db.stageMetadata.update({where:{stageId},data:{publishedBassRaceClasses:programme,programPublishedAt:stage.resultsPublishedAt}});
+   expect((await titles.publicList({year:2089})).data.some(row=>row.nomination==='KING_OF_BASSRACE')).toBe(false);
+   expect((await titles.publicList({year:2089,classId:r})).data[0]).toMatchObject({place:1});
+  }
+  await db.stageMetadata.update({where:{stageId},data:{publishedBassRaceClasses:meta.publishedBassRaceClasses===null?Prisma.DbNull:meta.publishedBassRaceClasses as Prisma.InputJsonValue,programPublishedAt:meta.programPublishedAt}});
+ });
+
+ it('matches shared BassRace classification in PostgreSQL 18 including Unicode label boundaries and generic directions',async()=>{
+  const cases=[
+   {direction:{name:'BassRace'},code:'129',name:'129'},
+   {direction:{name:'SPL'},code:'БАСС-РЕЙС 169.9',name:'169.9'},
+   {direction:{name:'SPL'},code:'129',name:'Bass_Race129.9'},
+   {direction:{name:'SPL'},code:'129',name:'Бас Рейс129'},
+   {direction:{name:'SPL'},code:'NotBassRace',name:'Bass Racer'},
+   {direction:{name:'SPL'},code:'ЖBassRace',name:'Бас-рейсер'},
+   {direction:{name:'SPL'},code:'ÅBassRace',name:'BassRacer'},
+   {direction:{name:'Bass'},code:'Race',name:'129'},
+  ];
+  const rows=await db.$queryRaw<{index:number;matches:boolean}[]>(Prisma.sql`SELECT (ordinality-1)::int AS index, ${bassRaceClassSql(Prisma.sql`row->>'direction'`,Prisma.sql`row->>'name'`,Prisma.sql`row->>'code'`)} AS matches
+    FROM jsonb_array_elements(${JSON.stringify(cases.map(c=>({direction:c.direction.name,name:c.name,code:c.code})))}::jsonb) WITH ORDINALITY t(row,ordinality) ORDER BY ordinality`);
+  expect(rows.map(row=>row.matches)).toEqual(cases.map(isBassRaceClass));
+ });
+
+ it('refuses automatic titles for a season with an ambiguous second active FINAL despite an existing pointer',async()=>{
+  expect((await titles.publicList({year:2088,classId:r})).data.length).toBeGreaterThan(0);
+  const stageId=r+'-rogue-final';
+  await db.stage.create({data:{id:stageId,seasonId:r,name:'Synthetic ambiguous final',date:day(30),stageNumber:991,status:'PUBLISHED',metadata:{create:{kind:'FINAL'}}}});
+  try{expect((await titles.publicList({year:2088,classId:r})).data).toEqual([]);}finally{await db.stage.delete({where:{id:stageId}});}
+  expect((await titles.publicList({year:2088,classId:r})).data.length).toBeGreaterThan(0);
  });
 
  it('lets ADMIN confirm a previously published final without touching the publication or sending mail',async()=>{

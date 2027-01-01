@@ -10,6 +10,7 @@ import { verifiedSportResult, canonicalSeasonAthlete, publicAwardConsent, unique
 
 import { featureEnabled, featureControlsFromNavigation } from '../site-settings/feature-controls';
 import { seasonFinalSource } from './season-final-source';
+import { bassRaceClassSql } from '../common/bassrace-sql';
 
 type Actor = AuthenticatedRequest['user'];
 type Fields = Record<string, unknown>;
@@ -226,7 +227,7 @@ export class SeasonClassificationsService {
             p.id,p."firstName",p."lastName",concat('/results?stageId=',f."sourceStageId") AS "protocolUrl",
             f.place,f."sourceStageId",f."sourceStageName",NULL::text AS nomination,f."seasonId",
             CASE WHEN f.unit IN ('DB','MPS') AND f.value>=0
-              AND concat_ws(' ',d.name,c.name,c.code) !~* 'bass[[:space:]_-]*race'
+              AND NOT ${bassRaceClassSql(Prisma.sql`d.name`,Prisma.sql`c.name`,Prisma.sql`c.code`)}
               THEN jsonb_build_object('value',f.value,'unit',f.unit) END
           FROM final_placements f
           JOIN valid_final_classes v USING ("sourceStageId","classId")

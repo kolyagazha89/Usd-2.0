@@ -1,4 +1,4 @@
-import {isBassRaceStageOption,nextRegistrationClassIds,type StageClassChoice} from '../participant/registration-classes.ts';
+import {isBassRaceStageOption,nextRegistrationClassIds,type StageClassChoice,registrationDirectionKey} from '../participant/registration-classes.ts';
 /** Progress for a walk-in registration without interpreting BassRace extra numbers as a sixth primary class. */
 export type WalkInFormState={
  participantId:string;carId:string;classIds:readonly string[];primaryClassCount:number;
@@ -49,7 +49,7 @@ export function canSubmitWalkIn(step:number,ready:readonly boolean[]):boolean{
 type DirectionChoice=StageClassChoice&{isActive?:boolean;directionId?:string;class?:StageClassChoice['class']&{directionId?:string;direction?:{id?:string;name?:string}}};
 export function chooseWalkInClass(ids:readonly string[],id:string,options:readonly DirectionChoice[]):string[]{
  const key=(item:DirectionChoice)=>String(item.classId??item.class?.id??item.id??'');
- const direction=(item:DirectionChoice)=>item.class?.direction?.id??item.class?.directionId??item.directionId??item.class?.direction?.name??item.direction?.name;
+ const direction=registrationDirectionKey;
  const item=options.find(option=>key(option)===id&&option.isActive!==false);
  if(!item)return [...ids];
  if(ids.includes(id))return ids.filter(value=>value!==id);

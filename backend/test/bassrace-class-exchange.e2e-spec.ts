@@ -20,9 +20,10 @@ describe('BassRace final class exchange on PostgreSQL', () => {
     const fixture = await db.$transaction(async tx => {
       const season = await tx.season.create({ data: { year: 4182, name: 'BassRace exchange E2E' } });
       const stage = await tx.stage.create({ data: { seasonId: season.id, stageNumber: 1, name: 'BassRace exchange E2E', date: new Date('2026-12-01'), status: 'COMPLETED' } });
-      const direction = await tx.direction.create({ data: { name: 'BassRace' } });
-      const low = await tx.class.create({ data: { directionId: direction.id, name: 'BassRace 129.9', code: 'E2E_LOW_' + suffix } });
-      const high = await tx.class.create({ data: { directionId: direction.id, name: 'BassRace 139.9', code: 'E2E_HIGH_' + suffix } });
+      const aliases=process.env.USD_BASSRACE_IMPORT_ALIAS_TEST==='1';
+      const direction = await tx.direction.create({ data: { name: aliases?'Synthetic generic SPL':'BassRace' } });
+      const low = await tx.class.create({ data: { directionId: direction.id, name: aliases?'129.9':'BassRace 129.9', code: (aliases?'E2E_BASS_RACE_LOW_':'E2E_LOW_') + suffix } });
+      const high = await tx.class.create({ data: { directionId: direction.id, name: aliases?'Басс-рейс 139.9':'BassRace 139.9', code: 'E2E_HIGH_' + suffix } });
       await tx.stageClass.createMany({ data: [low, high].map(cls => ({ stageId: stage.id, classId: cls.id })) });
       const participant = await tx.participant.create({ data: { firstName: 'Test', lastName: 'Driver' } });
       const car = await tx.car.create({ data: { participantId: participant.id, brand: 'Test', model: 'Car', registrationNumber: 'E2E' } });

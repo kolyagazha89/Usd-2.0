@@ -49,3 +49,9 @@ test('number input accepts only whole positive decimal counts within the support
  for(const [input,count] of [['50',50],[' 150 ',150],['1',1],['10000',10000]])assert.equal(parseGateNumberCount(input),count);
  for(const input of ['', '0','-1','1.5','1e2','10001','abc'])assert.equal(parseGateNumberCount(input),null);
 });
+test('imported Cyrillic and code-only BassRace keep their own roster column; Bass Racer is regular',()=>{
+ const codeOnly={class:{name:'129.9',code:'BASS_RACE_129',direction:{name:'SPL'}},number:{number:3}};
+ const [sheet]=buildGatePaperSheets(stage,[{status:'ACTIVE',participantNumber:1,classes:[cls('Bass Racer','SPL',1),cls('Басс Рейс 139.9','SPL',2),codeOnly]}],'now');
+ assert.equal(sheet.rows[3][5],'Bass Racer');assert.equal(sheet.rows[3][8],'');
+ assert.equal(sheet.rows[4][8],'Басс Рейс 139.9');assert.equal(sheet.rows[5][8],'129.9');
+});

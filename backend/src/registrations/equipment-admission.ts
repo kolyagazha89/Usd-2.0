@@ -1,3 +1,5 @@
+import {isBassRaceClass} from '../common/bassrace-class';
+
 /** The same equipment predicate is used to preview a walk-in and to admit it.
  * No capacity, consent or sporting eligibility is implied by these fields. */
 export type EquipmentZone='SUB'|'FRONT'|'REAR';
@@ -6,11 +8,13 @@ type Equipment={direction:string;type:string;brand?:string|null;model?:string|nu
 const normalize=(value:unknown)=>String(value??'').trim().toLowerCase().replace(/[\s_-]/g,'');
 
 export function requiredEquipmentZone(cls:ClassIdentity):EquipmentZone|null{
+ // BassRace has a SUB requirement even for imports with a generic/mismatched direction.
+ if(isBassRaceClass(cls))return 'SUB';
  const direction=normalize(cls.direction?.name);
  const identity=[cls.name,cls.direction?.name,cls.code].map(normalize).join(' ');
  if(identity.includes('bfspl'))return 'FRONT';
  if(identity.includes('bdw')||identity.includes('dbwspl')||direction==='dbw')return 'REAR';
- if(['spl','bassrace','hurrican','hurricane'].includes(direction)||identity.includes('bassrace')||identity.includes('stormwall'))return 'SUB';
+ if(['spl','hurrican','hurricane'].includes(direction)||identity.includes('stormwall'))return 'SUB';
  return null;
 }
 export function equipmentZoneFilled(rows:readonly Equipment[],zone:EquipmentZone):boolean{

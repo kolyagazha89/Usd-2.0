@@ -1,3 +1,4 @@
+import {isBassRaceClass} from '../common/bassrace-class';
 import {freshInspectionEvidence,inspectionConflict,inspectionTransactionConflict,setInspectionLockTimeout} from '../common/inspection-concurrency';
 import {assertFreshRawStageMutationAllowed,lockRawMutationStages} from '../entry-fees/entry-fee-mutation-guard';
 import { russianStageWhere } from '../common/sporting-scope';
@@ -36,7 +37,6 @@ type Preview = {
   canCommit: boolean;
 };
 
-const isBassRace = (name: string) => name.trim().replace(/[\s_-]/g, '').toLowerCase() === 'bassrace';
 const markPattern = (mark: number) => new RegExp('(?:^|\\D)' + String(mark).replace('.', '[.,]') + '(?:\\D|$)');
 
 @Injectable()
@@ -97,7 +97,7 @@ export class BassRaceTextImportService {
 
     const blockedParticipants = new Set(disqualifications.map(item => item.participantId));
     const errors: string[] = [];
-    const bassClasses = new Map(stageClasses.filter(item => isBassRace(item.class.direction.name)).map(item => [item.classId, item]));
+    const bassClasses = new Map(stageClasses.filter(item => isBassRaceClass(item.class)).map(item => [item.classId, item]));
     const numberCounts = new Map<number, number>();
     for (const entry of parsed) numberCounts.set(entry.number, (numberCounts.get(entry.number) ?? 0) + 1);
     const rows: PreviewRow[] = parsed.map(entry => {

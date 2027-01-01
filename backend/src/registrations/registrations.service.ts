@@ -178,12 +178,6 @@ export class RegistrationsService {
   } satisfies Prisma.RegistrationInclude}
 
 
-  private isBassRaceClass(className: string, directionName = ''): boolean {
-    const normalize = (value: string) => value.trim().toLowerCase().replace(/[\s_-]/g, '');
-    return normalize(className).includes('bassrace') ||
-      normalize(directionName).includes('bassrace');
-  }
-
   private async getActiveDisqualifications(
     tx: PrismaService | any,
     participantId: string,
@@ -1136,9 +1130,11 @@ export class RegistrationsService {
         // BassRace специально допускает несколько классов
         // одного направления: каждое такое выступление
         // получает собственный зарезервированный номер.
-        const nonBassRaceDirectionIds = stageClasses
-          .filter((item) => !this.isBassRaceClass(item.class.name, item.class.direction?.name))
-          .map((item) => item.class.directionId);
+        // Single classifier/numbering plan drives direction eligibility and allocation.
+        let numberPlan: ReturnType<typeof planRegistrationClassNumbers>;
+        try { numberPlan=planRegistrationClassNumbers(classIds,stageClasses); }
+        catch(error){throw new BadRequestException(error instanceof Error?error.message:'Недопустимый выбор классов');}
+        const nonBassRaceDirectionIds = numberPlan.regularClassIds.map(id=>stageClasses.find(item=>item.classId===id)!.class.directionId);
 
         if (
           new Set(nonBassRaceDirectionIds).size !==
@@ -1151,10 +1147,6 @@ export class RegistrationsService {
 
         // The primary sticker may contain at most five classes, while all
         // BassRace classes remain selectable with independent sticker numbers.
-        let numberPlan: ReturnType<typeof planRegistrationClassNumbers>;
-        try { numberPlan=planRegistrationClassNumbers(classIds,stageClasses); }
-        catch(error){throw new BadRequestException(error instanceof Error?error.message:'Недопустимый выбор классов');}
-
         // 7. Проверяем лимиты классов на этом этапе.
         for (const stageClass of stageClasses) {
           if (stageClass.participantLimit === null) continue;
@@ -1413,10 +1405,10 @@ export class RegistrationsService {
         let bassRaceIndex = numberPlan.bassOnPrimaryId?0:1;
 
         for (const classId of classIds) {
-          const stageClass = stageClasses.find((item) => item.classId === classId)!;
-          const number = this.isBassRaceClass(stageClass.class.name, stageClass.class.direction?.name)
-            ? createdNumbers[bassRaceIndex++] ?? primaryNumber
+          const number = numberPlan.bassRaceClassIds.includes(classId)
+            ? createdNumbers[bassRaceIndex++]
             : primaryNumber;
+          if(!number)throw new ConflictException('Не удалось подтвердить выделенный номер BassRace');
           numberByClassId.set(classId, number.id);
         }
 

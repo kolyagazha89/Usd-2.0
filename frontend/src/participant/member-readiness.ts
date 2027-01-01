@@ -1,3 +1,4 @@
+import {isBassRaceStageOption} from './registration-classes.ts';
 /**
  * Presentation-only readiness helpers. Final eligibility is always checked
  * by the registrations API against the selected immutable configuration version.
@@ -41,9 +42,10 @@ function requiredDirectionForClass(row:unknown):AudioDirection|null{
  const normalize=(value:unknown)=>String(value??'').trim().toLowerCase().replace(/[\s_-]/g,'');
  const direction=normalize(cls?.direction?.name??cls?.directionName??item.directionName??item.direction?.name);
  const identity=[cls?.name,cls?.code,direction].map(normalize).join(' ');
+ if(isBassRaceStageOption({class:cls,directionName:typeof item.directionName==='string'?item.directionName:item.direction?.name}))return 'SUB';
  if(identity.includes('bfspl'))return 'FRONT';
  if(identity.includes('bdw')||identity.includes('dbwspl')||direction==='dbw'||direction==='bdwspl')return 'REAR';
- if(['spl','bassrace','hurrican','hurricane','stormwall'].includes(direction)||identity.includes('bassrace')||identity.includes('stormwall'))return 'SUB';
+ if(['spl','hurrican','hurricane','stormwall'].includes(direction)||identity.includes('stormwall'))return 'SUB';
  return null;
 }
 export function requiredDirectionsForRegistration(registration:unknown):AudioDirection[]{

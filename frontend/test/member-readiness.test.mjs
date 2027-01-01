@@ -252,3 +252,12 @@ test('public car page uses the exact active configuration version, not array pos
  assert.match(page,/currentConfigurationVersion\(c\)/);
  assert.doesNotMatch(page,/const v=c\.versions\?\.\[0\]/);
 });
+
+test('readiness uses actual BassRace identity before a legacy generic direction',()=>{
+ assert.deepEqual(requiredDirectionsForRegistration({classes:[{class:{name:'Басс Рейс 139.9',direction:{name:'BFSPL'}}}]}),['SUB']);
+ assert.deepEqual(requiredDirectionsForRegistration({classes:[{class:{name:'129.9',code:'BASS_RACE_129',direction:{name:'Другое'}}}]}),['SUB']);
+ assert.deepEqual(requiredDirectionsForRegistration({classes:[{class:{name:'Bass Racer',direction:{name:'Другое'}}}]}),[]);
+ assert.deepEqual(requiredDirectionsForRegistration({classes:[{class:{name:'NotBassRace',direction:{name:'BFSPL'}}}]}),['FRONT']);
+ assert.deepEqual(requiredDirectionsForRegistration({classes:[{class:{name:'129.9'},directionName:'BassRace'}]}),['SUB']);
+ assert.deepEqual(requiredDirectionsForRegistration({classes:[{stageClass:{class:{name:'139.9'}},direction:{name:'Басс Рейс'}}]}),['SUB']);
+});

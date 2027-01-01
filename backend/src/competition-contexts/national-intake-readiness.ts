@@ -15,7 +15,7 @@ import type {PrismaService} from '../prisma/prisma.service';
 import {readReleaseInfo} from '../release-info';
 import {currentRegistrationFeeQuote} from '../registrations/entry-fee-registration';
 import {configurationStillPending,pendingEquipmentClassProjection} from '../registrations/pending-configuration';
-import {isBassRaceStageClass,MAX_REGISTRATION_CLASS_IDS,planRegistrationClassNumbers} from '../registrations/registration-class-numbering';
+import {MAX_REGISTRATION_CLASS_IDS,planRegistrationClassNumbers} from '../registrations/registration-class-numbering';
 import {draftCountryCode} from './draft-catalog-validation';
 import {assertFreshRegionalStaffCredential,readRegionalStaffCredential} from './regional-staff-active-read';
 
@@ -87,8 +87,7 @@ export function readNationalIntakeReadiness(db:Db,req:Credential,raw:unknown){
   const catalog=await tx.stageClass.findMany({where:{stageId:stage.id,stage:stageScope(stage.id,stage.hostCountryCode,stage.seriesCode),classId:{in:input.classIds},isActive:true,class:{isActive:true,direction:{isActive:true}}},select:{classId:true,participantLimit:true,class:{select:{directionId:true,name:true,code:true,direction:{select:{name:true}}}}}});
   let numberPlan:ReturnType<typeof planRegistrationClassNumbers>|null=null;
   if(catalog.length!==input.classIds.length||new Set(catalog.map(r=>r.classId)).size!==input.classIds.length)blockers.add('CLASS_UNAVAILABLE');else{
-   const dirs=catalog.filter(r=>!isBassRaceStageClass(r.class.name,r.class.direction.name)).map(r=>r.class.directionId);
-   try{if(new Set(dirs).size!==dirs.length)throw Error('duplicate direction');numberPlan=planRegistrationClassNumbers(input.classIds,catalog);}catch{blockers.add('CLASS_NUMBER_PLAN_INVALID');}
+   try{numberPlan=planRegistrationClassNumbers(input.classIds,catalog);const dirs=numberPlan.regularClassIds.map(id=>catalog.find(r=>r.classId===id)!.class.directionId);if(new Set(dirs).size!==dirs.length){numberPlan=null;throw Error('duplicate direction');}}catch{blockers.add('CLASS_NUMBER_PLAN_INVALID');}
    const counts=await tx.registrationClass.groupBy({by:['classId'],where:{classId:{in:input.classIds},registration:{stageId:stage.id,status:'ACTIVE',stage:stageScope(stage.id,stage.hostCountryCode,stage.seriesCode)}},_count:{_all:true}});const byClass=new Map(counts.map(r=>[r.classId,r._count._all]));if(catalog.some(r=>r.participantLimit!==null&&(!Number.isSafeInteger(r.participantLimit)||r.participantLimit<1||(byClass.get(r.classId)??0)>=r.participantLimit)))blockers.add('CLASS_LIMIT_REACHED');
   }
   const existing=await tx.registration.findUnique({where:{stageId_carId:{stageId:stage.id,carId:car.id}},select:{status:true}});if(existing)blockers.add(existing.status==='ACTIVE'?'ALREADY_REGISTERED':'REREGISTRATION_UNSUPPORTED');

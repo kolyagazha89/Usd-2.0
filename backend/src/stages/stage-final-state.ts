@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {ConflictException} from '@nestjs/common';
 import {Prisma} from '../generated/prisma/client';
+import {isBassRaceClass} from '../common/bassrace-class';
 
 export type StageKind='OPENING'|'REGULAR'|'FINAL'|'WINTER_CUP';
 type WithKind={metadata?:{kind:string}|null};
@@ -57,15 +58,13 @@ export const stageDetailRelations={
   include:{class:{include:{direction:true}}}},
 } satisfies Prisma.StageInclude;
 
-export const isBassRace=(name:string)=>name.toLowerCase().replace(/[\s_-]/g,'')==='bassrace';
-
 export function pendingBassRaceProgramme(stage:Prisma.StageGetPayload<{include:typeof stageDetailRelations}>){
  const meta=stage.metadata;
  if(stage.status!=='COMPLETED'||!stage.resultsPublishedAt||meta?.kind!=='FINAL'||
     stage.activeSeasonFinal?.seasonId!==stage.seasonId)return;
  // An intentionally frozen empty programme is not a missing programme.
  if(meta.publishedBassRaceClasses!=null&&meta.programPublishedAt?.getTime()===stage.resultsPublishedAt.getTime())return;
- const rows=stage.stageClasses.filter(row=>isBassRace(row.class.direction.name));
+ const rows=stage.stageClasses.filter(row=>isBassRaceClass(row.class));
  if(!rows.length)return;
  const classes=rows.map(row=>row.customName?.trim()||row.class.name);
  const classIds=rows.map(row=>row.classId);

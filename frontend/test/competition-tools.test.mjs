@@ -34,3 +34,10 @@ test('concurrent identical reads share a request, but settled results and errors
  await assert.rejects(reads.run('b',()=>Promise.reject(Error('offline'))));
  await reads.run('b',read);assert.equal(calls,3);
 });
+test('mixed imported BassRace call-up rows do not offer ordinary measuring desk',()=>{
+ const mixed=(id,name,code)=>({id,registration,registrationClass:{id,number:{number:35},class:{name,code,direction:{name:'SPL'}}}});
+ const rows=pendingQueue([{id:'spl',name:'SPL',rows:[mixed('a','Бас Рейс 139.9'),mixed('b','129.9','BASS_RACE_129'),mixed('c','Bass Racer','SPL_RACER')]}],'ALL','');
+ assert.equal(queueResultPath('stage',rows.find(r=>r.id==='a')),null);
+ assert.equal(queueResultPath('stage',rows.find(r=>r.id==='b')),null);
+ assert.match(queueResultPath('stage',rows.find(r=>r.id==='c')),/judgingDirection=spl$/);
+});
