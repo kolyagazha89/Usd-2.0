@@ -15,7 +15,9 @@ const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]
 const DIGEST=/^[a-f0-9]{64}$/;
 const INSTANT=/^(?!0000)\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d\.\d{3}Z$/;
 const EVIDENCE=/^[\p{L}\p{N}][\p{L}\p{N}._:/-]{0,127}$/u;
-const KINDS=new Set(['REGISTER','CLASS_CHANGE','COLLECT']),TENDERS=new Set(['CASH','CARD','BANK_TRANSFER','OTHER']);
+// New sporting collections are recorded on site only: cash or bank transfer.
+// CARD/OTHER may appear in older immutable central histories; they are not new journal operations.
+const KINDS=new Set(['REGISTER','CLASS_CHANGE','COLLECT']),NEW_SPORT_TENDERS=new Set(['CASH','BANK_TRANSFER']);
 const SCOPE=['authorityId','epoch','stageId','seasonId','seriesCode','hostCountryCode','currencyCode','currencyExponent'];
 const TOP=['protocolId','schemaVersion','scope','eventCount','terminalEventHash','events'];
 const COMMAND=['operationId','actorGrantId','kind','scope','subject','expectedAssessment','payload','occurredAt','dependsOnOperationId'];
@@ -64,7 +66,7 @@ function checkKind(e,m){const p=e.payload;if(e.kind==='REGISTER'){
   exact(p,[...ASSESSMENT,'previousClassIds']);const total=checkAssessment(p,m,e.subject.carId,false);classes(p.previousClassIds);
   if(sameClasses(p.classIds,p.previousClassIds)||p.assessmentRevision!==e.expectedAssessment.revision+1||p.assessmentId===e.expectedAssessment.assessmentId)fail('FEE_JOURNAL_CLASS_CHANGE');return total;
  }
- exact(p,['amountMinor','tender','evidenceRef','confirmed']);if(!TENDERS.has(p.tender)||p.confirmed!==true||typeof p.evidenceRef!=='string'||p.evidenceRef.length>256||p.evidenceRef!==p.evidenceRef.trim()||!EVIDENCE.test(p.evidenceRef))fail('FEE_JOURNAL_COLLECTION');return minor(p.amountMinor,true);
+ exact(p,['amountMinor','tender','evidenceRef','confirmed']);if(!NEW_SPORT_TENDERS.has(p.tender)||p.confirmed!==true||typeof p.evidenceRef!=='string'||p.evidenceRef.length>256||p.evidenceRef!==p.evidenceRef.trim()||!EVIDENCE.test(p.evidenceRef))fail('FEE_JOURNAL_COLLECTION');return minor(p.amountMinor,true);
 }
 function checkInJournal(events,m,s,binding){
  let prev=framed('genesis',binding),lastRecorded=utc(m.issuedAt);const cutoff=utc(m.operationNotAfter),issued=lastRecorded;

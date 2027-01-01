@@ -1,3 +1,4 @@
+import {previewSecondOfficialProtocol,REPEAT_PROTOCOL_GATE,REPEAT_PROTOCOL_GATE_VALUE,REPEAT_PROTOCOL_RELEASE_SHA} from '../src/competition-contexts/country-repeat-official-preparation';
 import {readSecondNationalPriorEvidence} from '../src/competition-contexts/country-repeat-official-prior-evidence';
 import {publishWithStaleSanctionProbe,assertCountryOfficialRetentionNative} from './country-official-retention-native';
 import {NationalIntakeV2Controller} from '../src/competition-contexts/national-intake-v2.controller';
@@ -22,6 +23,7 @@ import {JwtService} from '@nestjs/jwt';
 import {Test} from '@nestjs/testing';
 import request from 'supertest';
 import {PrismaService} from '../src/prisma/prisma.service';
+import type {Prisma} from '../src/generated/prisma/client';
 import {JwtAuthGuard} from '../src/auth/jwt-auth.guard';
 import {RolesGuard} from '../src/auth/roles.guard';
 import {AuthController} from '../src/auth/auth.controller';
@@ -60,7 +62,7 @@ suite('first official national protocol internal writer / actual PG18',()=>{
  const season='proposal-season-by',foreign='proposal-season-kz',intSeason='proposal-season-int',stage='proposal-stage-by';
  const revA=randomUUID(),revB=randomUUID(),revJudge=randomUUID(),revKz=randomUUID(),password='Fixture-password-2027!',release='e'.repeat(40),tokens:Record<string,string>={};
  const previousCwd=process.cwd();let metadataDir:string|undefined;
- const gateKeys=['USD_ENTRY_FEES_ENABLED','USD_NATIONAL_INTAKE_V2','USD_NATIONAL_INTAKE_V2_RELEASE_SHA',FIRST_PROTOCOL_GATE,FIRST_PROTOCOL_RELEASE_SHA,REGIONAL_STAFF_READ_GATE,REGIONAL_STAFF_READ_RELEASE,REGIONAL_STAFF_HOLD_GATE,PARTNER_EVENT_DRAFT_GATE,PARTNER_EVENT_DRAFT_RELEASE_SHA,COUNTRY_PARTNER_ADMIN_GATE,COUNTRY_PARTNER_ADMIN_RELEASE_SHA,'USD_FOREIGN_SEASON_DRAFT_RELEASE',COUNTRY_ZONE_POLICY_GATE,COUNTRY_ZONE_POLICY_SHA,COUNTRY_CALENDAR_PUBLICATION_GATE,COUNTRY_CALENDAR_PUBLICATION_SHA,'USD_PUBLIC_CALENDAR_RELEASE','USD_PUBLIC_CALENDAR_SERIES_CODES','USD_COUNTRY_STAGE_REGISTRATION','USD_COUNTRY_STAGE_REGISTRATION_RELEASE_SHA','USD_COUNTRY_JUDGE_ASSIGNMENTS_RELEASE','USD_COUNTRY_JUDGE_ASSIGNMENTS_RELEASE_SHA','USD_COUNTRY_JUDGE_OPERATIONS_RELEASE','USD_COUNTRY_JUDGE_OPERATIONS_RELEASE_SHA'] as const,oldEnv=Object.fromEntries(gateKeys.map(k=>[k,process.env[k]]));
+ const gateKeys=['USD_ENTRY_FEES_ENABLED','USD_NATIONAL_INTAKE_V2','USD_NATIONAL_INTAKE_V2_RELEASE_SHA',FIRST_PROTOCOL_GATE,FIRST_PROTOCOL_RELEASE_SHA,REPEAT_PROTOCOL_GATE,REPEAT_PROTOCOL_RELEASE_SHA,REGIONAL_STAFF_READ_GATE,REGIONAL_STAFF_READ_RELEASE,REGIONAL_STAFF_HOLD_GATE,PARTNER_EVENT_DRAFT_GATE,PARTNER_EVENT_DRAFT_RELEASE_SHA,COUNTRY_PARTNER_ADMIN_GATE,COUNTRY_PARTNER_ADMIN_RELEASE_SHA,'USD_FOREIGN_SEASON_DRAFT_RELEASE',COUNTRY_ZONE_POLICY_GATE,COUNTRY_ZONE_POLICY_SHA,COUNTRY_CALENDAR_PUBLICATION_GATE,COUNTRY_CALENDAR_PUBLICATION_SHA,'USD_PUBLIC_CALENDAR_RELEASE','USD_PUBLIC_CALENDAR_SERIES_CODES','USD_COUNTRY_STAGE_REGISTRATION','USD_COUNTRY_STAGE_REGISTRATION_RELEASE_SHA','USD_COUNTRY_JUDGE_ASSIGNMENTS_RELEASE','USD_COUNTRY_JUDGE_ASSIGNMENTS_RELEASE_SHA','USD_COUNTRY_JUDGE_OPERATIONS_RELEASE','USD_COUNTRY_JUDGE_OPERATIONS_RELEASE_SHA'] as const,oldEnv=Object.fromEntries(gateKeys.map(k=>[k,process.env[k]]));
  const path=(id:string)=>`/competition-contexts/admin/regional-staff/users/${id}/national-stage-admin-authority`,calendarPath=(id:string)=>`/competition-contexts/admin/regional-staff/users/${id}/calendar-authority`,holdPath=(id:string)=>`/competition-contexts/admin/regional-staff/users/${id}/activation-hold`,stages='/competition-contexts/partner/stages';
  const req=()=>request(app.getHttpServer());const auth=(r:request.Test,id=admin)=>r.set('Authorization','Bearer '+tokens[id]);
  const login=async(id:string)=>{const response=await req().post('/auth/login').send({email:id+'@example.invalid',password}).expect(201);tokens[id]=response.body.accessToken;return response.body;};
@@ -226,6 +228,69 @@ suite('first official national protocol internal writer / actual PG18',()=>{
    expect(await priorRead()).toEqual(priorEvidence);
    await expect(db.$transaction(async tx=>{await tx.$executeRaw`SET TRANSACTION READ ONLY`;return readSecondNationalPriorEvidence(tx,{countryCode:'KZ',seriesCode:'USD_BY'});},{isolationLevel:'RepeatableRead'})).rejects.toThrow();
    await expect(db.$transaction(async tx=>{await tx.$executeRaw`SET TRANSACTION READ ONLY`;return readSecondNationalPriorEvidence(tx,{countryCode:'KZ',seriesCode:'KZ'});},{isolationLevel:'RepeatableRead'})).rejects.toThrow();
+   if(process.env.USD_COUNTRY_SECOND_OFFICIAL_PREPARATION_TEST==='1'){
+   // Real independent second-stage preparation: no fabricated prior/candidate projections.
+   // Preserve the first retention suite's subsequent erasure/rollback checks;
+   // this preview may never write a Result/Record or terminal stage.
+   const second=(await auth(req().post(stages),a).send(createInput('Second independent competition')).expect(200)).body;
+   const secondCalendar=(await auth(req().post(publishPath(second.id)),a).send({...publishInput(second,policy),localTime:'00:30',startsAt:second.calendarDate+'T00:30:00+03:00'}).expect(200)).body;
+   const secondOpen=await writeCountryStageRegistration(db,credential,second.id,{operationId:randomUUID(),expectedRevision:secondCalendar.revision,action:'OPEN',classes:[{classId:c.id,participantLimit:12}],registrationStartsAt:new Date(Date.parse(localDate+'T00:30:00+03:00')-86400000).toISOString(),registrationEndsAt:new Date(Date.parse(localDate+'T00:30:00+03:00')+86399999).toISOString()});
+   const secondReg=randomUUID(),secondRegistration={...registerInput,stageId:second.id};
+   const secondQuote=(await auth(req().post(intake+'/quote'),a).send(secondRegistration).expect(200)).body;
+   const secondRegistered=(await auth(req().post(intake+'/register'),a).send({...secondRegistration,operationId:secondReg,quoteDigest:secondQuote.quoteDigest,rulesAccepted:true}).expect(200)).body;
+   const secondRc=(await db.registrationClass.findFirst({where:{registrationId:secondReg}}))!;
+   await auth(req().post(intake+'/payment'),a).send({stageId:second.id,registrationId:secondReg,operationId:randomUUID(),assessmentRevision:secondRegistered.assessmentRevision,quoteDigest:secondRegistered.quoteDigest,tender:'BANK_TRANSFER',amountMinor:'500',confirmed:true}).expect(200);
+   await writeCountryStageRegistration(db,credential,second.id,{operationId:randomUUID(),expectedRevision:secondOpen.revision,action:'CLOSE'});
+   const secondGrant=(await auth(req().post('/competition-contexts/partner/judges/assignments'),a).send({operationId:randomUUID(),participantId:profile.id,stageId:second.id,expectedGeneration:0,previousOperationId:null,previousReceiptDigest:null}).expect(200)).body;
+   await login(outsider);
+   const secondBase='/competition-contexts/judges/me/assignments/'+secondGrant.assignmentId+'/stages/'+second.id;
+   await auth(req().post(secondBase+'/inspection'),outsider).send({operationId:randomUUID(),registrationId:secondReg,status:'PASSED',notes:null}).expect(200);
+   await auth(req().post(secondBase+'/measurements'),outsider).send({operationId:randomUUID(),registrationId:secondReg,registrationClassId:secondRc.id,value:'152.000',confirmed:true}).expect(200);
+   delete process.env[REPEAT_PROTOCOL_GATE];delete process.env[REPEAT_PROTOCOL_RELEASE_SHA];
+   await expect(previewSecondOfficialProtocol(db,credential,second.id)).rejects.toMatchObject({status:503});
+   process.env[REPEAT_PROTOCOL_GATE]=REPEAT_PROTOCOL_GATE_VALUE;process.env[REPEAT_PROTOCOL_RELEASE_SHA]=release;
+   await expect(previewSecondOfficialProtocol(db,credential,second.id)).rejects.toMatchObject({status:503});
+   const repeatPolicy={countryCode:'BY',seriesCode:'USD_BY',rulesRevision,legalEvidenceDigest:'a'.repeat(64),priorPolicyDigest:receipt!.policyDigest,reconciliationEvidenceDigest:'d'.repeat(64),mode:'SECOND_REGULAR_NON_TIED_DB_MPS_ONLY'};
+   writeFileSync(join(metadataDir!,'usd-second-official-protocol-policy.json'),JSON.stringify({releaseRevision:release,countries:[{...repeatPolicy,priorPolicyDigest:'0'.repeat(64)}]}));
+   await expect(previewSecondOfficialProtocol(db,credential,second.id)).rejects.toThrow();
+   writeFileSync(join(metadataDir!,'usd-second-official-protocol-policy.json'),JSON.stringify({releaseRevision:release,countries:[repeatPolicy]}));
+   await expect(previewSecondOfficialProtocol(db,wrongCred,second.id)).rejects.toThrow();
+   const repeatPreview=await previewSecondOfficialProtocol(db,credential,second.id);
+   expect(repeatPreview).toMatchObject({status:'READY_FOR_REVIEW',stageId:second.id,expectedPriorReceiptDigest:receipt!.receiptDigest,entries:[{classId:c.id,number:1,value:'152.000',unit:'DB',place:1}],recordActions:[{classId:c.id,kind:'SUPERSEDE'}],publicationAuthorized:false});
+   expect(await previewSecondOfficialProtocol(db,credential,second.id)).toEqual(repeatPreview);
+   // Existing StageMetadata kind can change without incrementing Stage.updatedAt.
+   // Commit that exact race between the first stage projection and the broad
+   // metadata fence. The refreshed projection must refuse to publish any final.
+   await db.stageMetadata.create({data:{stageId:second.id,kind:'REGULAR'}});
+   let changedFinal=false;
+   const racingDb={$transaction:(fn:(tx:Prisma.TransactionClient)=>Promise<unknown>,opts:Parameters<PrismaService['$transaction']>[1])=>db.$transaction(tx=>fn(new Proxy(tx,{
+     get(target,key,receiver){
+       if(key!=='$queryRaw')return Reflect.get(target,key,receiver);
+       const raw=target.$queryRaw.bind(target) as (...args:unknown[])=>Promise<unknown>;
+       return async(...args:unknown[])=>{
+         const rows=await raw(...args);
+         if(!changedFinal&&Array.isArray(args[0])&&args[0].join('').includes('AS "isFinal" FROM "Stage"')){
+           await db.stageMetadata.update({where:{stageId:second.id},data:{kind:'FINAL'}});
+           changedFinal=true;
+         }
+         return rows;
+       };
+     }
+   })),opts)};
+   await expect(previewSecondOfficialProtocol(racingDb as never,credential,second.id)).rejects.toMatchObject({status:409});
+   expect(changedFinal).toBe(true);
+   await db.stageMetadata.update({where:{stageId:second.id},data:{kind:'REGULAR'}});
+   expect(await previewSecondOfficialProtocol(db,credential,second.id)).toEqual(repeatPreview);
+   // No indefinite blocking on another audit writer.
+   let lockedAudit!:()=>void,unlockAudit!:()=>void;
+   const auditLocked=new Promise<void>(r=>{lockedAudit=r;}),auditRelease=new Promise<void>(r=>{unlockAudit=r;});
+   const auditHolder=db.$transaction(async tx=>{await tx.$executeRaw`LOCK TABLE "AuditLog" IN ROW EXCLUSIVE MODE`;lockedAudit();await auditRelease;});
+   await auditLocked;try{await expect(previewSecondOfficialProtocol(db,credential,second.id)).rejects.toMatchObject({status:409});}finally{unlockAudit();await auditHolder;}
+
+   expect(await db.result.count()).toBe(1);expect(await db.record.count()).toBe(1);expect((await db.stage.findUnique({where:{id:second.id}}))?.resultsPublishedAt).toBeNull();
+   await expect(previewFirstOfficialProtocol(db,credential,second.id)).rejects.toThrow();
+
+   }
    await expect(db.$transaction(tx=>assertCountryStageIntakeConfigured(tx,draft.id))).rejects.toThrow();
    await expect(db.$executeRaw`UPDATE "CountryFirstOfficialProtocolPublication" SET "receiptDigest"=repeat('0',64) WHERE "stageId"=${draft.id}`).rejects.toThrow();
    await expect(db.$executeRaw`UPDATE "CountryFirstOfficialProtocolPublication" SET "actorId"=NULL WHERE "stageId"=${draft.id}`).rejects.toThrow();
