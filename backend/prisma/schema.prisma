@@ -61,6 +61,7 @@ model User {
   countryPartnerRegistrationActs CountryPartnerStageRegistrationOperation[]
   countryFirstOfficialProtocolActs CountryFirstOfficialProtocolPublication[]
   countrySecondOfficialProtocolActs CountrySecondOfficialProtocolPublication[]
+  countrySubsequentOfficialProtocolActs CountrySubsequentOfficialProtocolPublication[]
   countryPartnerCalendarPublishActs CountryPartnerStageCalendarPublication[] @relation("CountryPartnerCalendarPublishActor")
   countryPartnerCalendarWithdrawActs CountryPartnerStageCalendarWithdrawal[] @relation("CountryPartnerCalendarWithdrawActor")
   partnerEventDraftReviewsOwned PartnerEventDraftReview[] @relation("PartnerDraftReviewOwner")
@@ -932,6 +933,7 @@ model Stage {
   countryPartnerRegistrationOperations CountryPartnerStageRegistrationOperation[]
   countryFirstOfficialProtocolPublication CountryFirstOfficialProtocolPublication?
   countrySecondOfficialProtocolPublication CountrySecondOfficialProtocolPublication?
+  countrySubsequentOfficialProtocolPublication CountrySubsequentOfficialProtocolPublication?
   countryPartnerCalendarWithdrawal CountryPartnerStageCalendarWithdrawal?
   @@unique([seasonId, stageNumber])
   @@index([seasonId])
@@ -4754,6 +4756,7 @@ model CountryPartnerCalendarZonePolicy {
 model CountryPartnerStageCalendarPublication {
   firstOfficialProtocol CountryFirstOfficialProtocolPublication?
  secondOfficialProtocol CountrySecondOfficialProtocolPublication?
+ subsequentOfficialProtocol CountrySubsequentOfficialProtocolPublication?
   registrationOperations CountryPartnerStageRegistrationOperation[]
   operationId String @id @db.Uuid
   stageId String @unique
@@ -4847,6 +4850,7 @@ model CountryJudgeAssignmentOperation {
 model CountryPartnerStageRegistrationOperation {
  firstOfficialProtocol CountryFirstOfficialProtocolPublication?
  secondOfficialProtocol CountrySecondOfficialProtocolPublication?
+ subsequentOfficialProtocol CountrySubsequentOfficialProtocolPublication?
   nationalAdmissionWitnesses CountryNationalAdmissionWitness[]
  operationId String @id @db.Uuid
  stageId String
@@ -5038,4 +5042,37 @@ model CountryNationalFeeMutation {
   admission CountryNationalAdmissionWitness @relation(fields:[registrationId],references:[registrationId],onDelete:Restrict,onUpdate:Restrict)
   @@unique([cycleId,generation])
   @@index([registrationId])
+}
+
+
+model CountrySubsequentOfficialProtocolPublication {
+  operationId String @id @db.Uuid
+  stageId String @unique
+  seasonId String
+  countryCode String @db.VarChar(2)
+  seriesCode String @db.VarChar(32)
+  ordinal Int
+  priorOperationId String @unique @db.Uuid
+  priorReceiptDigest String @db.Char(64)
+  priorHistoryDigest String @db.Char(64)
+  transitions Json
+  closeOperationId String @unique @db.Uuid
+  calendarPublicationOperationId String @unique @db.Uuid
+  actorId String
+  previousRevision DateTime @db.Timestamptz(3)
+  revision DateTime @db.Timestamptz(3)
+  grantOperationId String @db.Uuid
+  grantReceiptDigest String @db.Char(64)
+  legalEvidenceDigest String @db.Char(64)
+  policyDigest String @db.Char(64)
+  releaseSha String @db.Char(40)
+  planDigest String @db.Char(64)
+  results Json
+  receiptDigest String @db.Char(64)
+  stage Stage @relation(fields:[stageId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  closeOperation CountryPartnerStageRegistrationOperation @relation(fields:[closeOperationId],references:[operationId],onDelete:Restrict,onUpdate:Restrict)
+  calendarPublication CountryPartnerStageCalendarPublication @relation(fields:[calendarPublicationOperationId],references:[operationId],onDelete:Restrict,onUpdate:Restrict)
+  actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  @@unique([seriesCode,ordinal])
+  @@index([actorId])
 }

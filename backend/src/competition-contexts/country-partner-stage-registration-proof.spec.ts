@@ -8,7 +8,7 @@ const digest='a'.repeat(64),base:Omit<CountryFirstOfficialProtocolPublication,'r
 const receipt={...base,receiptDigest:countryFirstOfficialProtocolReceiptHash(base)};
 const terminalRow={revision:receipt.revision,publicationOperationId:receipt.calendarPublicationOperationId,registrationStartsAt:'2027-01-01T00:00:00.000Z',registrationEndsAt:'2027-01-02T00:00:00.000Z',classes:[{classId:'spl',participantLimit:12}]};
 describe('country terminal reader and unchanged operational boundary',()=>{
- it('does not trust audit-only publication if immutable receipt table is absent',async()=>{const {db,query}=tx([[{present:false}],[{present:false}]]);expect(await countryStageTerminalProof(db,'stage')).toBeNull();expect(query).toHaveBeenCalledTimes(2);});
+ it('does not trust audit-only publication if immutable receipt table is absent',async()=>{const {db,query}=tx([[{present:false}],[{present:false}],[{present:false}]]);expect(await countryStageTerminalProof(db,'stage')).toBeNull();expect(query).toHaveBeenCalledTimes(3);});
  it('requires an exact schema probe, rather than silently accepting a malformed response',async()=>{await expect(countryStageTerminalProof(tx([[{present:null}]]).db,'stage')).rejects.toMatchObject({status:409});});
  it('reads terminal record when exact immutable receipt and CLOSE stage lineage agree',async()=>{
   const {db,query}=tx([[{present:true}],[receipt],[terminalRow]]);
