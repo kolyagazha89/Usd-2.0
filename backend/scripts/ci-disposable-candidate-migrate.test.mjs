@@ -13,13 +13,16 @@ const stage='postgresql://usd_candidate:'+('a'.repeat(64))+'@stage-db:5432/usd_c
 const backup='postgresql://usd:synthetic-ci-only@usd-daily-backup-test-1234-5678-abcdef123456-db:5432/usd?schema=public';
 const venueApp='postgresql://usd_venue:venue-ci-app-'+('a'.repeat(43))+'@usd-venue-ci-db-1234-2:5432/usd_venue?schema=public';
 const venueCentral='postgresql://usd_venue_root:venue-ci-root-'+('b'.repeat(54))+'@usd-venue-ci-db-1234-2:5432/usd_venue_ci?schema=public';
+const homeApi='postgresql://usd:disposable-ci-only@usd-api-ci-db:5432/usd?schema=public';
+const homeSchema='postgresql://usd:disposable-ci-only@usd-schema-fixture-1234-2:5432/usd?schema=public';
+const market='postgresql://qa:local-only@127.0.0.1:5432/usd_provider_test';
 test('exact synthetic modes only and explicit disposable Actions boundary',()=>{
- for(const [url,kind] of [[local,'loopback'],[studio,'loopback'],[studio.replace('usd_studio_owner_visibility_test','usd_public_studio_ownership_test'),'loopback'],['postgresql://postgres:synthetic-wiki-ci@127.0.0.1:5432/usd_wiki_contributions_test','loopback'],[stage,'staging-docker'],[backup,'backup-docker'],[venueApp,'venue-docker-app'],[venueCentral,'venue-docker-central']])assert.equal(validateDisposableTarget(url,env).kind,kind);
- for(const url of [local.replace('127.0.0.1','localhost'),local.replace('usd_return_ci','usd'),local.replace('venue-ci-only-password','actual'),local+'?schema=public',local+'?options=-c%20statement_timeout%3D30000',local.replace(':5432',''),stage.replace('stage-db','db'),stage.replace('usd_candidate:','postgres:'),stage.replace('?schema=public','?schema=public&sslmode=require'),backup.replace('abcdef123456','arbitrary'),backup.replace(':5432',':55510'),venueApp.replace('usd-venue-ci-db-1234-2','db'),venueApp.replace('venue-ci-app-',''),venueCentral.replace('venue-ci-root-',''),venueCentral.replace('usd_venue_ci?','usd_venue?')])assert.throws(()=>validateDisposableTarget(url,env));
+ for(const [url,kind] of [[local,'loopback'],[studio,'loopback'],[studio.replace('usd_studio_owner_visibility_test','usd_public_studio_ownership_test'),'loopback'],['postgresql://postgres:synthetic-wiki-ci@127.0.0.1:5432/usd_wiki_contributions_test','loopback'],[stage,'staging-docker'],[backup,'backup-docker'],[venueApp,'venue-docker-app'],[venueCentral,'venue-docker-central'],[homeApi,'home-pc-docker'],[homeSchema,'home-pc-docker'],[market,'market-loopback']])assert.equal(validateDisposableTarget(url,env).kind,kind);
+ for(const url of [local.replace('127.0.0.1','localhost'),local.replace('usd_return_ci','usd'),local.replace('venue-ci-only-password','actual'),local+'?schema=public',local+'?options=-c%20statement_timeout%3D30000',local.replace(':5432',''),stage.replace('stage-db','db'),stage.replace('usd_candidate:','postgres:'),stage.replace('?schema=public','?schema=public&sslmode=require'),backup.replace('abcdef123456','arbitrary'),backup.replace(':5432',':55510'),venueApp.replace('usd-venue-ci-db-1234-2','db'),venueApp.replace('venue-ci-app-',''),venueCentral.replace('venue-ci-root-',''),venueCentral.replace('usd_venue_ci?','usd_venue?'),homeApi.replace('disposable-ci-only','live-secret'),homeSchema.replace('usd-schema-fixture-1234-2','db'),market.replace('usd_provider_test','usd'),market.replace('local-only','actual-secret'),market.replace('qa:','postgres:')])assert.throws(()=>validateDisposableTarget(url,env));
  for(const changes of [{CI:'false'},{GITHUB_ACTIONS:'false'},{USD_CI_DISPOSABLE_MIGRATION:''},{USD_VENUE_LAN_MODE:'true'},{PGOPTIONS:'-c statement_timeout=30000'},{PGHOST:'db'},{DIRECT_URL:local},{PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK:'1'},{DOTENV_CONFIG_PATH:'/tmp/x'},{NODE_OPTIONS:'--require /tmp/x'}])assert.throws(()=>validateDisposableTarget(local,{...env,...changes}));
 });
 test('single isolated retirement phase has bounded session startup, no leakage to earlier/later/runtime',()=>{
- for(const raw of [local,stage,backup,venueApp,venueCentral]){
+ for(const raw of [local,stage,backup,venueApp,venueCentral,homeApi,homeSchema,market]){
   const target=validateDisposableTarget(raw,env);
   for(const n of [167,168,169,179,184,185,186,187]){
    const child=disposablePhaseEnvironment(target.url,n,{...env,PGOPTIONS:'untrusted',PGHOST:'elsewhere',DIRECT_URL:'elsewhere',PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK:'1',DOTENV_CONFIG_PATH:'elsewhere',NODE_OPTIONS:'untrusted',DATABASE_URL:'elsewhere'});
@@ -32,6 +35,16 @@ test('single isolated retirement phase has bounded session startup, no leakage t
   assert.equal(target.url.toString(),raw);
  }
  assert.throws(()=>disposablePhaseEnvironment(new URL(local),166,env));
+});
+test('Market-only explicit UTC/Berlin matrix and each named fresh DB; Home PC never uses Market timezone',()=>{
+ for(const db of ['usd_provider_test','usd_market_delivery_preview_test','usd_market_accept_delivery_test','usd_market_shipping_profiles_test','usd_market_cdek_shipment_test']){
+  const url=market.replace('usd_provider_test',db);
+  assert.deepEqual(validateDisposableTarget(url,env).zones,['UTC','Etc/UTC']);
+  assert.deepEqual(validateDisposableTarget(url,{...env,USD_CI_DISPOSABLE_MARKET_TIMEZONE:'Europe/Berlin'}).zones,['Europe/Berlin']);
+ }
+ assert.throws(()=>validateDisposableTarget(market,{...env,USD_CI_DISPOSABLE_MARKET_TIMEZONE:'Asia/Yekaterinburg'}));
+ assert.throws(()=>validateDisposableTarget(homeApi,{...env,USD_CI_DISPOSABLE_MARKET_TIMEZONE:'Europe/Berlin'}));
+ assert.throws(()=>validateDisposableTarget(local,{...env,USD_CI_DISPOSABLE_MARKET_TIMEZONE:'UTC'}));
 });
 test('native service socket must match loopback/dedicated private Docker address and port',()=>{
  const l=validateDisposableTarget(local,env),s=validateDisposableTarget(stage,env);
@@ -54,5 +67,13 @@ test('actual exact candidate SQL inventory, retirement is separately pinned, cha
   const sql=path.join(tmp,'prisma/migrations',current.sources[167].name,'migration.sql');fs.appendFileSync(sql,'\n-- unexpected\n');assert.throws(()=>readDisposableSource(tmp));fs.writeFileSync(sql,current.sources[167].bytes);
   const added=path.join(tmp,'prisma/migrations/20990101000000_unreviewed');fs.mkdirSync(added);fs.writeFileSync(path.join(added,'migration.sql'),'SELECT 1;');assert.throws(()=>readDisposableSource(tmp));fs.rmSync(added,{recursive:true});
   fs.appendFileSync(path.join(tmp,'prisma7.config.ts'),'\n// unexpected\n');assert.throws(()=>readDisposableSource(tmp));
+  fs.copyFileSync(path.join(root,'prisma7.config.ts'),path.join(tmp,'prisma7.config.ts'));
+  // An actual predecessor after retirement can be a known reviewed prefix,
+  // not a fabricated schema or arbitrary intermediate migration list.
+  for(const entry of current.sources.slice(168))fs.rmSync(path.join(tmp,'prisma/migrations',entry.name),{recursive:true});
+  assert.equal(readDisposableSource(tmp).sources.length,168);
+  fs.rmSync(path.join(tmp,'prisma/migrations',current.sources[167].name),{recursive:true});
+  assert.throws(()=>readDisposableSource(tmp)); // pre-retirement uses ordinary historical path
+
  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 });

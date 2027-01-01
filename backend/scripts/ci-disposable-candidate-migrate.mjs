@@ -47,21 +47,26 @@ const localFixtures=Object.freeze({
  usd_public_studio_ownership_test:'synthetic-studios-ci',
  usd_wiki_contributions_test:'synthetic-wiki-ci',
 });
+const marketFixtures=new Set(['usd_provider_test','usd_market_delivery_preview_test','usd_market_accept_delivery_test','usd_market_shipping_profiles_test','usd_market_cdek_shipment_test']);
 const prohibitedEnv=['PGOPTIONS','PGSERVICE','PGSERVICEFILE','PGDATABASE','PGHOST','PGHOSTADDR','PGPORT','PGUSER','PGPASSWORD','PGSSLMODE','PGTARGETSESSIONATTRS','PGREQUIRESSL','PGSSLROOTCERT','PGSSLCERT','PGSSLKEY','PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK','DIRECT_URL','DOTENV_CONFIG_PATH','NODE_OPTIONS'];
 function verifyCiEnv(env){
  assert.equal(env.CI,'true','CI only');assert.equal(env.GITHUB_ACTIONS,'true','Actions CI only');
  assert.equal(env.USD_CI_DISPOSABLE_MIGRATION,'1','explicit fresh disposable CI opt-in required');assert.ok(!env.USD_VENUE_LAN_MODE,'no venue/mixed runtime');
  for(const k of prohibitedEnv)assert.ok(!env[k],'unsafe inherited database/tool override');
 }
-/** Only the exact four loopback and four isolated Docker fixture identities
- * used by the invoking workflow/scripts (including two dedicated venue labs). Never generic URL or credential. */
+/** Only the exact named loopback and isolated Docker fixture identities used
+ * by the invoking workflows/scripts; no ordinary runtime database. Never generic URL or credential. */
 export function validateDisposableTarget(raw,env=process.env){
  verifyCiEnv(env);assert.equal(typeof raw,'string');const u=new URL(raw);
  assert.equal(u.protocol,'postgresql:');assert.ok(/^\d{1,5}$/.test(u.port)&&Number(u.port)>0&&Number(u.port)<=65535);assert.equal(u.hash,'');
  const db=u.pathname.slice(1),user=u.username;
  let kind;
  if(u.hostname==='127.0.0.1'){
-  assert.ok(Object.hasOwn(localFixtures,db));assert.equal(user,'postgres');assert.equal(u.password,localFixtures[db]);assert.equal(u.search,'');kind='loopback';
+  if(marketFixtures.has(db)){
+   assert.equal(user,'qa');assert.equal(u.password,'local-only');assert.equal(u.search,'');kind='market-loopback';
+  }else{assert.ok(Object.hasOwn(localFixtures,db));assert.equal(user,'postgres');assert.equal(u.password,localFixtures[db]);assert.equal(u.search,'');kind='loopback';}
+ }else if(u.hostname==='usd-api-ci-db'||/^usd-schema-fixture-\d{1,20}-\d{1,10}$/.test(u.hostname)){
+  assert.equal(db,'usd');assert.equal(user,'usd');assert.equal(u.password,'disposable-ci-only');assert.equal(u.port,'5432');assert.equal(u.search,'?schema=public');kind='home-pc-docker';
  }else if(u.hostname==='stage-db'){
   assert.equal(db,'usd_candidate');assert.equal(user,'usd_candidate');assert.match(u.password,/^[a-f0-9]{64}$/);assert.equal(u.port,'5432');assert.equal(u.search,'?schema=public');kind='staging-docker';
  }else if(/^usd-venue-ci-db-\d{1,20}-\d{1,10}$/.test(u.hostname)){
@@ -71,14 +76,18 @@ export function validateDisposableTarget(raw,env=process.env){
  }else{
   assert.match(u.hostname,/^usd-daily-backup-test-\d{1,16}-\d{1,12}-[a-f0-9]{12}-db$/);assert.equal(db,'usd');assert.equal(user,'usd');assert.equal(u.password,'synthetic-ci-only');assert.equal(u.port,'5432');assert.equal(u.search,'?schema=public');kind='backup-docker';
  }
- return {url:u,db,user,kind};
+ const marketZone=env.USD_CI_DISPOSABLE_MARKET_TIMEZONE;
+ if(kind==='market-loopback'){
+  assert.ok(marketZone===undefined||marketZone==='UTC'||marketZone==='Europe/Berlin','invalid explicit Market fixture timezone');
+ }else assert.ok(!marketZone,'Market fixture timezone only for Market DB');
+ return {url:u,db,user,kind,zones:marketZone==='Europe/Berlin'?['Europe/Berlin']:['UTC','Etc/UTC']};
 }
 function regular(p){const s=fs.lstatSync(p);assert.ok(s.isFile()&&!s.isSymbolicLink(),'exact regular file required');return fs.readFileSync(p);}
 function actualDir(p){const s=fs.lstatSync(p);assert.ok(s.isDirectory()&&!s.isSymbolicLink(),'exact directory required');}
 export function readDisposableSource(root=backend){
  const dir=path.join(root,'prisma/migrations');actualDir(path.join(root,'prisma'));actualDir(dir);
  const entries=fs.readdirSync(dir,{withFileTypes:true}),dirs=entries.filter(e=>e.isDirectory()).map(e=>e.name).sort();
- assert.equal(entries.length,dirs.length+1,'unexpected migration inventory entry');assert.ok(Object.hasOwn(inventoryPins,dirs.length)&&dirs.length>=184,'unreviewed migration count');
+ assert.equal(entries.length,dirs.length+1,'unexpected migration inventory entry');assert.ok(Object.hasOwn(inventoryPins,dirs.length)&&dirs.length>=168,'unreviewed migration count');
  const sources=dirs.map(name=>{assert.match(name,/^\d{14}_[a-z0-9_]+$/);const p=path.join(dir,name);actualDir(p);assert.deepEqual(fs.readdirSync(p),['migration.sql']);const bytes=regular(path.join(p,'migration.sql'));return {name,sha256:hash(bytes),bytes};});
  assert.equal(sources[167].name,retirement);assert.equal(sources[167].sha256,'dea9d28cd84d897e9379e45e5ff04068f8c566fb6c347605da717395d53d0946');
  for(let n=167;n<=sources.length;n++)assert.equal(hash(JSON.stringify(sources.slice(0,n).map(({name,sha256})=>({name,sha256})))),inventoryPins[n],'reviewed migration inventory changed');
@@ -97,17 +106,17 @@ export function disposablePhaseEnvironment(url,n,env=process.env){
 }
 function privateIpv4(a){const m=/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(a??'');if(!m)return false;const [x,y,z,w]=m.slice(1).map(Number);return [x,y,z,w].every(n=>n<=255)&&(x===10||x===172&&y>=16&&y<=31||x===192&&y===168);}
 export function candidateServiceSocket(addr,port,target,pinnedDockerIp){
- if(target.kind==='loopback')return validServiceSocket(addr,port,target.url);
+ if(['loopback','market-loopback'].includes(target.kind))return validServiceSocket(addr,port,target.url);
  return privateIpv4(pinnedDockerIp)&&addr===pinnedDockerIp+'/32'&&port===5432;
 }
 async function resolveDockerTarget(target){
- if(target.kind==='loopback')return null;
+ if(['loopback','market-loopback'].includes(target.kind))return null;
  const addresses=await lookup(target.url.hostname,{all:true,family:4});assert.equal(addresses.length,1,'dedicated service DNS must resolve exactly once');assert.ok(privateIpv4(addresses[0].address),'dedicated private Docker address required');
  return addresses[0].address;
 }
 async function verifySession(c,target,ip){
  const {rows:[s]}=await c.query(`SELECT current_database() db,current_user username,current_schema() schema,current_setting('server_version_num')::int version,current_setting('TimeZone') zone,current_setting('statement_timeout') timeout,inet_server_addr()::text addr,inet_server_port() port, (SELECT rolsuper FROM pg_roles WHERE rolname=current_user) AS superuser`);
- assert.equal(s.db,target.db,'unexpected database');assert.equal(s.username,target.user,'unexpected database user');assert.equal(s.schema,'public','unexpected schema');assert.ok(s.version>=180000&&s.version<190000,'PG18 only');assert.ok(['UTC','Etc/UTC'].includes(s.zone),'unexpected timezone');assert.equal(s.timeout,'0','unexpected session timeout');assert.ok(candidateServiceSocket(s.addr,s.port,target,ip),'unexpected dedicated service socket');assert.equal(s.superuser,!['staging-docker','venue-docker-app'].includes(target.kind),'unexpected fixture role');await awaitExclusiveDatabase(c);
+ assert.equal(s.db,target.db,'unexpected database');assert.equal(s.username,target.user,'unexpected database user');assert.equal(s.schema,'public','unexpected schema');assert.ok(s.version>=180000&&s.version<190000,'PG18 only');assert.ok(target.zones.includes(s.zone),'unexpected timezone');assert.equal(s.timeout,'0','unexpected session timeout');assert.ok(candidateServiceSocket(s.addr,s.port,target,ip),'unexpected dedicated service socket');assert.equal(s.superuser,!['staging-docker','venue-docker-app'].includes(target.kind),'unexpected fixture role');await awaitExclusiveDatabase(c);
 }
 async function checkHistory(c,source,n,prior){
  const {rows}=await c.query('SELECT migration_name,checksum,finished_at IS NOT NULL finished,rolled_back_at IS NULL not_rolled_back,to_jsonb(m) row FROM public."_prisma_migrations" m ORDER BY migration_name');
