@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/country-national-protocol-continuation-20270101
+      - feature/country-sport-continuation-combined183-20270101
 permissions:
   contents: read
 jobs:

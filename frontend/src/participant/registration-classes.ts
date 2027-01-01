@@ -14,7 +14,8 @@ export function isBassRaceStageOption(item:StageClassChoice|undefined|null):bool
   typeof label==='string'&&/(?:^|[^\p{L}\p{N}])(?:bass[^\p{L}\p{N}]*race|басс?[^\p{L}\p{N}]*рейс)(?!\p{L})/iu.test(label));
 }
 const classChoiceId=(item:StageClassChoice)=>String(item.classId??item.class?.id??item.id??'');
-const directionLabel=(item:StageClassChoice)=>item.class?.direction?.name??item.class?.directionName??item.direction?.name??item.directionName??'Без направления';
+const directionLabel=(item:StageClassChoice,fallback='Без направления')=>item.class?.direction?.name??item.class?.directionName??item.direction?.name??item.directionName??fallback;
+export const registrationDirectionLabel=(item:StageClassChoice|undefined|null,fallback='Без направления')=>isBassRaceStageOption(item)?'BassRace':item?directionLabel(item,fallback):fallback;
 /** The BassRace discipline is separate even when stored under a generic SPL
  * direction. Regular directions use real identity, not their display labels. */
 export function registrationDirectionKey(item:StageClassChoice):string{
@@ -29,7 +30,7 @@ export function groupRegistrationClasses<T extends StageClassChoice>(classes:rea
   const id=registrationDirectionKey(item),bass=isBassRaceStageOption(item);
   let group=groups.get(id);
   if(!group){
-   group={id,name:bass?'BassRace':directionLabel(item),bass,sortOrder:Number(item.class?.direction?.sortOrder??item.direction?.sortOrder??0),items:[]};
+   group={id,name:registrationDirectionLabel(item),bass,sortOrder:Number(item.class?.direction?.sortOrder??item.direction?.sortOrder??0),items:[]};
    groups.set(id,group);
   }
   group.items.push(item);

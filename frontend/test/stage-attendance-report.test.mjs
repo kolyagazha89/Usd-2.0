@@ -87,3 +87,9 @@ test('compact report keeps operational lists collapsed and avoids duplicate summ
  assert.match(page,/!attendance&&<section className="usd-report-metrics"/);
  assert.match(page,/<details className="usd-report-fold"/);
 });
+test('attendance by direction keeps legacy BassRace entries separate from regular SPL',()=>{
+ const classes=[entry('regular','Bass Racer'),entry('cyr','Басс Рейс 139.9'),{...entry('code','129.9'),class:{...entry('code','129.9').class,code:'BASS_RACE_129'}}];
+ const r=buildStageAttendanceReport([reg('a','p1','ON_SITE',classes,passed)],'s');
+ assert.deepEqual(r.directions.map(g=>[g.name,g.entries]).sort(),[['BassRace',2],['SPL',1]]);
+ assert.equal(r.entries,3);
+});

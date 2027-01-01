@@ -1,3 +1,4 @@
+import {registrationDirectionLabel} from './registration-classes';
 import EntryFeeSummary from './EntryFeeSummary';
 import {useEffect,useId,useRef,useState} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
@@ -78,7 +79,7 @@ function RegistrationSuccess({registration,go,participantId,offlineRequested}:{
     <h3>Стартовые номера и классы</h3>
     <div className="usd-pass-number-grid">{numbers.map(number=><section key={number} className="usd-pass-number">
      <strong>№ {String(number).padStart(3,'0')}</strong>
-     <ul>{(registration.classes||[]).filter(item=>item.number?.number===number||registration.numbers?.find(n=>n.number===number)?.id===item.numberId).map(item=><li key={item.id}>{[item.class?.direction?.name,item.class?.name].filter(Boolean).join(' · ')}</li>)}</ul>
+     <ul>{(registration.classes||[]).filter(item=>item.number?.number===number||registration.numbers?.find(n=>n.number===number)?.id===item.numberId).map(item=><li key={item.id}>{[registrationDirectionLabel(item,''),item.class?.name].filter(Boolean).join(' · ')}</li>)}</ul>
     </section>)}</div>
    </article>
   </div>

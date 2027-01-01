@@ -5,7 +5,7 @@ export type RegistrationPassData={
  stage?:{id:string;name?:string;date?:string;city?:string;venue?:string;address?:string};
  car?:{brand?:string;model?:string;registrationNumber?:string};
  numbers?:Array<{id:string;number:number;isPrimary?:boolean}>;
- classes?:Array<{id:string;numberId?:string;number?:{number:number};class?:{name?:string;direction?:{name?:string}}}>;
+ classes?:Array<{id:string;numberId?:string;number?:{number:number};class?:{name?:string;code?:string;direction?:{name?:string}}}>;
 };
 export const titleName=(data:RegistrationPassData)=>[data.participant?.lastName,data.participant?.firstName,data.participant?.middleName].filter(Boolean).join(' ')||'Участник USD';
 export const registrationInspectionQrUrl=(origin:string,data:RegistrationPassData)=>

@@ -13,3 +13,14 @@ test('incomplete data cannot appear as a cleared stage',()=>{
  assert.equal(stageControlProgress([{id:'x',status:'ACTIVE',stageInspection:{status:'PASSED'},classes:[cls('x')]}]).complete,false);
  assert.equal(stageControlProgress([reg('x','ACTIVE','PASSED',[],[])]).missingClasses,1);
 });
+test('judging progress separates actual imported BassRace without losing class coverage',()=>{
+ const make=(id,name,code)=>({id,class:{id,name,code,direction:{id:'spl',name:'SPL'}}});
+ const classes=[make('regular','Bass Racer','SPL_RACER'),make('cyr','Басс Рейс 139.9','GENERIC'),make('code','129.9','BASS_RACE_129')];
+ const progress=stageControlProgress([reg('a','ACTIVE','PASSED',classes,[{registrationClassId:'regular'}])]);
+ assert.equal(progress.complete,true);
+ assert.deepEqual(progress.groups.map(g=>[g.name,g.admitted,g.measured,g.waiting]).sort(),[['BassRace',2,0,2],['SPL',1,1,0]]);
+});
+test('legacy regular direction labels without catalog IDs retain case-insensitive progress grouping',()=>{
+ const progress=stageControlProgress([reg('a','ACTIVE','PASSED',[cls('a','SPL'),cls('b','spl')])]);
+ assert.equal(progress.groups.length,1);assert.equal(progress.groups[0].admitted,2);
+});

@@ -1,0 +1,39 @@
+name: BassRace read-only label and sticker parity
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/country-bassrace-readonly-parity-20270101
+      - feature/country-sport-continuation-combined183-20270101
+permissions:
+  contents: read
+jobs:
+  frontend-parity:
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+    timeout-minutes: 30
+    env:
+      USD_BROWSER_TOOLING: /tmp/usd-browser-tooling
+      USD_QA_WIDTHS: '375,390,430,768,1024,1440,1920'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - name: Install exact frontend dependencies and browser tooling
+        run: |
+          npm install --prefix "$USD_BROWSER_TOOLING" --no-save --no-package-lock playwright@1.64.1
+          cd frontend
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify full frontend tests and product build
+        working-directory: frontend
+        run: |
+          npm test
+          npm run build
+      - name: Verify synthetic mixed BassRace participant and inspection flow on both engines
+        run: |
+          USD_QA_OUT=/tmp/usd-br-participant-chromium USD_BROWSER_ENGINE=chromium node scripts/participant-entry-fee-browser-qa.mjs
+          USD_QA_OUT=/tmp/usd-br-participant-webkit USD_BROWSER_ENGINE=webkit node scripts/participant-entry-fee-browser-qa.mjs
+          USD_QA_OUT=/tmp/usd-br-inspection-chromium USD_BROWSER_ENGINE=chromium node scripts/inspection-entry-fee-browser-qa.mjs
+          USD_QA_OUT=/tmp/usd-br-inspection-webkit USD_BROWSER_ENGINE=webkit node scripts/inspection-entry-fee-browser-qa.mjs

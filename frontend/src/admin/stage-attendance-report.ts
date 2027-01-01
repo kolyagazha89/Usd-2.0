@@ -1,3 +1,4 @@
+import {registrationDirectionLabel,isBassRaceStageOption} from '../participant/registration-classes.ts';
 /** Read-only operational report. Count saved class measurements, not podiums.
  * Missing inspection/result is not proof of physical absence. */
 type Row=Record<string,any>;
@@ -30,7 +31,7 @@ export function buildStageAttendanceReport(input:Row[],stageId:string){
   const measuredIds=new Set(r.results.map((m:Row)=>String(m.registrationClassId??m.registrationClass?.id)));
   const classes=(r.classes as Row[]).map(c=>{
    const id=String(c.id),saved=(r.results as Row[]).filter(m=>String(m.registrationClassId??m.registrationClass?.id)===id);
-   return {classId:id,catalogId:String(c.class.id),name:String(c.class.name??'Класс'),direction:String(c.class.direction?.name??'Без направления'),directionId:String(c.class.direction?.id??c.class.direction?.name??''),directionOrder:order(c.class.direction?.sortOrder),classOrder:order(c.class.sortOrder),number:num(c.number?.number)??num(r.participantNumber),measured:measuredIds.has(id),results:saved.map((m:Row)=>({value:String(m.value??'—'),unit:String(m.unit??c.class.unit??''),place:m.place??null}))};
+   return {classId:id,catalogId:String(c.class.id),name:String(c.class.name??'Класс'),direction:registrationDirectionLabel(c),directionId:isBassRaceStageOption(c)?'discipline:bassrace':String(c.class.direction?.id??c.class.direction?.name??''),directionOrder:order(c.class.direction?.sortOrder),classOrder:order(c.class.sortOrder),number:num(c.number?.number)??num(r.participantNumber),measured:measuredIds.has(id),results:saved.map((m:Row)=>({value:String(m.value??'—'),unit:String(m.unit??c.class.unit??''),place:m.place??null}))};
   });
   const measured=classes.filter((c:Row)=>c.measured).length;
   return {id:String(r.id),personId:personOf(r),carId:carOf(r),number:num(r.participantNumber),participant:nameOf(r.participant),car:[r.car?.brand,r.car?.model].filter(Boolean).join(' ')||'Не указан',plate:String(r.car?.registrationNumber??''),city:String(r.participant?.city??''),team:personTeam(r),source:sourceOf(r),status:r.status,registeredAt:r.registeredAt??null,inspection,inspectedAt:inspectionOf(r)?.checkedAt??null,inspector:String(inspectionOf(r)?.checkedByName??''),reason:String(inspectionOf(r)?.notes??''),explicitNoShow:explicitNoShow(r),evidence:hasEvidence(r),classes,measured,missing:inspection==='PASSED'?classes.length-measured:0,orphanResults:r.results.filter((m:Row)=>!classes.some((c:Row)=>c.classId===String(m.registrationClassId??m.registrationClass?.id))).length};
