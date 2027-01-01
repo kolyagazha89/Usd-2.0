@@ -63,7 +63,7 @@ import {PARTNER_EVENT_DRAFT_GATE,PARTNER_EVENT_DRAFT_GATE_VALUE,PARTNER_EVENT_DR
 import type {AuthenticatedRequest} from '../src/auth/authenticated-request';
 
 // Only the fully opted-in synthetic combined fixture has additional read-only proofs.
-jest.setTimeout(process.env.USD_COUNTRY_OFFICIAL_CORRECTION_REVISION_TEST==='1'?90000:process.env.USD_COUNTRY_OFFICIAL_CORRECTION_TEST==='1'&&process.env.USD_NATIONAL_SANCTION_IMPACT_NATIVE_TEST==='1'?60000:30000);
+jest.setTimeout(process.env.USD_COUNTRY_OFFICIAL_CORRECTION_REVISION_TEST==='1'||process.env.USD_COUNTRY_GENERAL_SANCTION_ALIAS_PUBLICATION_TEST==='1'?90000:process.env.USD_COUNTRY_OFFICIAL_CORRECTION_TEST==='1'&&process.env.USD_NATIONAL_SANCTION_IMPACT_NATIVE_TEST==='1'?60000:30000);
 const suite=process.env.USD_COUNTRY_FIRST_OFFICIAL_PROTOCOL_TEST==='1'?describe:describe.skip;
 suite('first official national protocol internal writer / actual PG18',()=>{
  let db:PrismaService,app:INestApplication,jwt:JwtService,deletion:AdminDeletionService;
@@ -218,6 +218,38 @@ suite('first official national protocol internal writer / actual PG18',()=>{
    const plan=await previewFirstOfficialProtocol(db,credential,draft.id);
    expect(plan).toMatchObject({stageId:draft.id,publicationAuthorized:false,entries:[{number:1,classId:c.id,value:'151.234',unit:'DB',place:1}]});
    const command={operationId:randomUUID(),expectedRevision:plan.revision,expectedPlanDigest:plan.planDigest,confirmed:true};
+   // Exact189-only: actual candidate and SQL receipt stages, not forged
+   // result rows. Keep 188 regression on its pinned prior source/database.
+   const proveProspectiveAliasHold=async(stageId:string,preview:()=>Promise<unknown>,write:(candidateDb:Pick<PrismaService,'$transaction'>)=>Promise<unknown>)=>{
+    const aliasId='prospective-alias-'+stageId;
+    await db.participant.create({data:{id:aliasId,firstName:'Synthetic',lastName:'Prospective alias'}});
+    await db.participantMergeRedirect.create({data:{sourceId:aliasId,targetId:person,mergedByUserId:admin,recovery:{fixture:true}}});
+    const ban=await db.disqualification.create({data:{participantId:aliasId,scope:'STAGE',stageId,reason:'Synthetic previous alias sanction',issuedByUserId:admin}});
+    const r=await db.result.findMany({orderBy:{id:'asc'}}),rec=await db.record.findMany({orderBy:{id:'asc'}}),audit=await db.auditLog.count();
+    try{
+     await expect(preview()).rejects.toMatchObject({status:409});
+     await expect(write(db)).rejects.toMatchObject({status:409});
+     // Deliberately forge ONLY the app's newly added prospective boolean
+     // in a test proxy; the real SQL receipt must still refuse it.
+     let bypassed=false;
+     const bypass={$transaction:(fn:(tx:Prisma.TransactionClient)=>Promise<unknown>,opts:Parameters<PrismaService['$transaction']>[1])=>db.$transaction(tx=>fn(new Proxy(tx,{
+      get(target,key,receiver){if(key!=='$queryRaw')return Reflect.get(target,key,receiver);const raw=target.$queryRaw.bind(target) as (...args:unknown[])=>Promise<unknown>;return async(...args:unknown[])=>{
+       if(Array.isArray(args[0])&&args[0].join('').includes('SELECT usd_country_official_alias_scope_safe(')){bypassed=true;return [{safe:true}];}
+       return raw(...args);
+      };}
+     })),opts)};
+     await expect(write(bypass as never)).rejects.toMatchObject({code:'P2010',meta:{driverAdapterError:{cause:{originalCode:'23514',originalMessage:expect.stringContaining('NATIONAL_OFFICIAL_SANCTION_RECONCILIATION_REQUIRED')}}}});
+     expect(bypassed).toBe(true);
+     expect(await db.result.findMany({orderBy:{id:'asc'}})).toEqual(r);expect(await db.record.findMany({orderBy:{id:'asc'}})).toEqual(rec);expect(await db.auditLog.count()).toBe(audit);expect((await db.stage.findUnique({where:{id:stageId}}))?.resultsPublishedAt).toBeNull();
+    }finally{
+     await db.disqualification.delete({where:{id:ban.id}});
+     await db.participantMergeRedirect.delete({where:{sourceId:aliasId}});
+     await db.participant.delete({where:{id:aliasId}});
+    }
+   };
+   const generalAlias=process.env.USD_COUNTRY_GENERAL_SANCTION_ALIAS_PUBLICATION_TEST==='1';
+   if(generalAlias)await proveProspectiveAliasHold(draft.id,()=>previewFirstOfficialProtocol(db,credential,draft.id),candidateDb=>writeFirstOfficialProtocol(candidateDb,credential,draft.id,command));
+
    await expect(writeFirstOfficialProtocol(db,credential,draft.id,{...command,expectedPlanDigest:'0'.repeat(64)})).rejects.toThrow();
    expect(await db.result.count()).toBe(0);expect(await db.record.count()).toBe(0);
    await expect(db.$executeRaw`UPDATE "Stage" SET status='COMPLETED',"resultsPublishedAt"=CURRENT_TIMESTAMP WHERE id=${draft.id}`).rejects.toThrow();
@@ -339,6 +371,8 @@ suite('first official national protocol internal writer / actual PG18',()=>{
 
    if(process.env.USD_COUNTRY_SECOND_OFFICIAL_WRITER_TEST==='1'){
      const secondCommand={operationId:randomUUID(),expectedRevision:repeatPreview.revision,expectedPriorReceiptDigest:repeatPreview.expectedPriorReceiptDigest,expectedPlanDigest:repeatPreview.planDigest,confirmed:true};
+     if(generalAlias)await proveProspectiveAliasHold(second.id,()=>previewSecondOfficialProtocol(db,credential,second.id),candidateDb=>writeSecondOfficialProtocol(candidateDb,credential,second.id,secondCommand));
+
      await expect(writeSecondOfficialProtocol(db,credential,second.id,{...secondCommand,expectedPlanDigest:'0'.repeat(64)})).rejects.toThrow();
      await expect(writeSecondOfficialProtocol(db,wrongCred,second.id,secondCommand)).rejects.toThrow();
      const oldResult=await db.result.findFirstOrThrow({where:{registrationId:reg}}),oldRecord=await db.record.findFirstOrThrow({where:{resultId:oldResult.id}});
@@ -445,6 +479,27 @@ suite('first official national protocol internal writer / actual PG18',()=>{
       await expect(previewSecondOfficialProtocol(db,credential,third.id)).rejects.toThrow();
       if(process.env.USD_COUNTRY_NEXT_OFFICIAL_WRITER_TEST==='1'){
        const thirdCommand={operationId:randomUUID(),expectedOrdinal:thirdPreview.ordinal,expectedStageRevision:thirdPreview.revision,expectedHeadDigest:thirdPreview.expectedHeadDigest,expectedHistoryDigest:thirdPreview.expectedHistoryDigest,expectedPlanDigest:thirdPreview.planDigest,confirmed:true};
+       if(generalAlias){
+        await proveProspectiveAliasHold(third.id,()=>previewNextOfficialProtocol(db,credential,third.id),candidateDb=>writeNextOfficialProtocol(candidateDb,credential,third.id,thirdCommand));
+        // A subsequent raw receipt precedes its Result inserts. Connect a
+        // preexisting stage-only alias sanction AFTER receipt insertion,
+        // when there is still no affected Result in the new stage. Only
+        // deferred proof should detect this completed candidate conflict.
+        const lateAlias='fixture-deferred-official-alias';
+        await db.participant.create({data:{id:lateAlias,firstName:'Synthetic',lastName:'Late alias'}});
+        const lateBan=await db.disqualification.create({data:{participantId:lateAlias,scope:'STAGE',stageId:third.id,reason:'Synthetic late alias sanction',issuedByUserId:admin}});
+        await db.$executeRawUnsafe(`CREATE FUNCTION fixture_late_official_alias() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO "ParticipantMergeRedirect"("sourceId","targetId","mergedByUserId",recovery) VALUES('fixture-deferred-official-alias','judge-ops-person','proposal-admin','{}'::jsonb); RETURN NEW; END $$`);
+        await db.$executeRawUnsafe(`CREATE TRIGGER "00_fixture_late_official_alias" AFTER INSERT ON "CountrySubsequentOfficialProtocolPublication" FOR EACH ROW EXECUTE FUNCTION fixture_late_official_alias()`);
+        try{
+         await expect(writeNextOfficialProtocol(db,credential,third.id,thirdCommand)).rejects.toThrow();
+         expect(await db.participantMergeRedirect.findUnique({where:{sourceId:lateAlias}})).toBeNull();
+         expect(await db.result.findMany({orderBy:{id:'asc'}})).toEqual(resultsBefore);expect(await db.record.findMany({orderBy:{id:'asc'}})).toEqual(recordsBefore);expect((await db.stage.findUnique({where:{id:third.id}}))?.resultsPublishedAt).toBeNull();
+        }finally{
+         await db.$executeRawUnsafe('DROP TRIGGER "00_fixture_late_official_alias" ON "CountrySubsequentOfficialProtocolPublication"');await db.$executeRawUnsafe('DROP FUNCTION fixture_late_official_alias()');
+         await db.disqualification.delete({where:{id:lateBan.id}});await db.participant.delete({where:{id:lateAlias}});
+        }
+       }
+
        const prefix=await db.$queryRaw<{digest:string}[]>`SELECT usd_country_official_prefix_digest('BY','USD_BY',2) AS digest`;
        expect(prefix[0].digest).toBe(thirdPreview.expectedHistoryDigest);
        await expect(writeNextOfficialProtocol(db,credential,third.id,{...thirdCommand,expectedHistoryDigest:'0'.repeat(64)})).rejects.toThrow();
@@ -578,6 +633,20 @@ suite('first official national protocol internal writer / actual PG18',()=>{
          writeFileSync(join(metadataDir!,'usd-official-correction-revision-policy.json'),JSON.stringify({releaseRevision:release,countries:[correctionPolicy]}));
          await expect(writeNationalCorrectionDossier(db,wrongCred,draft.id,propose)).rejects.toThrow();
          await expect(writeNationalCorrectionDossier(db,credential,draft.id,{...propose,expectedPlanDigest:'0'.repeat(64)})).rejects.toThrow();
+         if(generalAlias){
+          // Exact189 moves the refusal earlier. The original complete 188
+          // matrix below remains mandatory against pinned 188 source/schema.
+          const alias189='correction-alias-after-publication';
+          await db.participant.create({data:{id:alias189,firstName:'Synthetic',lastName:'Post-publication alias'}});
+          await db.participantMergeRedirect.create({data:{sourceId:alias189,targetId:selected.participantId,mergedByUserId:admin,recovery:{fixture:true}}});
+          try{
+           for(const [scope,sid,seid] of [['FORMAT',null,null],['STAGE',draft.id,null],['SEASON',null,original.stage.seasonId]] as const){
+            await expect(db.$executeRaw`INSERT INTO "Disqualification"(id,"participantId",scope,"stageId","seasonId",reason,"issuedByUserId","updatedAt") VALUES (${randomUUID()},${alias189},${scope}::"DisqualificationScope",${sid},${seid},'Synthetic postpublication alias attempt',${admin},CURRENT_TIMESTAMP)`).rejects.toMatchObject({code:'P2010',meta:{driverAdapterError:{cause:{originalCode:'23514',originalMessage:expect.stringContaining('NATIONAL_OFFICIAL_SANCTION_RECONCILIATION_REQUIRED')}}}});
+           }
+           expect(await db.disqualification.count({where:{participantId:alias189}})).toBe(0);
+           expect(await previewNationalOfficialCorrection(db,credential,draft.id,hypothesis)).toEqual(previewA);
+          }finally{await db.participantMergeRedirect.delete({where:{sourceId:alias189}});await db.participant.delete({where:{id:alias189}});}
+         }else{
          // Historic registration remains on the original person. A current
          // alias can carry a sanction without a direct result or title row.
          const aliasNear='correction-alias-near',aliasRoot='correction-alias-root';
@@ -653,6 +722,7 @@ suite('first official national protocol internal writer / actual PG18',()=>{
          }finally{
           await db.participantMergeRedirect.deleteMany({where:{sourceId:{in:aliasSourceIds}}});
           await db.participant.deleteMany({where:{id:{in:[aliasNear,aliasRoot]}}});
+         }
          }
          await db.$executeRawUnsafe(`CREATE FUNCTION fixture_dossier_abort_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.entity='CountryOfficialCorrectionRevision' THEN RAISE EXCEPTION 'fixture audit rollback'; END IF; RETURN NEW; END $$`);
          await db.$executeRawUnsafe(`CREATE TRIGGER fixture_dossier_abort_audit BEFORE INSERT ON "AuditLog" FOR EACH ROW EXECUTE FUNCTION fixture_dossier_abort_audit()`);

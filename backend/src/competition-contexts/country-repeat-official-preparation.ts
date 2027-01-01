@@ -9,7 +9,7 @@ import {readReleaseInfo} from '../release-info';
 import {lockEntryFeeIdentityRead} from '../entry-fees/entry-fee-identity-lock';
 import {isBassRaceClass} from '../common/bassrace-class';
 import {beginCountryPartnerAdminWrite,assertCurrentCountryPartnerAdmin,translateCountryPartnerAdminConflict,type CountryPartnerAdminCredential,type CountryPartnerAdminScope} from './country-partner-admin-authority';
-import {lockNationalOfficialStage,prepareNationalOfficialCandidate,type NationalOfficialStage} from './country-first-official-protocol';
+import {lockNationalOfficialStage,assertNationalOfficialAliasScopeSafe,prepareNationalOfficialCandidate,type NationalOfficialStage} from './country-first-official-protocol';
 import {readLockedSecondNationalPriorEvidence,lockSecondNationalHistory} from './country-repeat-official-prior-evidence';
 import {planSecondNationalProtocol,type SecondNationalProtocolEvidence} from './country-repeat-official-protocol';
 import {isCanonicalStageInstant} from './stage-draft-revision';
@@ -105,7 +105,7 @@ export function writeSecondOfficialProtocol(db:Db,req:CountryPartnerAdminCredent
    await lockSecondNationalHistory(tx,scope);
    const canonical=await lockNationalOfficialStage(tx,scope,stageId);
    if(priorReceipt.stageId!==stageId||priorReceipt.operationId!==input.operationId||priorReceipt.actorId!==scope.actorId||priorReceipt.countryCode!==scope.countryCode||priorReceipt.seriesCode!==scope.seriesCode||priorReceipt.seasonId!==canonical.seasonId||priorReceipt.priorReceiptDigest!==input.expectedPriorReceiptDigest||priorReceipt.previousRevision!==input.expectedRevision||priorReceipt.planDigest!==input.expectedPlanDigest||priorReceipt.grantOperationId!==scope.operationId||priorReceipt.grantReceiptDigest!==scope.receiptDigest||priorReceipt.policyDigest!==secondProtocolPolicyDigest(p)||priorReceipt.releaseSha!==rev||canonical.status!=='COMPLETED'||canonical.kind!=='REGULAR'||canonical.isFinal||canonical.registrationOpen||canonical.revision!==priorReceipt.revision||canonical.resultsPublishedAt?.toISOString()!==priorReceipt.revision)throw stale();
-   await assertSecondGraph(tx,priorReceipt);return completion(priorReceipt,true);
+   await assertNationalOfficialAliasScopeSafe(tx,canonical,priorReceipt.results.map(x=>x.registrationClassId));await assertSecondGraph(tx,priorReceipt);return completion(priorReceipt,true);
   }
   const {prior,candidate,plan,boundDigest}=await prepareSecondOfficialProtocol(tx,scope,stage,p,rev);
   if(stage.revision!==input.expectedRevision||prior.priorReceipt.receiptDigest!==input.expectedPriorReceiptDigest||boundDigest!==input.expectedPlanDigest)throw stale();

@@ -62,6 +62,15 @@ async function priorSeriesHistory(tx:Tx,stage:NationalOfficialStage){
  if(rows.length!==1||rows[0].found!==false)throw new ConflictException('Для серии уже есть официальный протокол или рекорд. Требуется полноценная сверка истории.');
 }
 function projection(stage:NationalOfficialStage,entries:NationalOfficialEntry[],digest:string){return {stageId:stage.id,countryCode:stage.countryCode,seriesCode:stage.seriesCode,revision:stage.revision,planDigest:digest,entries:entries.map(x=>({number:x.number,classId:x.classId,value:x.value,unit:x.unit,place:x.place})),firstProtocolOnly:true as const,officialProtocol:false as const,publicationAuthorized:false as const};}
+/** Prospective or current-head retry only. Historical acknowledged receipts
+ * stay independently readable, never gain current publication authority. */
+export async function assertNationalOfficialAliasScopeSafe(tx:Tx,stage:NationalOfficialStage,rcids:string[]){
+ await tx.$executeRaw`LOCK TABLE "Disqualification","ParticipantMergeRedirect" IN SHARE MODE NOWAIT`;
+ const [installed]=await tx.$queryRaw<{present:boolean}[]>`SELECT to_regprocedure('public.usd_country_official_alias_scope_safe(text,text,text,text,text[])') IS NOT NULL AS present`;
+ if(installed?.present!==true)throw stale();
+ const [guard]=await tx.$queryRaw<{safe:boolean}[]>`SELECT usd_country_official_alias_scope_safe(${stage.countryCode},${stage.seriesCode},${stage.id},${stage.seasonId},${rcids}::text[]) AS safe`;
+ if(guard?.safe!==true)throw stale();
+}
 export async function prepareNationalOfficialCandidate(tx:Tx,scope:CountryPartnerAdminScope,stage:NationalOfficialStage,p:Pick<FirstProtocolPolicy,"rulesRevision"|"legalEvidenceDigest">,releaseRevision:string){
  await assertCurrentCountryPartnerAdmin(tx,scope);
  if(stage.status!=='PUBLISHED'||stage.resultsPublishedAt!==null||stage.registrationOpen||stage.kind!=='REGULAR'||stage.isFinal||!stage.startsAt||stage.startsAt.getTime()>Date.now()||!isCanonicalStageInstant(stage.revision))throw stale();
@@ -80,6 +89,7 @@ export async function prepareNationalOfficialCandidate(tx:Tx,scope:CountryPartne
  if(!classes.length||classes.length>MAX||classes.some(x=>!x.isActive||!x.class.isActive||!x.class.direction.isActive||!['DB','MPS'].includes(x.class.unit)||isBassRaceClass(x.class)))throw stale();
  const expected=await tx.$queryRaw<{registrationId:string;registrationClassId:string;classId:string;numberId:string;number:number;participantId:string;carId:string;unit:string}[]>`SELECT r.id AS "registrationId",rc.id AS "registrationClassId",rc."classId",n.id AS "numberId",n.number,r."participantId",r."carId",cl.unit::text AS unit FROM "Registration" r JOIN "RegistrationClass" rc ON rc."registrationId"=r.id JOIN "RegistrationNumber" n ON n.id=rc."numberId" AND n."registrationId"=r.id AND n."stageId"=r."stageId" JOIN "Class" cl ON cl.id=rc."classId" WHERE r."stageId"=${stage.id} AND r.status='ACTIVE' ORDER BY rc.id LIMIT ${MAX+1}`;
  const count=await tx.registrationClass.count({where:{registration:{stageId:stage.id,status:'ACTIVE'}}});if(!expected.length||expected.length>MAX||expected.length!==count||classes.some(c=>!expected.some(e=>e.classId===c.classId))||expected.some(e=>!classes.some(c=>c.classId===e.classId)))throw stale();
+ await assertNationalOfficialAliasScopeSafe(tx,stage,expected.map(x=>x.registrationClassId));
  const candidates=await tx.$queryRaw<{operationId:string;registrationClassId:string}[]>`SELECT m."operationId"::text,m."registrationClassId" FROM "CountryJudgeMeasurementCandidateV2" m WHERE m."stageId"=${stage.id} OR EXISTS(SELECT 1 FROM "RegistrationClass" rc JOIN "Registration" r ON r.id=rc."registrationId" WHERE rc.id=m."registrationClassId" AND r."stageId"=${stage.id}) ORDER BY m."registrationClassId" LIMIT ${MAX+1}`;
  if(candidates.length!==expected.length||new Set(candidates.map(c=>c.operationId)).size!==expected.length||new Set(candidates.map(c=>c.registrationClassId)).size!==expected.length)throw stale();
  const verified:Omit<NationalOfficialEntry,'place'>[]=[];
@@ -133,6 +143,7 @@ async function readTerminalReplay(tx:Tx,scope:CountryPartnerAdminScope,stage:Nat
  if(!prior)return null;
  if(prior.operationId!==input.operationId||prior.actorId!==scope.actorId||prior.stageId!==stage.id||prior.seasonId!==stage.seasonId||prior.countryCode!==scope.countryCode||prior.seriesCode!==scope.seriesCode||prior.planDigest!==input.expectedPlanDigest||prior.previousRevision!==input.expectedRevision||prior.grantOperationId!==scope.operationId||prior.grantReceiptDigest!==scope.receiptDigest||prior.policyDigest!==policyDigest(p)||stage.kind!=='REGULAR'||stage.isFinal||stage.status!=='COMPLETED'||!stage.resultsPublishedAt||stage.registrationOpen||stage.revision!==prior.revision||stage.resultsPublishedAt.toISOString()!==prior.revision)throw stale();
  const locks=await tx.$queryRaw<{id:string}[]>`SELECT r.id FROM "Registration" r JOIN "Participant" p ON p.id=r."participantId" JOIN "User" u ON u."participantId"=p.id WHERE r."stageId"=${stage.id} AND r.status='ACTIVE' ORDER BY r.id LIMIT ${MAX+1} FOR SHARE OF r,p,u NOWAIT`;if(!locks.length||locks.length>MAX)throw stale();
+ await assertNationalOfficialAliasScopeSafe(tx,stage,prior.results.map(x=>x.registrationClassId));
  const proof=await tx.$queryRaw<{safe:boolean}[]>`SELECT usd_country_first_official_protocol_graph(p) AS safe FROM "CountryFirstOfficialProtocolPublication" p WHERE p."operationId"=${prior.operationId}::uuid`;if(proof.length!==1||proof[0].safe!==true)throw stale();
  return {status:'COMPLETED' as const,publicationAuthorized:true as const,stageId:stage.id,planDigest:input.expectedPlanDigest,resultsPublishedAt:stage.resultsPublishedAt.toISOString(),resultCount:prior.results.length,recordCount:prior.results.filter(x=>x.place===1).length,replayed:true,externalNotificationDelivered:false as const};
 }
