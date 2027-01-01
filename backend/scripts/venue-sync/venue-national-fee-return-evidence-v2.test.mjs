@@ -191,6 +191,6 @@ void test('optional read-only differential against exact migrated PostgreSQL adm
   assert.ok(history.length>=183);assert.equal(hash(expected.slice(0,183).map(([name,sha256])=>({name,sha256}))),'85e265d45e59de8c4450c896128088769b1e2333cb61d644d9f06d4ced35bc8e');assert.ok(history.every(x=>x.done===true));assert.deepEqual(history.map(x=>[x.migration_name,x.checksum]),expected);
   let compared=0;
   for(const row of fixture().r.registrations){const w=row.admissionWitness;const {rows:[result]}=await c.query('SELECT usd_country_national_admission_receipt_digest(jsonb_populate_record(NULL::"CountryNationalAdmissionWitness",$1::jsonb)) AS digest',[JSON.stringify(w)]);assert.equal(result.digest,w.receiptDigest);compared++;}
-  t.diagnostic('Native actual SQL witness digest matched '+compared+' source variants on exact history 183');
+  t.diagnostic('Native actual SQL witness digest matched '+compared+' source variants on exact history '+history.length);
  }finally{await c.query('ROLLBACK');await c.end();}
 });
