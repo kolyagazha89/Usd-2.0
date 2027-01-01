@@ -8,7 +8,7 @@ import {usePublicResource} from './use-public-resource';
 import {groupSeasonTitlesByDirection,seasonClassCaption,formatSeasonFinalMeasure,mergeRawSeasonTitlePages,dedupeSeasonTitleRows,seasonTitleResolver,seasonTitleRowKey,seasonTitleCompletion,seasonTitleSelectionValue,seasonTitleSelectedClass,type SeasonTitleIdentity,type SeasonFinalMeasure,type SeasonTitleCatalogClass} from './season-title-gallery';
 import './season-title-gallery.css';
 
-export type SeasonTitle = SeasonTitleIdentity&{id:string;classId:string;className:string;direction:string;participantId:string;
+export type SeasonTitle = SeasonTitleIdentity&{id:string;classId:string;className:string;classCode?:string|null;direction:string;participantId:string;
  firstName:string;lastName:string;protocolUrl:string;place:number;
  sourceStageId?:string|null;sourceStageName?:string|null;nomination?:'KING_OF_BASSRACE'|null;
  finalMeasure?:SeasonFinalMeasure|null;hasPhoto?:boolean;currentTeam?:string|null;seasonCar?:{id:string;brand:string;model:string}|null};

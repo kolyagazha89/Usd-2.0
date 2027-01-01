@@ -1,5 +1,5 @@
-import type {Point} from './athlete-model.ts';
-const comparable=(p:Point)=>!/(bassrace|басс?рейс)/i.test((p.direction+' '+p.className).replace(/[^\p{L}\p{N}]/gu,''))&&Boolean(p.classId&&p.unit)&&Number.isFinite(p.value);
+import {isBassRacePoint,type Point} from './athlete-model.ts';
+const comparable=(p:Point)=>!isBassRacePoint(p)&&Boolean(p.classId&&p.unit)&&Number.isFinite(p.value);
 const keyOf=(p:Point)=>p.classId+'|'+p.unit+(p.rulesVersion?'|'+p.rulesVersion:'');
 const best=(points:Point[],year?:number)=>{
  const map=new Map<string,Point>();

@@ -31,6 +31,8 @@ describe('exact season title API and versioned cursors',()=>{
   const statement=asSql(db.$queryRaw.mock.calls[0]);
   expect(statement.sql).toContain('page."seasonId"');
   expect(statement.sql).toContain('AS "seriesCode"');
+  expect(statement.sql).toContain('c.code AS "classCode"');
+  expect(statement.sql).toContain('page."classCode"');
   expect(statement.sql).toContain('ORDER BY year DESC,"seasonId" ASC,"classId" ASC,place ASC,id ASC');
   expect(statement.sql).toContain('ORDER BY page.year DESC,page."seasonId" ASC,page."classId" ASC,page.place ASC,page.id ASC');
   expect(statement.values.filter(v=>v===seasonId)).toHaveLength(2); // manual and final CTE

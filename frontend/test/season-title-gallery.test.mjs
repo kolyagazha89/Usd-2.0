@@ -158,3 +158,24 @@ test('malformed exact series never claims legacy RU and exact season filter pars
  for(const identity of identities.slice(1)){assert.equal(identity.seriesCode,undefined);assert.equal(seasonTitleSelectedClass('2026:same-class',identity,identities),undefined);assert.equal(seasonTitleSelectedClass('legacy:RU:2026:same-class',identity,identities),undefined);}
  assert.equal(seasonIdFromTitleSelection('season:b%3A1:class%3A1'),'b:1');assert.equal(seasonIdFromTitleSelection('2026:class-a'),undefined);assert.equal(seasonIdFromTitleSelection('season:%:class-a'),undefined);assert.equal(seasonIdFromTitleSelection('season:b1:%'),undefined);
 });
+
+test('imported generic-direction race titles display and group by discipline without fabricating a reading',async()=>{
+ const {groupSeasonTitlesByDirection}=await import('../src/public/season-title-gallery.ts');
+ const plain={...automatic('final',1,'plain'),direction:'SPL',className:'Стрит'};
+ const named={...automatic('final',1,'named'),direction:'SPL',className:'Басс-рейс 129.9'};
+ const coded={...automatic('final',2,'coded'),direction:'SPL',className:'139.9',classCode:'BASS_RACE_139.9'};
+ const king={...automatic('final',1,'king-of-bassrace'),direction:'BassRace',className:'King of BassRace',nomination:'KING_OF_BASSRACE'};
+ const finalMeasure={value:171.9,unit:'DB'};
+ assert.equal(formatSeasonFinalMeasure({...named,finalMeasure}),null);
+ assert.equal(formatSeasonFinalMeasure({...coded,finalMeasure}),null);
+ assert.equal(seasonClassCaption(coded),'BassRace · 139.9');
+ assert.equal(seasonClassCaption(named),'Басс-рейс 129.9');
+ const catalog=[{id:'plain',direction:{id:'spl',name:'SPL'}},{id:'named',name:named.className,direction:{id:'spl',name:'SPL'}},{id:'coded',name:coded.className,code:coded.classCode,direction:{id:'spl',name:'SPL'}}];
+ for(const c of [catalog,[]]){
+  const [season]=groupSeasonTitlesByDirection([plain,named,coded,king],c);
+  const race=season.directions.find(d=>d.id==='bassrace');
+  assert.deepEqual(new Set(race.groups.flatMap(g=>g.rows.map(r=>r.id))),new Set([named.id,coded.id,king.id]));
+  assert.deepEqual(season.directions.find(d=>d.id==='spl').groups.flatMap(g=>g.rows.map(r=>r.id)),[plain.id]);
+  assert.equal(race.groups.find(g=>g.classId==='coded').rows[0].place,2);
+ }
+});

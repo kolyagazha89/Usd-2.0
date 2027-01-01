@@ -9,6 +9,7 @@ import subprocess
 import shutil
 import tempfile
 import unittest
+from historical_country_fixture import select_historical_fixture
 
 HERE = Path(__file__).parent
 spec = importlib.util.spec_from_file_location("active_review", HERE / "country-active-read-bundle-preflight.py")
@@ -19,11 +20,15 @@ spec.loader.exec_module(m)
 class ActiveReadBundleTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.source = Path(os.environ.get("USD_ACTIVE_CANDIDATE_MIGRATIONS",
-                                         HERE.parent.parent / "backend/prisma/migrations"))
+        cls.work = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.work.cleanup)
+        explicit = os.environ.get("USD_ACTIVE_CANDIDATE_MIGRATIONS")
+        cls.source = select_historical_fixture(
+            Path(explicit) if explicit is not None else HERE.parent.parent / "backend/prisma/migrations",
+            Path(cls.work.name), explicit=explicit is not None,
+        )
         cls.rows, cls.lock = m.filesystem_snapshot(cls.source)
         cls.full_judge_rows = None
-        cls.work = tempfile.TemporaryDirectory()
         original = cls.rows[:m.base.PREDECESSOR_COUNT]
         if len(cls.rows) == m.FULL_COUNT:
             m.classify(original, cls.rows, cls.lock, cls.lock)
@@ -65,10 +70,6 @@ class ActiveReadBundleTest(unittest.TestCase):
             m.classify(original,cls.rows,cls.lock,cls.lock)
         cls.nine = cls.rows[:-1]
         cls.old = cls.rows[:m.base.PREDECESSOR_COUNT]
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.work.cleanup()
 
     def test_full_judge_tree_never_admitted_by_ten_file_verifier(self):
         if self.full_judge_rows is None:

@@ -1,9 +1,9 @@
-import type {Point} from './athlete-model.ts';
+import {isBassRacePoint,type Point} from './athlete-model.ts';
 
 export const comparisonLimit=4;
 const safeId=/^[a-zA-Z0-9_-]{1,128}$/;
 const comparable=(point:Point)=>Boolean(point.stageId&&point.classId&&point.direction&&point.unit)&&Number.isFinite(point.value)&&point.value>=0&&
- !/(bassrace|басс?рейс|bassrейс)/i.test((point.direction+' '+point.className).replace(/[^\p{L}\p{N}]/gu,''));
+ !isBassRacePoint(point);
 
 export function comparisonCandidates(raw:unknown[]){
  return [...new Set(raw.filter((value):value is string=>typeof value==='string'&&safeId.test(value)))].slice(0,comparisonLimit);

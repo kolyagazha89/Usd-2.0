@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'deploy/venue-lan/**'
+      - 'backend/scripts/ci-disposable-candidate-migrate*'
       - 'frontend/src/venue-api-config.ts'
       - 'frontend/public/usd-venue-config.js'
       - 'frontend/index.html'
@@ -13,6 +14,7 @@ on:
     branches: [main]
     paths:
       - 'deploy/venue-lan/**'
+      - 'backend/scripts/ci-disposable-candidate-migrate*'
       - 'frontend/src/venue-api-config.ts'
       - 'frontend/public/usd-venue-config.js'
       - 'frontend/index.html'
@@ -186,7 +188,9 @@ jobs:
         working-directory: backend
         env:
           DATABASE_URL: postgresql://postgres:venue-ci-only-password@127.0.0.1:5432/usd_return_ci
-        run: ./node_modules/.bin/prisma migrate deploy --config ./prisma7.config.ts
+        run: |
+          node --test scripts/ci-disposable-candidate-migrate.test.mjs
+          USD_CI_DISPOSABLE_MIGRATION=1 node scripts/ci-disposable-candidate-migrate.mjs
       - name: Build the central API for an HTTP-level return regression
         working-directory: backend
         env:

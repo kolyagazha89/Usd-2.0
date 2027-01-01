@@ -4,7 +4,9 @@ import importlib.util
 import os
 from pathlib import Path
 import sys
+import tempfile
 import unittest
+from historical_country_fixture import select_historical_fixture
 HERE=Path(__file__).parent
 spec=importlib.util.spec_from_file_location("central_review",HERE/"country-partner-central-review-bundle-preflight.py")
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
@@ -12,7 +14,13 @@ m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 class CentralReviewPreflightTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.src=Path(os.environ.get("USD_PARTNER_REVIEW_CANDIDATE_MIGRATIONS",HERE.parent.parent/"backend/prisma/migrations"))
+        cls.work = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.work.cleanup)
+        explicit = os.environ.get("USD_PARTNER_REVIEW_CANDIDATE_MIGRATIONS")
+        cls.src = select_historical_fixture(
+            Path(explicit) if explicit is not None else HERE.parent.parent / "backend/prisma/migrations",
+            Path(cls.work.name), explicit=explicit is not None,
+        )
         cls.rows,cls.lock=m.filesystem_snapshot(cls.src)
         cls.old=cls.rows[:154];cls.combined=cls.rows[:-1]
     def classify(self,old,new,mode=False):

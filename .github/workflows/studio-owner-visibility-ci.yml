@@ -7,6 +7,7 @@ on:
       - 'backend/package*.json'
       - 'backend/prisma7.config.ts'
       - 'backend/prisma/**'
+      - 'backend/scripts/ci-disposable-candidate-migrate*'
       - 'backend/src/auth/*guard.ts'
       - 'backend/src/participants/**'
       - 'backend/src/site-settings/studio-*.ts'
@@ -69,7 +70,8 @@ jobs:
       - run: bash ../scripts/ci-backend-install.sh
       - name: Apply migrations and generate Prisma on an empty fixture
         run: |
-          npx --no-install prisma migrate deploy
+          node --test scripts/ci-disposable-candidate-migrate.test.mjs
+          USD_CI_DISPOSABLE_MIGRATION=1 node scripts/ci-disposable-candidate-migrate.mjs
           npx --no-install prisma generate
       - name: Verify visibility, authorization, conflicts and rollback-floor reads
         env:
@@ -82,7 +84,7 @@ jobs:
         run: |
           node -e 'const {Client}=require("pg");(async()=>{const c=new Client({connectionString:process.env.DATABASE_URL});await c.connect();try{await c.query("CREATE DATABASE usd_public_studio_ownership_test")}finally{await c.end()}})().catch(e=>{console.error(e);process.exit(1)})'
           export DATABASE_URL="$USD_PUBLIC_STUDIO_OWNERSHIP_DATABASE_URL"
-          npx --no-install prisma migrate deploy
+          USD_CI_DISPOSABLE_MIGRATION=1 node scripts/ci-disposable-candidate-migrate.mjs
           npm run test:e2e -- --runInBand --runTestsByPath test/public-studio-ownership.e2e-spec.ts
 
   browser:

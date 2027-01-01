@@ -84,9 +84,10 @@ CREATE ROLE usd_candidate LOGIN PASSWORD :'candidate_password' NOSUPERUSER NOCRE
 GRANT CONNECT ON DATABASE usd_candidate TO usd_candidate;
 GRANT USAGE, CREATE ON SCHEMA public TO usd_candidate;
 SQL
+test "$(docker network inspect "$network" --format '{{.Internal}}')" = true
 docker run --rm "${isolation[@]}" --memory 768m --cpus 1.5 \
-  -e "DATABASE_URL=$db_url" --entrypoint ./node_modules/.bin/prisma "$image" \
-  migrate deploy --config ./prisma7.config.ts
+  -e CI -e GITHUB_ACTIONS -e USD_CI_DISPOSABLE_MIGRATION=1 \
+  -e "DATABASE_URL=$db_url" --entrypoint node "$image" scripts/ci-disposable-candidate-migrate.mjs
 psql_in_lab < deploy/home-pc/test-sport-history.sql >/dev/null
 test "$(psql_in_lab -Atc 'SHOW server_version_num')" -ge 180000
 test "$(psql_in_lab -Atc "SELECT rolsuper FROM pg_roles WHERE rolname='usd_candidate'")" = f

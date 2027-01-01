@@ -9,6 +9,7 @@ import subprocess
 import shutil
 import tempfile
 import unittest
+from historical_country_fixture import select_historical_fixture
 
 HERE = Path(__file__).parent
 spec = importlib.util.spec_from_file_location("active_review", HERE / "country-judge-inspection-bundle-preflight.py")
@@ -19,11 +20,15 @@ spec.loader.exec_module(m)
 class JudgeInspectionBundleTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.source = Path(os.environ.get("USD_JUDGE_CANDIDATE_MIGRATIONS",
-                                         HERE.parent.parent / "backend/prisma/migrations"))
+        cls.work = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.work.cleanup)
+        explicit = os.environ.get("USD_JUDGE_CANDIDATE_MIGRATIONS")
+        cls.source = select_historical_fixture(
+            Path(explicit) if explicit is not None else HERE.parent.parent / "backend/prisma/migrations",
+            Path(cls.work.name), explicit=explicit is not None,
+        )
         cls.rows, cls.lock = m.filesystem_snapshot(cls.source)
         cls.combined=None
-        cls.work=tempfile.TemporaryDirectory()
         original=cls.rows[:m.base.PREDECESSOR_COUNT]
         if len(cls.rows)==m.FULL_COUNT:
             m.classify(original,cls.rows,cls.lock,cls.lock)
@@ -56,10 +61,6 @@ class JudgeInspectionBundleTest(unittest.TestCase):
             m.classify(original,cls.rows,cls.lock,cls.lock)
         cls.ten = cls.rows[:-1]
         cls.old = cls.rows[:m.base.PREDECESSOR_COUNT]
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.work.cleanup()
 
     def test_combined_never_admitted_by_judge_profile(self):
         if self.combined is None:self.skipTest("Exact earlier 165 source; no partner SQL")
