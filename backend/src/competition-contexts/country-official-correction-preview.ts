@@ -2,9 +2,10 @@ import {createHash} from 'node:crypto';
 import {isProxy} from 'node:util/types';
 import {BadRequestException,ConflictException,ServiceUnavailableException} from '@nestjs/common';
 import type {PrismaService} from '../prisma/prisma.service';
+import type {Prisma} from '../generated/prisma/client';
 import {readReleaseInfo} from '../release-info';
 import {lockEntryFeeIdentityRead} from '../entry-fees/entry-fee-identity-lock';
-import {beginCountryPartnerAdminWrite,assertCurrentCountryPartnerAdmin,translateCountryPartnerAdminConflict,type CountryPartnerAdminCredential} from './country-partner-admin-authority';
+import {beginCountryPartnerAdminWrite,assertCurrentCountryPartnerAdmin,translateCountryPartnerAdminConflict,type CountryPartnerAdminCredential,type CountryPartnerAdminScope} from './country-partner-admin-authority';
 import {readLockedNationalOfficialChainEvidence} from './country-official-protocol-chain-evidence';
 import {verifyNationalOfficialChain,type NationalProtocolHistoryEvidence,type HistoricalProtocolResult} from './country-official-protocol-chain';
 import {planExactNonTiedProtocolRanks} from './country-official-protocol-readiness';
@@ -83,15 +84,10 @@ function release(){
  return rev;
 }
 const policyTuple=(p:IntakePolicy)=>[p.countryCode,p.seriesCode,p.legalVersion,p.protocolVersion,p.rulesRevision,p.legalEvidenceDigest];
-/** Unmounted preview: physically no domain writes, but intentionally uses
- * ReadCommitted and the established NOWAIT history/authority fences. It is
- * not a public review endpoint, correction authority, or legal approval. */
-export function previewNationalOfficialCorrection(db:Pick<PrismaService,'$transaction'>,req:CountryPartnerAdminCredential,stageId:string,raw:unknown){
- const rev=release(),input=readNationalCorrectionInput(raw);if(!id(stageId))throw invalid();
- return db.$transaction(async tx=>{
-  await tx.$executeRaw`SET LOCAL lock_timeout='3000ms'`;await tx.$executeRaw`SET LOCAL statement_timeout='5000ms'`;await tx.$executeRaw`SET LOCAL TIME ZONE 'UTC'`;
-  await lockEntryFeeIdentityRead(tx);
-  const scope=await beginCountryPartnerAdminWrite(tx,req);
+/** Reusable internal proof inside the caller's current locked partner tx.
+ * No domain write and no route; writer must hold its separate dossier policy. */
+export async function prepareLockedNationalCorrection(tx:Prisma.TransactionClient,scope:CountryPartnerAdminScope,stageId:string,input:NationalCorrectionInput,rev:string){
+ if(release()!==rev||!id(stageId))throw hold();
   await tx.$executeRaw`LOCK TABLE "Disqualification","VenueSyncAuthorization","VenueReturnReview","SiteSettings" IN SHARE MODE NOWAIT`;
   if(!await subsequentProtocolSchemaPresent(tx))throw hold();
   const e=await readLockedNationalOfficialChainEvidence(tx,scope);
@@ -109,6 +105,20 @@ export function previewNationalOfficialCorrection(db:Pick<PrismaService,'$transa
   await assertCurrentCountryPartnerAdmin(tx,scope);
   const latest=currentPolicy(rev,scope.countryCode,scope.seriesCode);
   if(release()!==rev||!latest||JSON.stringify(policyTuple(latest))!==JSON.stringify(policyTuple(policy)))throw hold();
-  return {...plan,planDigest:hash(['usd-national-official-correction-bound-preview',1,rev,scope.actorId,scope.operationId,scope.receiptDigest,policyTuple(policy),plan.planDigest])};
+  const boundPlanDigest=hash(['usd-national-official-correction-bound-preview',1,rev,scope.actorId,scope.operationId,scope.receiptDigest,policyTuple(policy),plan.planDigest]);
+  const old=selected.results.find(r=>r.resultId===input.resultId);if(!old)throw hold();
+  return {e,selected,old,plan,policy,boundPlanDigest};
+}
+/** Unmounted preview: physically no domain writes, but intentionally uses
+ * ReadCommitted and the established NOWAIT history/authority fences. It is
+ * not a public review endpoint, correction authority, or legal approval. */
+export function previewNationalOfficialCorrection(db:Pick<PrismaService,'$transaction'>,req:CountryPartnerAdminCredential,stageId:string,raw:unknown){
+ const rev=release(),input=readNationalCorrectionInput(raw);if(!id(stageId))throw invalid();
+ return db.$transaction(async tx=>{
+  await tx.$executeRaw`SET LOCAL lock_timeout='3000ms'`;await tx.$executeRaw`SET LOCAL statement_timeout='5000ms'`;await tx.$executeRaw`SET LOCAL TIME ZONE 'UTC'`;
+  await lockEntryFeeIdentityRead(tx);
+  const scope=await beginCountryPartnerAdminWrite(tx,req);
+  const {plan,boundPlanDigest}=await prepareLockedNationalCorrection(tx,scope,stageId,input,rev);
+  return {...plan,planDigest:boundPlanDigest};
  },{isolationLevel:'ReadCommitted',maxWait:3000,timeout:30000}).catch(e=>translateCountryPartnerAdminConflict(e));
 }

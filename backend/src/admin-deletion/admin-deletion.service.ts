@@ -251,6 +251,33 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
     const judgeV2Assignments=user?await countryJudgeV2ErasureSnapshot(tx,id):[];
     if(stage){const review=await tx.$queryRaw<{operationId:string}[]>`SELECT "operationId"::text FROM "PartnerEventDraftReview" WHERE "stageId"=${id} LIMIT 1`;if(review.length)throw new ConflictException('Этап связан с решением по заявке партнёра');}
     await this.assertNoCommercialOrders(tx,kind,id);
+    // Published non-RU classification sources need a separately reviewed
+    // correction/erasure process. This HOLD creates no authority to retain PII
+    // indefinitely and does not change ordinary RU or unlinked account removal.
+    if(participant){
+      const titleReview=await tx.$queryRaw<{oversized: boolean}[]>`
+        WITH RECURSIVE related(person) AS (
+          SELECT ${participant.id}::text
+          UNION
+          SELECT CASE WHEN a."sourceId"=r.person THEN a."targetId" ELSE a."sourceId" END
+          FROM related r JOIN "ParticipantMergeRedirect" a ON a."sourceId"=r.person OR a."targetId"=r.person
+        ), related_window AS MATERIALIZED (SELECT person FROM related LIMIT 257),
+        limits AS (SELECT count(*)>256 AS oversized FROM related_window)
+        SELECT oversized FROM limits WHERE oversized OR EXISTS(
+          SELECT 1 FROM "SeasonClassificationEntry" e
+          JOIN "SeasonClassification" sc ON sc.id=e."classificationId"
+          JOIN "Season" se ON se.id=sc."seasonId"
+          WHERE e."participantId" IN (SELECT person FROM related_window) AND sc."publishedAt" IS NOT NULL
+           AND se."seriesCode" IS NOT NULL AND se."seriesCode"<>'RU'
+        )
+      `;
+      if(titleReview.length) throw new ConflictException({
+        code:'NATIONAL_PUBLISHED_TITLE_PROVENANCE_REVIEW_REQUIRED',
+        message:titleReview[0].oversized
+          ? 'Связи профиля слишком обширны для надёжной проверки. Требуется отдельное рассмотрение удаления данных.'
+          : 'Профиль связан с опубликованным протоколом другой спортивной серии. Требуется отдельное рассмотрение удаления данных.',
+      });
+    }
     // Merged profiles are historical aliases: deleting either side would break
     // the redirect and its rollback manifest. Recover the merge first.
     if (
@@ -1019,6 +1046,13 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
         { isolationLevel: 'Serializable', timeout: 60000, maxWait: 10000 },
       );
     } catch (error) {
+      if (error instanceof Error && (error.message.includes('NATIONAL_PUBLISHED_TITLE_PROVENANCE_REVIEW_REQUIRED') ||
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        String(error.meta?.message??'').includes('NATIONAL_PUBLISHED_TITLE_PROVENANCE_REVIEW_REQUIRED')))
+        throw new ConflictException({
+          code:'NATIONAL_PUBLISHED_TITLE_PROVENANCE_REVIEW_REQUIRED',
+          message:'Профиль связан с опубликованным протоколом другой спортивной серии. Требуется отдельное рассмотрение удаления данных.',
+        });
       if(isPrismaWriteConflict(error)||isLegacyRawLockConflict(error))throw new ConflictException('Данные изменились во время удаления. Обновите подтверждение и повторите');
       if (error instanceof Prisma.PrismaClientKnownRequestError) {
         if (error.code === 'P2034'||error.code==='P2010'&&['55P03','40P01','40001'].includes(String(error.meta?.code)))

@@ -1,3 +1,4 @@
+import {writeNationalCorrectionDossier,CORRECTION_REVISION_GATE,CORRECTION_REVISION_GATE_VALUE,CORRECTION_REVISION_RELEASE_SHA} from '../src/competition-contexts/country-official-correction-revision';
 import {previewNationalOfficialCorrection,CORRECTION_PREVIEW_GATE,CORRECTION_PREVIEW_GATE_VALUE,CORRECTION_PREVIEW_RELEASE_SHA} from '../src/competition-contexts/country-official-correction-preview';
 import {assertNationalSanctionImpactNative} from './national-sanction-impact-native';
 import {readNationalOfficialChainEvidence} from '../src/competition-contexts/country-official-protocol-chain-evidence';
@@ -62,7 +63,7 @@ import {PARTNER_EVENT_DRAFT_GATE,PARTNER_EVENT_DRAFT_GATE_VALUE,PARTNER_EVENT_DR
 import type {AuthenticatedRequest} from '../src/auth/authenticated-request';
 
 // Only the fully opted-in synthetic combined fixture has additional read-only proofs.
-jest.setTimeout(process.env.USD_COUNTRY_OFFICIAL_CORRECTION_TEST==='1'&&process.env.USD_NATIONAL_SANCTION_IMPACT_NATIVE_TEST==='1'?60000:30000);
+jest.setTimeout(process.env.USD_COUNTRY_OFFICIAL_CORRECTION_REVISION_TEST==='1'||process.env.USD_COUNTRY_OFFICIAL_CORRECTION_TEST==='1'&&process.env.USD_NATIONAL_SANCTION_IMPACT_NATIVE_TEST==='1'?60000:30000);
 const suite=process.env.USD_COUNTRY_FIRST_OFFICIAL_PROTOCOL_TEST==='1'?describe:describe.skip;
 suite('first official national protocol internal writer / actual PG18',()=>{
  let db:PrismaService,app:INestApplication,jwt:JwtService,deletion:AdminDeletionService;
@@ -558,6 +559,63 @@ suite('first official national protocol internal writer / actual PG18',()=>{
        expect(thirdHistoric).toMatchObject({ordinal:3,headReceiptDigest:fourthReceipt!.receiptDigest,historicalOnly:true,publicationAuthorized:false});
        const firstHistoric=await reviewHistoricalNationalProtocol(db,credential,draft.id,{operationId:command.operationId,expectedPlanDigest:command.expectedPlanDigest,expectedReceiptDigest:receipt!.receiptDigest});
        expect(firstHistoric).toMatchObject({ordinal:1,headReceiptDigest:fourthReceipt!.receiptDigest,historicalOnly:true});
+       if(process.env.USD_COUNTRY_OFFICIAL_CORRECTION_REVISION_TEST==='1'){
+        const original=afterFourth.publications[0],selected=original.results[0];
+        const hypothesis={resultId:selected.resultId,expectedPublicationDigest:original.receipt.receiptDigest,expectedHeadDigest:fourthReceipt!.receiptDigest,expectedHistoryDigest:fourthHistory.historyDigest,expectedMeasurementDigest:selected.receiptDigest,proposedValue:'199.000',proposalEvidenceDigest:'a'.repeat(64)};
+        const beforeResult=await db.result.findMany({orderBy:{id:'asc'}}),beforeRecord=await db.record.findMany({orderBy:{id:'asc'}});
+        const keys=[CORRECTION_PREVIEW_GATE,CORRECTION_PREVIEW_RELEASE_SHA,CORRECTION_REVISION_GATE,CORRECTION_REVISION_RELEASE_SHA],saved=Object.fromEntries(keys.map(k=>[k,process.env[k]]));
+        const count=async()=>Number((await db.$queryRaw<{count:bigint}[]>`SELECT count(*) FROM "CountryOfficialCorrectionRevision"`)[0].count);
+        try{
+         process.env[CORRECTION_PREVIEW_GATE]=CORRECTION_PREVIEW_GATE_VALUE;process.env[CORRECTION_PREVIEW_RELEASE_SHA]=release;
+         const previewA=await previewNationalOfficialCorrection(db,credential,draft.id,hypothesis),previewB=await previewNationalOfficialCorrection(db,credB,draft.id,hypothesis);
+         const distinctMode=process.env.USD_COUNTRY_SECOND_OFFICIAL_RETAIN_CREATE_TEST==='1';
+         const correctionPolicy={countryCode:'BY',seriesCode:'USD_BY',rulesRevision,legalEvidenceDigest:intakePolicy.legalEvidenceDigest,policyEvidenceDigest:'f'.repeat(64),approvalMode:distinctMode?'DISTINCT_COUNTRY_PARTNER':'SAME_COUNTRY_PARTNER'};
+         const propose={operationId:randomUUID(),action:'PROPOSE',expectedGeneration:0,previousOperationId:null,previousReceiptDigest:null,proposalOperationId:null,reason:'Синтетическое уточнение',expectedPlanDigest:previewA.planDigest,hypothesis};
+         delete process.env[CORRECTION_REVISION_GATE];
+         expect(()=>writeNationalCorrectionDossier(db,credential,draft.id,propose)).toThrow();
+         process.env[CORRECTION_REVISION_GATE]=CORRECTION_REVISION_GATE_VALUE;process.env[CORRECTION_REVISION_RELEASE_SHA]=release;
+         await expect(writeNationalCorrectionDossier(db,credential,draft.id,propose)).rejects.toThrow();
+         writeFileSync(join(metadataDir!,'usd-official-correction-revision-policy.json'),JSON.stringify({releaseRevision:release,countries:[correctionPolicy]}));
+         await expect(writeNationalCorrectionDossier(db,wrongCred,draft.id,propose)).rejects.toThrow();
+         await expect(writeNationalCorrectionDossier(db,credential,draft.id,{...propose,expectedPlanDigest:'0'.repeat(64)})).rejects.toThrow();
+         await db.$executeRawUnsafe(`CREATE FUNCTION fixture_dossier_abort_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.entity='CountryOfficialCorrectionRevision' THEN RAISE EXCEPTION 'fixture audit rollback'; END IF; RETURN NEW; END $$`);
+         await db.$executeRawUnsafe(`CREATE TRIGGER fixture_dossier_abort_audit BEFORE INSERT ON "AuditLog" FOR EACH ROW EXECUTE FUNCTION fixture_dossier_abort_audit()`);
+         try{await expect(writeNationalCorrectionDossier(db,credential,draft.id,propose)).rejects.toThrow();expect(await count()).toBe(0);}finally{await db.$executeRawUnsafe('DROP TRIGGER fixture_dossier_abort_audit ON "AuditLog"');await db.$executeRawUnsafe('DROP FUNCTION fixture_dossier_abort_audit()');}
+         await db.$executeRawUnsafe(`CREATE FUNCTION fixture_dossier_projection() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.projection=jsonb_build_array('bad','bad','bad','bad'); NEW."projectionDigest"=encode(sha256(convert_to(replace(NEW.projection::text,' ',''),'UTF8')),'hex'); NEW."requestDigest"=usd_country_correction_request_digest(NEW); NEW."receiptDigest"=usd_country_correction_receipt_digest(NEW); RETURN NEW; END $$`);
+         await db.$executeRawUnsafe(`CREATE TRIGGER "00_fixture_dossier_projection" BEFORE INSERT ON "CountryOfficialCorrectionRevision" FOR EACH ROW EXECUTE FUNCTION fixture_dossier_projection()`);
+         try{await expect(writeNationalCorrectionDossier(db,credential,draft.id,propose)).rejects.toThrow();expect(await count()).toBe(0);}finally{await db.$executeRawUnsafe('DROP TRIGGER "00_fixture_dossier_projection" ON "CountryOfficialCorrectionRevision"');await db.$executeRawUnsafe('DROP FUNCTION fixture_dossier_projection()');}
+         await db.$executeRawUnsafe(`CREATE FUNCTION fixture_dossier_deferred_actor() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN UPDATE "User" SET "isActive"=false WHERE id=NEW."actorId"; RETURN NEW; END $$`);
+         await db.$executeRawUnsafe(`CREATE CONSTRAINT TRIGGER "00_fixture_dossier_deferred_actor" AFTER INSERT ON "CountryOfficialCorrectionRevision" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fixture_dossier_deferred_actor()`);
+         try{await expect(writeNationalCorrectionDossier(db,credential,draft.id,propose)).rejects.toThrow();expect(await count()).toBe(0);expect((await db.user.findUnique({where:{id:a}}))?.isActive).toBe(true);}finally{await db.$executeRawUnsafe('DROP TRIGGER "00_fixture_dossier_deferred_actor" ON "CountryOfficialCorrectionRevision"');await db.$executeRawUnsafe('DROP FUNCTION fixture_dossier_deferred_actor()');}
+         await db.$executeRawUnsafe(`CREATE FUNCTION fixture_dossier_audit_claim() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.entity='CountryOfficialCorrectionRevision' THEN NEW.metadata=jsonb_set(NEW.metadata,'{publicationAuthorized}','true'::jsonb); END IF; RETURN NEW; END $$`);
+         await db.$executeRawUnsafe(`CREATE TRIGGER fixture_dossier_audit_claim BEFORE INSERT ON "AuditLog" FOR EACH ROW EXECUTE FUNCTION fixture_dossier_audit_claim()`);
+         try{await expect(writeNationalCorrectionDossier(db,credential,draft.id,propose)).rejects.toThrow();expect(await count()).toBe(0);}finally{await db.$executeRawUnsafe('DROP TRIGGER fixture_dossier_audit_claim ON "AuditLog"');await db.$executeRawUnsafe('DROP FUNCTION fixture_dossier_audit_claim()');}
+         const commands=[propose,{...propose,operationId:randomUUID()}];
+         const settled=await Promise.allSettled(commands.map(cmd=>writeNationalCorrectionDossier(db,credential,draft.id,cmd)));
+         const winner=settled.findIndex(s=>s.status==='fulfilled');
+         expect(settled.filter(s=>s.status==='fulfilled')).toHaveLength(1);
+         const command=commands[winner],proposal=(settled[winner] as PromiseFulfilledResult<Awaited<ReturnType<typeof writeNationalCorrectionDossier>>>).value;
+         expect(proposal).toMatchObject({status:'PROPOSED_DOSSIER',generation:1,prospectiveOnly:true,publicationAuthorized:false,officialProjectionApplied:false,correctionAuthorized:false,measurementEvidenceVerified:false,replayed:false});
+         expect(await writeNationalCorrectionDossier(db,credential,draft.id,command)).toMatchObject({receiptDigest:proposal.receiptDigest,replayed:true});
+         await expect(writeNationalCorrectionDossier(db,credential,draft.id,{...command,reason:'Другая причина'})).rejects.toThrow();
+         await expect(writeNationalCorrectionDossier(db,credB,draft.id,{...command,expectedPlanDigest:previewB.planDigest})).rejects.toThrow();
+         const approve={...command,operationId:randomUUID(),action:'APPROVE',expectedGeneration:1,previousOperationId:proposal.operationId,previousReceiptDigest:proposal.receiptDigest,proposalOperationId:proposal.operationId,expectedPlanDigest:distinctMode?previewB.planDigest:previewA.planDigest};
+         if(distinctMode)await expect(writeNationalCorrectionDossier(db,credential,draft.id,{...approve,expectedPlanDigest:previewA.planDigest})).rejects.toThrow();
+         const approved=await writeNationalCorrectionDossier(db,distinctMode?credB:credential,draft.id,approve);
+         expect(approved).toMatchObject({status:'APPROVED_DOSSIER',generation:2,prospectiveOnly:true,publicationAuthorized:false,officialProjectionApplied:false,correctionAuthorized:false,measurementEvidenceVerified:false,replayed:false});
+         expect(await writeNationalCorrectionDossier(db,credential,draft.id,command)).toMatchObject({receiptDigest:proposal.receiptDigest,replayed:true,historicalOnly:true});
+         expect(await count()).toBe(2);
+         expect(await db.auditLog.count({where:{entity:'CountryOfficialCorrectionRevision'}})).toBe(2);
+         await expect(db.$executeRaw`UPDATE "CountryOfficialCorrectionRevision" SET reason='rewritten'`).rejects.toThrow();
+         await expect(db.$executeRaw`DELETE FROM "CountryOfficialCorrectionRevision"`).rejects.toThrow();
+         await expect(db.$executeRaw`TRUNCATE "CountryOfficialCorrectionRevision"`).rejects.toThrow();
+         await expect(db.$executeRaw`DELETE FROM "AuditLog" WHERE entity='CountryOfficialCorrectionRevision'`).rejects.toThrow();
+         await expect(db.$transaction(async tx=>{ await tx.$executeRaw`INSERT INTO "CountryOfficialCorrectionRevision" SELECT * FROM "CountryOfficialCorrectionRevision" WHERE generation=1`;},{isolationLevel:'RepeatableRead'})).rejects.toThrow();
+         await expect(deletion.preview('user',a,adminRequest)).rejects.toMatchObject({status:409,response:{code:'NATIONAL_CORRECTION_DOSSIER_ACTOR_ERASURE_HOLD'}});
+         expect(await db.result.findMany({orderBy:{id:'asc'}})).toEqual(beforeResult);expect(await db.record.findMany({orderBy:{id:'asc'}})).toEqual(beforeRecord);
+         expect(verifyNationalOfficialChain(await readChain()).historyDigest).toBe(fourthHistory.historyDigest);
+        }finally{for(const key of keys){if(saved[key]===undefined)delete process.env[key];else process.env[key]=saved[key];}}
+       }
        if(process.env.USD_NATIONAL_SANCTION_IMPACT_NATIVE_TEST==='1')await assertNationalSanctionImpactNative(db,person,admin,foreign,c.id);
 
       }

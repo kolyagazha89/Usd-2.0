@@ -1,22 +1,33 @@
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import type {PrismaService} from '../src/prisma/prisma.service';
 import {inspectInternalNationalSanctionImpact,readInternalNationalSanctionImpact} from '../src/disqualifications/national-sanction-impact-evidence';
 import {assertNationalFormatSanctionReconciled,isNationalSanctionReconciliationError} from '../src/disqualifications/national-sanction-reconciliation';
 import {readNationalOfficialChainEvidence} from '../src/competition-contexts/country-official-protocol-chain-evidence';
 import {verifyNationalOfficialChain} from '../src/competition-contexts/country-official-protocol-chain';
 
-// Pin the additive migration bytes after its independent final review. An
-// absent migration is the exact183 fixture, not permission to infer behavior
-// from whether a write happened to throw. A half-installed or altered guard
-// must fail this test before any title-specific expectation is chosen.
-const REVIEWED_TITLE_RETENTION_MIGRATION_SHA='7a3944a5261709ca3b9d98c36c49897780507362c87977e6c17fb89bc333c3e5';
+// Select expectations from the exact complete finished native migration
+// inventory, never from whether a mutation happened to throw. Historical 183
+// and 184 remain explicit modes; integrated 187 includes correction, title
+// provenance and athlete representation. Any other or partial tree fails.
+const title184={name:'20270101004000_country_sanction_title_retention',sha256:'7a3944a5261709ca3b9d98c36c49897780507362c87977e6c17fb89bc333c3e5'};
+const correction185={name:'20270101005000_country_official_correction_revision',sha256:'4a77b4959d107b7575637ea3d8547140834ad2bf738bfbe15c352bb036c2ca8c'};
+const provenance186={name:'20270101006000_country_title_provenance',sha256:'08fbaf63af9de233cd1f057dcf1a6546524ecb0b61fec13bf0a66ed840b8f040'};
+const representation187={name:'20270101007000_athlete_registration_representation_receipt',sha256:'21f76d845f0aa405e7b1122cd0fb100408e268fa1be5294d170c03f6d714cc8e'};
+const exactInventory:Record<number,string>={
+ 183:'85e265d45e59de8c4450c896128088769b1e2333cb61d644d9f06d4ced35bc8e',
+ 184:'041e4ae8feec9c3447bc8fe1b3bb1d808ecfdc21ea3e1b7e2dd010e448b5e129',
+ 187:'737f272cc400af3e44ba655bdfab3bc7d6b7e55f7d93ef5b2281efe7f66a1303',
+};
 async function exactTitleRetentionGuard(db:PrismaService){
- const [history]=await db.$queryRaw<{total:number;installed:number;checksum:string|null;finished:boolean}[]>`SELECT count(*)::int AS total,
-  count(*) FILTER(WHERE migration_name='20270101004000_country_sanction_title_retention')::int AS installed,
-  max(checksum) FILTER(WHERE migration_name='20270101004000_country_sanction_title_retention') AS checksum,
-  COALESCE(bool_and(finished_at IS NOT NULL AND rolled_back_at IS NULL) FILTER(WHERE migration_name='20270101004000_country_sanction_title_retention'),false) AS finished
- FROM "_prisma_migrations"`;
- const [schema]=await db.$queryRaw<{functionInstalled:boolean;triggerCount:number}[]>`SELECT
+ const rows=await db.$queryRaw<{name:string;sha256:string;finished:boolean}[]>`SELECT migration_name AS name,checksum AS sha256,
+   finished_at IS NOT NULL AND rolled_back_at IS NULL AS finished FROM "_prisma_migrations" ORDER BY migration_name`;
+ expect(rows.every(r=>r.finished===true)).toBe(true);
+ expect(Object.hasOwn(exactInventory,rows.length)).toBe(true);
+ const history=rows.map(({name,sha256})=>({name,sha256}));
+ expect(createHash('sha256').update(JSON.stringify(history)).digest('hex')).toBe(exactInventory[rows.length]);
+ expect(history.slice(183)).toEqual(rows.length===183?[]:rows.length===184?[title184]:[title184,correction185,provenance186,representation187]);
+ const titleGuardInstalled=rows.length!==183,provenanceGuardInstalled=rows.length===187;
+ const [schema]=await db.$queryRaw<{functionInstalled:boolean;triggerCount:number;provenanceFunctionInstalled:boolean;provenanceTriggerCount:number}[]>`SELECT
   to_regprocedure('public.usd_country_title_sanction_history(text,text,text,text)') IS NOT NULL AS "functionInstalled",
   (SELECT count(*)::int FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid JOIN pg_namespace pn ON pn.oid=p.pronamespace
    WHERE NOT t.tgisinternal AND t.tgenabled IN ('O','A') AND n.nspname='public' AND pn.nspname='public' AND (c.relname,t.tgname,p.proname) IN (
@@ -24,14 +35,25 @@ async function exactTitleRetentionGuard(db:PrismaService){
     ('SeasonClassificationEntry','SeasonClassificationEntry_country_title_epoch','usd_country_title_entry_epoch'),
     ('ParticipantMergeRedirect','ParticipantMergeRedirect_country_title_epoch','usd_country_title_alias_epoch'),
     ('Season','Season_country_title_scope_epoch','usd_country_title_season_scope_epoch'),
-    ('Stage','Stage_country_title_scope_epoch','usd_country_title_stage_scope_epoch'))) AS "triggerCount"`;
- if(history.installed===0){
-  expect(history.total).toBe(183);expect(history.checksum).toBeNull();expect(history.finished).toBe(false);expect(schema).toEqual({functionInstalled:false,triggerCount:0});return false;
- }
- expect(history).toMatchObject({installed:1,checksum:REVIEWED_TITLE_RETENTION_MIGRATION_SHA,finished:true});
- expect(history.total).toBe(184);
- expect(schema).toEqual({functionInstalled:true,triggerCount:5});
- return true;
+    ('Stage','Stage_country_title_scope_epoch','usd_country_title_stage_scope_epoch'))) AS "triggerCount",
+  to_regprocedure('public.usd_country_title_provenance_hold()') IS NOT NULL AS "provenanceFunctionInstalled",
+  (SELECT count(*)::int FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid JOIN pg_namespace pn ON pn.oid=p.pronamespace
+   WHERE NOT t.tgisinternal AND t.tgenabled IN ('O','A') AND n.nspname='public' AND pn.nspname='public' AND (c.relname,t.tgname,p.proname) IN (
+    ('SeasonClassification','SeasonClassification_country_title_provenance','usd_country_title_provenance_edition'),
+    ('SeasonClassificationEntry','SeasonClassificationEntry_country_title_provenance','usd_country_title_provenance_entry'),
+    ('Season','Season_country_title_source_retention','usd_country_title_provenance_season'),
+    ('ParticipantMergeRedirect','ParticipantMergeRedirect_country_title_provenance','usd_country_title_provenance_alias'),
+    ('SeasonClassification','SeasonClassification_country_title_provenance_truncate','usd_country_title_provenance_truncate'),
+    ('SeasonClassificationEntry','SeasonClassificationEntry_country_title_provenance_truncate','usd_country_title_provenance_truncate'),
+    ('ParticipantMergeRedirect','ParticipantMergeRedirect_country_title_provenance_truncate','usd_country_title_provenance_truncate'))) AS "provenanceTriggerCount"`;
+ expect(schema).toEqual({functionInstalled:titleGuardInstalled,triggerCount:titleGuardInstalled?5:0,
+  provenanceFunctionInstalled:provenanceGuardInstalled,provenanceTriggerCount:provenanceGuardInstalled?7:0});
+ return {titleGuardInstalled,provenanceGuardInstalled};
+}
+async function requireProvenanceRefusal(p:Promise<unknown>){
+ await expect(p).rejects.toMatchObject({code:'P2010',meta:{driverAdapterError:{cause:{
+  originalCode:'23514',originalMessage:expect.stringContaining('NATIONAL_PUBLISHED_TITLE_PROVENANCE_REVIEW_REQUIRED'),
+ }}}});
 }
 async function requireRetentionRefusal(p:Promise<unknown>){
  let error:unknown;
@@ -43,7 +65,7 @@ async function requireRetentionRefusal(p:Promise<unknown>){
  * Existing protocol rows are generated by the real official writers, not
  * seeded receipt hashes or disabled constraints. All additional rows synthetic. */
 export async function assertNationalSanctionImpactNative(db:PrismaService,participantId:string,adminId:string,foreignSeasonId:string,classId:string){
- const titleGuardInstalled=await exactTitleRetentionGuard(db);
+ const {titleGuardInstalled,provenanceGuardInstalled}=await exactTitleRetentionGuard(db);
  const scope={countryCode:'BY',seriesCode:'USD_BY'};
  const readHistory=()=>db.$transaction(async tx=>{await tx.$executeRaw`SET TRANSACTION READ ONLY`;return readNationalOfficialChainEvidence(tx,scope);},{isolationLevel:'RepeatableRead'});
  const history=await readHistory(),chain=verifyNationalOfficialChain(history);
@@ -103,10 +125,17 @@ export async function assertNationalSanctionImpactNative(db:PrismaService,partic
   expect(await readInternalNationalSanctionImpact(tx,scope,base)).toEqual(previous);return previous;
  },{isolationLevel:'RepeatableRead',timeout:30000});
  await Promise.race([started,oldSnapshot.then(()=>{throw Error('snapshot ended before mutation');})]);
- try{await db.seasonClassification.update({where:{id:localEdition.id},data:{protocolUrl:'https://example.invalid/local-synthetic-edition-revised'}});}finally{release();}
+ try{
+  if(provenanceGuardInstalled)await requireProvenanceRefusal(db.$executeRaw`UPDATE "SeasonClassification" SET "protocolUrl"='https://example.invalid/local-synthetic-edition-revised' WHERE id=${localEdition.id}`);
+  else await db.seasonClassification.update({where:{id:localEdition.id},data:{protocolUrl:'https://example.invalid/local-synthetic-edition-revised'}});
+ }finally{release();}
  expect(await oldSnapshot).toEqual(localTitle);
  const fresh=await inspectInternalNationalSanctionImpact(db,scope,base);
- expect(fresh.titles).toEqual(localTitle.titles);expect(fresh.evidenceDigest).not.toBe(localTitle.evidenceDigest);
+ expect(fresh.titles).toEqual(localTitle.titles);
+ if(provenanceGuardInstalled){
+  expect(fresh).toEqual(localTitle);
+  expect((await db.seasonClassification.findUniqueOrThrow({where:{id:localEdition.id}})).protocolUrl).toBe(localEdition.protocolUrl);
+ }else expect(fresh.evidenceDigest).not.toBe(localTitle.evidenceDigest);
  // Actual published title-EDITION evidence affects review even when not an
  // existing record. Source is deliberately synthetic; no claim it is a
  // public eligible title. Guard gap is observable with title-only storage.
@@ -127,10 +156,16 @@ export async function assertNationalSanctionImpactNative(db:PrismaService,partic
  expect(titleImpact).toMatchObject({status:'HOLD',hypothesis:titleGuardInstalled?'REMOVE_SELECTED_RESULT_ROWS_ONLY':'NOT_EVALUATED',restorationRequiresIndependentSourceEvidence:!titleGuardInstalled,affectedResultIds:[],stages:[],records:[],coverage:{otherSeriesPublishedTitleEditionCount:1},retention:{currentGuardBlocked:titleGuardInstalled,titleOnlyGuardGap:!titleGuardInstalled}});
  if(titleGuardInstalled)expect(titleImpact.blockers).not.toContain('TITLE_SOURCE_NOT_COVERED_BY_EXISTING_RETENTION_GUARD');
  else expect(titleImpact.blockers).toContain('TITLE_SOURCE_NOT_COVERED_BY_EXISTING_RETENTION_GUARD');
- // Same entry count, changed place: exact title edition digest must change.
- await db.seasonClassificationEntry.update({where:{classificationId_place:{classificationId:edition.id,place:1}},data:{place:2}});
+ // 183/184 permit a changed place, which must change the exact digest.
+ // 187 instead preserves published source: assert the typed SQL refusal,
+ // unchanged original place and identical fresh diagnostic.
+ if(provenanceGuardInstalled)await requireProvenanceRefusal(db.$executeRaw`UPDATE "SeasonClassificationEntry" SET place=2 WHERE "classificationId"=${edition.id} AND place=1`);
+ else await db.seasonClassificationEntry.update({where:{classificationId_place:{classificationId:edition.id,place:1}},data:{place:2}});
  const changed=await inspectInternalNationalSanctionImpact(db,scope,titleInput);
- expect(changed.evidenceDigest).not.toBe(titleImpact.evidenceDigest);
+ if(provenanceGuardInstalled){
+  expect(changed).toEqual(titleImpact);
+  expect(await db.seasonClassificationEntry.findMany({where:{classificationId:edition.id},select:{participantId:true,place:true}})).toEqual([{participantId:titlePerson,place:1}]);
+ }else expect(changed.evidenceDigest).not.toBe(titleImpact.evidenceDigest);
  expect(changed.coverage.otherSeriesPublishedTitleEditionCount).toBe(1);
  if(titleGuardInstalled){
   // Prove the reverse guard independently without an invalid existing

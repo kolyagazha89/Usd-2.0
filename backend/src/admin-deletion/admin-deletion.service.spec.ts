@@ -73,6 +73,19 @@ describe('admin permanent deletion boundary', () => {
       ),
     ).rejects.toThrow('связанные данные этапа');
   });
+  it.each([
+    new Error('NATIONAL_PUBLISHED_TITLE_PROVENANCE_REVIEW_REQUIRED'),
+    new Prisma.PrismaClientKnownRequestError('SQL constraint', {
+      code:'P2010',clientVersion:'7.0.0',meta:{code:'23514',message:'NATIONAL_PUBLISHED_TITLE_PROVENANCE_REVIEW_REQUIRED'},
+    }),
+  ])('reports a reviewed-erasure HOLD after the database rejects destructive work', async(error) => {
+    const db = { $transaction: async () => { throw error; } };
+    let cleaned=false;const cleanup=()=>{cleaned=true;};
+    const service=new AdminDeletionService(db as any,{} as any,{} as any,{deleteStoredObjects:cleanup} as any);
+    await expect(service.remove('participant','participant-id',{confirmation:'fixture',fingerprint:'fresh'},request('ADMIN')))
+      .rejects.toMatchObject({status:409,response:{code:'NATIONAL_PUBLISHED_TITLE_PROVENANCE_REVIEW_REQUIRED'}});
+    expect(cleaned).toBe(false);
+  });
   it('takes all affected ranking locks in stable order before deleting any row', async () => {
     const order: string[] = [];
     const stop = new Error('test stops at first mutation');
