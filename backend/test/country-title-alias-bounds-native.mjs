@@ -5,6 +5,7 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {performance} from 'node:perf_hooks';
 import pg from 'pg';
+import {validServiceSocket} from '../scripts/ci-ordered179-migrate.mjs';
 if(process.env.USD_COUNTRY_TITLE_ALIAS_BOUNDS_TEST!=='1'||process.env.USD_VENUE_LAN_MODE)throw new Error('Explicit isolated fixture only');
 const u=new URL(process.env.DATABASE_URL??'');
 if(u.protocol!=='postgresql:'||u.hostname!=='127.0.0.1'||!/^\d{1,5}$/.test(u.port)||Number(u.port)<1||Number(u.port)>65535||u.username!=='postgres'||u.pathname!=='/usd_country_title_alias_bounds_test'||u.search||u.hash)throw new Error('Use dedicated loopback PostgreSQL fixture');
@@ -19,8 +20,13 @@ let app;
 try{
  await db.connect();
  await q("SET statement_timeout='5s'; SET lock_timeout='3s'; SET TIME ZONE 'UTC'");
- const [server]=(await q("SELECT current_database() db,current_setting('server_version_num')::int version")).rows;
- assert.equal(server.db,'usd_country_title_alias_bounds_test');assert.ok(server.version>=180000&&server.version<190000);
+ const endpointSql="SELECT current_database() db,current_user username,current_schema() schema,current_setting('server_version_num')::int version,inet_server_addr()::text addr,inet_server_port() port";
+ const [server]=(await q(endpointSql)).rows;
+ assert.equal(server.db,'usd_country_title_alias_bounds_test');assert.equal(server.username,'postgres');assert.equal(server.schema,'public');assert.ok(server.version>=180000&&server.version<190000);
+ // A GitHub-hosted Docker PG service sees its bridge IP, not the host's
+ // explicitly pinned 127.0.0.1 URL. Outside Actions require real loopback.
+ assert.ok(server.addr==='127.0.0.1/32'||(process.env.CI==='true'&&process.env.GITHUB_ACTIONS==='true'),'bridge endpoint is Actions CI only');
+ assert.ok(validServiceSocket(server.addr,server.port,u),'unexpected dedicated service socket');
  const [{n}]=(await q('SELECT (SELECT count(*) FROM "User")+(SELECT count(*) FROM "Participant")+(SELECT count(*) FROM "Season")+(SELECT count(*) FROM "Registration")+(SELECT count(*) FROM "Disqualification")+(SELECT count(*) FROM "Stage")+(SELECT count(*) FROM "Result")+(SELECT count(*) FROM "Record")+(SELECT count(*) FROM "SeasonClassification")+(SELECT count(*) FROM "SeasonClassificationEntry")+(SELECT count(*) FROM "ParticipantMergeRedirect") AS n')).rows;
  assert.equal(Number(n),0,'fresh disposable database required');
  const dir=resolve('prisma/migrations'),source=readdirSync(dir,{withFileTypes:true}).filter(x=>x.isDirectory()).map(x=>x.name).sort().map(name=>({name,sha256:hash(readFileSync(resolve(dir,name,'migration.sql')))}));
@@ -38,8 +44,8 @@ try{
  const m=await import('../src/prisma/prisma.service.ts');const h=await import('../src/disqualifications/national-sanction-reconciliation.ts');
  const PrismaService=m.PrismaService??m.default?.PrismaService,appCheck=h.assertNationalFormatSanctionReconciled??h.default?.assertNationalFormatSanctionReconciled;
  app=new PrismaService();
- const [appEndpoint]=await app.$queryRaw`SELECT current_database() db,inet_server_addr()::text addr,inet_server_port() port`;
- assert.deepEqual(appEndpoint,{db:'usd_country_title_alias_bounds_test',addr:'127.0.0.1/32',port:Number(u.port)});
+ const [appEndpoint]=await app.$queryRaw`SELECT current_database() db,current_user username,current_schema() schema,current_setting('server_version_num')::int version,inet_server_addr()::text addr,inet_server_port() port`;
+ assert.deepEqual(appEndpoint,server,'Prisma and raw clients must identify the same dedicated service endpoint');
  const since=performance.now();
  for(const start of ['chain-1','chain-128','chain-256','star-1','star-256']){
   const [{ids}]=(await q('SELECT usd_country_title_identity_ids($1) ids',[start])).rows;
