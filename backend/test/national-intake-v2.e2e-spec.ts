@@ -1,3 +1,5 @@
+import {readCountryNationalCancellationEvidence} from '../src/competition-contexts/country-national-cancellation-evidence';
+import {readNationalFeeSportReconciliationHold} from '../src/entry-fees/national-fee-sport-reconciliation';
 import {recordNationalFeeMutation} from '../src/entry-fees/national-fee-correction-writer';
 import {readNationalFeeCorrectionPreview,planNationalFeeCorrectionPreview} from '../src/entry-fees/national-fee-correction-snapshot';
 import type {NationalFeeRequest} from '../src/entry-fees/national-fee-correction-plan';
@@ -296,7 +298,18 @@ suite('national intake v2 actual HTTP/auth/PG18',()=>{
    const stale= db.$transaction(async tx=>{await tx.$queryRaw`SELECT count(*) FROM "CountryNationalFeeMutation"`;snapshotReady();await resume;await tx.entryFeeReceipt.create({data:collision});},{isolationLevel:'RepeatableRead',timeout:15000});
    // Attach rejection handler now, before allowing the stale writer to run.
    const staleRejected=expect(stale).rejects.toBeDefined();await ready;
-   const result=await recordNationalFeeMutation(db,correctionCred(a),cancellation).finally(continueStale);await staleRejected;
+   let graphReady!:()=>void,continueGraph!:()=>void,graphRejected:Promise<void>|undefined;
+   let truncReady!:()=>void,continueTrunc!:()=>void,truncRejected:Promise<void>|undefined;
+   if(process.env.USD_NATIONAL_CANCELLATION_EVIDENCE_TEST==='1'){
+    const graphStarted=new Promise<void>(resolve=>{graphReady=resolve;}),graphResume=new Promise<void>(resolve=>{continueGraph=resolve;});
+    const oldNumber=numbers[0];
+    const rawGraph=db.$transaction(async tx=>{await tx.registration.findUniqueOrThrow({where:{id:op2}});graphReady();await graphResume;await tx.registrationNumber.update({where:{id:oldNumber.id},data:{number:999}});},{isolationLevel:'RepeatableRead',timeout:15000});
+    graphRejected=expect(rawGraph).rejects.toBeDefined();await graphStarted;
+    const truncStarted=new Promise<void>(resolve=>{truncReady=resolve;}),truncResume=new Promise<void>(resolve=>{continueTrunc=resolve;});
+    const rawTrunc=db.$transaction(async tx=>{await tx.$queryRaw`SELECT count(*) FROM "CountryNationalFeeMutation"`;truncReady();await truncResume;await tx.$executeRawUnsafe('TRUNCATE TABLE "RegistrationClassInspection"');throw Error('test-only rollback because truncate unexpectedly succeeded');},{isolationLevel:'RepeatableRead',timeout:15000});
+    truncRejected=expect(rawTrunc).rejects.toThrow('country cancelled graph truncate requires read committed');await truncStarted;
+   }
+   const result=await recordNationalFeeMutation(db,correctionCred(a),cancellation).finally(()=>{continueStale();continueGraph?.();continueTrunc?.();});await staleRejected;await graphRejected;await truncRejected;
    await expect(db.entryFeeReceipt.create({data:collision})).rejects.toBeDefined();
    expect(result).toMatchObject({kind:'CANCEL',generation:4,beforeNetMinor:'0',afterNetMinor:'0',replayed:false,moneyMovementAuthorized:false});
    expect(await recordNationalFeeMutation(db,correctionCred(a),cancellation)).toMatchObject({receiptDigest:result.receiptDigest,replayed:true});
@@ -320,6 +333,62 @@ suite('national intake v2 actual HTTP/auth/PG18',()=>{
    await expect(recordNationalFeeMutation(db,correctionCred(a),q)).rejects.toMatchObject({status:409});
    expect(await db.countryNationalFeeMutation.count()).toBe(count);expect(await db.entryFeeReceipt.count()).toBe(receiptCount);
 
+ });
+
+ const cancellationEvidenceTest=process.env.USD_NATIONAL_CANCELLATION_EVIDENCE_TEST==='1'?it:it.skip;
+ cancellationEvidenceTest('verifies complete cancelled admission history without allowing its published exclusion',async()=>{
+   const before=await db.countryNationalAdmissionWitness.findUniqueOrThrow({where:{registrationId:op2}});
+   const m=await db.countryNationalFeeMutation.findUniqueOrThrow({where:{operationId:String(cancellation.operationId)}});
+   const scope={stageId:event,seasonId:season,countryCode:'BY',seriesCode:'USD_BY'};
+   const read=(target=scope)=>db.$transaction(async tx=>{await tx.$executeRaw`SET TRANSACTION READ ONLY`;return readCountryNationalCancellationEvidence(tx,target);},{isolationLevel:'RepeatableRead'});
+   const proof=await read();
+   expect(proof).toMatchObject({status:'EVIDENCE_VERIFIED',receipts:[{registrationId:op2,operationId:m.operationId,receiptDigest:m.receiptDigest,admissionReceiptDigest:before.receiptDigest}],publicationAuthorized:false,exclusionAuthorized:false,moneyMovementAuthorized:false});
+   expect(await read()).toEqual(proof);
+   expect(JSON.stringify(proof)).not.toContain('fixture-bank-refund');
+   await expect(read({...scope,countryCode:'KZ'})).rejects.toMatchObject({status:409});
+   await expect(db.$transaction(tx=>readCountryNationalCancellationEvidence(tx,scope),{isolationLevel:'ReadCommitted'})).rejects.toMatchObject({status:409});
+   // Another still-active car of the same participant may receive a shared
+   // inspection after cancellation. That does not rewrite the cancelled car.
+   await db.participantStageInspection.create({data:{participantId:person,stageId:event,status:'FAILED'}});
+   expect(await read()).toEqual(proof);
+   const originalNumbers=await db.registrationNumber.findMany({where:{registrationId:op2},orderBy:{id:'asc'}});
+   const originalClasses=await db.registrationClass.findMany({where:{registrationId:op2},orderBy:{id:'asc'}});
+   await expect(db.registration.update({where:{id:op2},data:{participantNumber:999}})).rejects.toBeDefined();
+   await expect(db.registrationNumber.update({where:{id:originalNumbers[0].id},data:{number:999}})).rejects.toBeDefined();
+   await expect(db.registrationNumber.create({data:{id:randomUUID(),registrationId:op2,stageId:event,number:999,isPrimary:false}})).rejects.toBeDefined();
+   await expect(db.registrationClass.delete({where:{id:originalClasses[0].id}})).rejects.toBeDefined();
+   await expect(db.inspection.create({data:{registrationId:op2,status:'FAILED'}})).rejects.toBeDefined();
+   await expect(db.registrationClassInspection.create({data:{registrationClassId:originalClasses[0].id,status:'FAILED'}})).rejects.toBeDefined();
+   await expect(db.$transaction(async tx=>{await tx.$executeRawUnsafe('TRUNCATE TABLE "RegistrationClassInspection"');throw Error('test-only rollback because truncate unexpectedly succeeded');},{isolationLevel:'ReadCommitted'})).rejects.toThrow('country cancelled registration history retained');
+   const activeClass=await db.registrationClass.findFirstOrThrow({where:{registrationId:op}});
+   await expect(db.registrationClass.update({where:{id:activeClass.id},data:{numberId:originalNumbers[0].id}})).rejects.toBeDefined();
+   expect(await db.registrationNumber.findMany({where:{registrationId:op2},orderBy:{id:'asc'}})).toEqual(originalNumbers);
+   expect(await db.registrationClass.findMany({where:{registrationId:op2},orderBy:{id:'asc'}})).toEqual(originalClasses);
+   expect(await read()).toEqual(proof);
+   // A legacy cancelled row without any admission witness is not silently
+   // treated as a verified empty/omittable set. This old synthetic stage
+   // has never received the operational national publication receipt.
+   const active=await db.registration.findUniqueOrThrow({where:{id:op}});
+   await db.registration.create({data:{id:randomUUID(),stageId:stage,participantId:active.participantId,carId:active.carId,configurationVersionId:active.configurationVersionId,configurationSnapshot:active.configurationSnapshot as any,participantNumber:-777,source:active.source,status:'CANCELLED'}});
+   await expect(read({...scope,stageId:stage})).rejects.toMatchObject({status:409});
+ });
+ cancellationEvidenceTest('diagnoses actual inspected registration and stale/cross-country financial request without sport or fee mutation',async()=>{
+   const p:any=await readNationalFeeCorrectionPreview(db,correctionCred(a),{stageId:event,registrationId:op,operationId:randomUUID()});
+   const original=p.collections[0];
+   const q={...p,kind:'CORRECTION_REVERSAL',originalCollectionId:original.id,amountMinor:'1'} as NationalFeeRequest;
+   const prior=await created(),mutations=await db.countryNationalFeeMutation.count(),audit=await db.auditLog.count();
+   const status=await readNationalFeeSportReconciliationHold(db,correctionCred(a),q);
+   expect(status).toEqual({status:'HOLD',reason:'FAILED_INSPECTION_REFUND_POLICY_REQUIRED',moneyMovementAuthorized:false,mutationAuthorized:false,sportMutationAuthorized:false});
+   await expect(readNationalFeeSportReconciliationHold(db,correctionCred(kz),q)).rejects.toMatchObject({status:404});
+   expect(await readNationalFeeSportReconciliationHold(db,correctionCred(a),{...q,expectedSnapshotDigest:'0'.repeat(64)})).toMatchObject({status:'DENIED',reason:'STALE_SNAPSHOT',sportMutationAuthorized:false});
+   expect(await created()).toEqual(prior);expect(await db.countryNationalFeeMutation.count()).toBe(mutations);expect(await db.auditLog.count()).toBe(audit);
+   // Synthetic persisted PASS with matching shared status still does not
+   // authorize an adjustment that would invalidate its paid prerequisite.
+   await db.inspection.update({where:{registrationId:op},data:{status:'PASSED'}});
+   expect(await readNationalFeeSportReconciliationHold(db,correctionCred(a),q)).toMatchObject({status:'HOLD',reason:'INCONSISTENT_SPORT_HISTORY'});
+   await db.participantStageInspection.update({where:{participantId_stageId:{participantId:person,stageId:event}},data:{status:'PASSED'}});
+   expect(await readNationalFeeSportReconciliationHold(db,correctionCred(a),q)).toMatchObject({status:'HOLD',reason:'PAID_INSPECTION_INVALIDATION_REQUIRES_VERSIONED_DECISION',moneyMovementAuthorized:false});
+   expect(await db.countryNationalFeeMutation.count()).toBe(mutations);
  });
 
 });

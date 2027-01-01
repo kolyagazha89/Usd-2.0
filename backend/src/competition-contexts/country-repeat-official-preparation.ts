@@ -53,7 +53,7 @@ export async function prepareSecondOfficialProtocol(tx:Tx,scope:CountryPartnerAd
  // canonical stage after the history/catalog table fences, never rely on the
  // earlier isFinal claim even if the Stage revision did not change.
  const currentStage=await lockNationalOfficialStage(tx,scope,stage.id);
- if(currentStage.revision!==stage.revision||currentStage.isFinal||stage.isFinal)throw stale();
+ if(currentStage.revision!==stage.revision||currentStage.kind!=='REGULAR'||stage.kind!=='REGULAR'||currentStage.isFinal||stage.isFinal)throw stale();
  stage=currentStage;
  if(prior.priorReceipt.policyDigest!==p.priorPolicyDigest||prior.priorStage.stageId===stage.id)throw stale();
  const previousDate=await tx.stage.findUnique({where:{id:prior.priorStage.stageId},select:{startsAt:true}});
@@ -104,7 +104,7 @@ export function writeSecondOfficialProtocol(db:Db,req:CountryPartnerAdminCredent
   if(priorReceipt){
    await lockSecondNationalHistory(tx,scope);
    const canonical=await lockNationalOfficialStage(tx,scope,stageId);
-   if(priorReceipt.stageId!==stageId||priorReceipt.operationId!==input.operationId||priorReceipt.actorId!==scope.actorId||priorReceipt.countryCode!==scope.countryCode||priorReceipt.seriesCode!==scope.seriesCode||priorReceipt.seasonId!==canonical.seasonId||priorReceipt.priorReceiptDigest!==input.expectedPriorReceiptDigest||priorReceipt.previousRevision!==input.expectedRevision||priorReceipt.planDigest!==input.expectedPlanDigest||priorReceipt.grantOperationId!==scope.operationId||priorReceipt.grantReceiptDigest!==scope.receiptDigest||priorReceipt.policyDigest!==secondProtocolPolicyDigest(p)||priorReceipt.releaseSha!==rev||canonical.status!=='COMPLETED'||canonical.isFinal||canonical.registrationOpen||canonical.revision!==priorReceipt.revision||canonical.resultsPublishedAt?.toISOString()!==priorReceipt.revision)throw stale();
+   if(priorReceipt.stageId!==stageId||priorReceipt.operationId!==input.operationId||priorReceipt.actorId!==scope.actorId||priorReceipt.countryCode!==scope.countryCode||priorReceipt.seriesCode!==scope.seriesCode||priorReceipt.seasonId!==canonical.seasonId||priorReceipt.priorReceiptDigest!==input.expectedPriorReceiptDigest||priorReceipt.previousRevision!==input.expectedRevision||priorReceipt.planDigest!==input.expectedPlanDigest||priorReceipt.grantOperationId!==scope.operationId||priorReceipt.grantReceiptDigest!==scope.receiptDigest||priorReceipt.policyDigest!==secondProtocolPolicyDigest(p)||priorReceipt.releaseSha!==rev||canonical.status!=='COMPLETED'||canonical.kind!=='REGULAR'||canonical.isFinal||canonical.registrationOpen||canonical.revision!==priorReceipt.revision||canonical.resultsPublishedAt?.toISOString()!==priorReceipt.revision)throw stale();
    await assertSecondGraph(tx,priorReceipt);return completion(priorReceipt,true);
   }
   const {prior,candidate,plan,boundDigest}=await prepareSecondOfficialProtocol(tx,scope,stage,p,rev);

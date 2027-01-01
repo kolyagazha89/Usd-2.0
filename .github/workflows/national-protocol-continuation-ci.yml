@@ -1,0 +1,187 @@
+name: National protocol continuation and cancellation isolated
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/country-national-protocol-continuation-20270101
+permissions:
+  contents: read
+jobs:
+  national-protocol-continuation-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      CI: 'true'
+      USD_ORDERED179_CI_ONLY: '1'
+      USD_NATIONAL_WRITERS_CI_ONLY: '1'
+      USD_NATIONAL_CONTINUATION_CI_ONLY: '1'
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: usd_ordered179_ci_template
+          TZ: UTC
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          ref: feea173cb6ba0d2896667566dd46512278f04012
+          path: _baseline179
+      - uses: actions/checkout@v6
+        with:
+          ref: 0d33ab20741b7b718e23f0c80cc49e5f233125f1
+          path: _baseline181
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - name: Install exact candidate backend dependencies
+        run: bash ../scripts/ci-backend-install.sh
+      - name: Verify writer candidate source guard and prior history checks
+        run: node --test scripts/ci-national-continuation-migrate.test.mjs
+      - name: Replay exact predecessor 179 in dedicated fresh database
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_ordered179_ci_template
+        run: |
+          ln -s "$PWD/node_modules" ../_baseline179/backend/node_modules
+          psql -v ON_ERROR_STOP=1 -d usd_ordered179_ci_template -c "ALTER DATABASE usd_ordered179_ci_template SET timezone='UTC'"
+          cd ../_baseline179/backend
+          node --test scripts/ci-ordered179-migrate.test.mjs
+          node scripts/ci-ordered179-migrate.mjs
+      - name: Apply repeated protocol 180 then fee 181 and verify exact history
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_national_writers_ci_template
+        run: |
+          createdb -T usd_ordered179_ci_template usd_national_writers_ci_template
+          psql -v ON_ERROR_STOP=1 -d usd_national_writers_ci_template -c "ALTER DATABASE usd_national_writers_ci_template SET timezone='UTC'"
+          ln -s "$PWD/node_modules" ../_baseline181/backend/node_modules
+          cd ../_baseline181/backend
+          node --test scripts/ci-national-writers-migrate.test.mjs
+          node scripts/ci-national-writers-migrate.mjs
+          node --input-type=module -e 'import { run } from "./scripts/ci-national-writers-migrate.mjs"; import assert from "node:assert/strict"; await assert.rejects(run(), error => error.code === "ERR_ASSERTION" && error.message.startsWith("migration history/checksum mismatch")); console.log("PASS already migrated fixture refused");' dummy
+      - name: Apply exact continuation migration and verify immutable baseline history
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_national_continuation_ci_template
+        run: |
+          createdb -T usd_national_writers_ci_template usd_national_continuation_ci_template
+          psql -v ON_ERROR_STOP=1 -d usd_national_continuation_ci_template -c "ALTER DATABASE usd_national_continuation_ci_template SET timezone='UTC'"
+          node scripts/ci-national-continuation-migrate.mjs
+          node --input-type=module -e 'import { run } from "./scripts/ci-national-continuation-migrate.mjs"; import assert from "node:assert/strict"; await assert.rejects(run(), error => error.code === "ERR_ASSERTION" && error.message.startsWith("migration history/checksum mismatch")); console.log("PASS already migrated fixture refused");' dummy
+      - name: Generate the exact candidate client
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_national_continuation_ci_template
+        run: npx --no-install prisma generate --config prisma7.config.ts
+      - name: Native national intake alias numbering and fee regression
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_national_intake_v2
+          USD_NATIONAL_INTAKE_V2_TEST: '1'
+          USD_NATIONAL_FEE_MUTATION_TEST: '1'
+          USD_NATIONAL_BASSRACE_NUMBER_TEST: '1'
+          USD_NATIONAL_CANCELLATION_EVIDENCE_TEST: '1'
+        run: |
+          createdb -T usd_national_continuation_ci_template usd_national_intake_v2
+          trap 'dropdb --if-exists usd_national_intake_v2' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_national_intake_v2 -c "ALTER DATABASE usd_national_intake_v2 SET timezone='UTC'"
+          npm run test:e2e -- --runInBand --runTestsByPath test/national-intake-v2.e2e-spec.ts
+      - name: Native Russian legacy fee receipt concurrency regression
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_entry_fee_receipt_test
+          USD_ENTRY_FEE_RECEIPT_TEST: '1'
+        run: |
+          createdb -T usd_national_continuation_ci_template usd_entry_fee_receipt_test
+          trap 'dropdb --if-exists usd_entry_fee_receipt_test' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_entry_fee_receipt_test -c "ALTER DATABASE usd_entry_fee_receipt_test SET timezone='UTC'"
+          npm run test:e2e -- --runInBand --runTestsByPath test/entry-fee-receipt.e2e-spec.ts
+      - name: Native Russian registration cancellation and re-entry
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_scope_test
+          USD_SPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_national_continuation_ci_template usd_country_scope_test
+          trap 'dropdb --if-exists usd_country_scope_test' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_country_scope_test -c "ALTER DATABASE usd_country_scope_test SET timezone='UTC'"
+          npm run test:e2e -- --runInBand --runTestsByPath test/entry-fee-registration.e2e-spec.ts
+      - name: Native four official stages, SUPERSEDE current head
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_first_official_proto_test
+          USD_COUNTRY_FIRST_OFFICIAL_PROTOCOL_TEST: '1'
+          USD_COUNTRY_SECOND_OFFICIAL_PREPARATION_TEST: '1'
+          USD_COUNTRY_SECOND_OFFICIAL_WRITER_TEST: '1'
+          USD_COUNTRY_NEXT_OFFICIAL_PREPARATION_TEST: '1'
+          USD_COUNTRY_NEXT_OFFICIAL_WRITER_TEST: '1'
+        run: |
+          createdb -T usd_national_continuation_ci_template usd_country_first_official_proto_test
+          trap 'dropdb --if-exists usd_country_first_official_proto_test' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_country_first_official_proto_test -c "ALTER DATABASE usd_country_first_official_proto_test SET timezone='UTC'"
+          npm run test:e2e -- --runInBand --runTestsByPath test/country-first-official-protocol.e2e-spec.ts
+      - name: Native four official stages, SUPERSEDE first record then RETAIN and CREATE
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_country_first_official_proto_test
+          USD_COUNTRY_FIRST_OFFICIAL_PROTOCOL_TEST: '1'
+          USD_COUNTRY_SECOND_OFFICIAL_PREPARATION_TEST: '1'
+          USD_COUNTRY_SECOND_OFFICIAL_WRITER_TEST: '1'
+          USD_COUNTRY_NEXT_OFFICIAL_PREPARATION_TEST: '1'
+          USD_COUNTRY_NEXT_OFFICIAL_WRITER_TEST: '1'
+          USD_COUNTRY_SECOND_OFFICIAL_RETAIN_CREATE_TEST: '1'
+        run: |
+          createdb -T usd_national_continuation_ci_template usd_country_first_official_proto_test
+          trap 'dropdb --if-exists usd_country_first_official_proto_test' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_country_first_official_proto_test -c "ALTER DATABASE usd_country_first_official_proto_test SET timezone='UTC'"
+          npm run test:e2e -- --runInBand --runTestsByPath test/country-first-official-protocol.e2e-spec.ts
+      - name: Native legacy BassRace text import with generic and Cyrillic classes
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_bassrace_class_exchange_test
+          USD_BASSRACE_IMPORT_ALIAS_TEST: '1'
+        run: |
+          createdb -T usd_national_continuation_ci_template usd_bassrace_class_exchange_test
+          trap 'dropdb --if-exists usd_bassrace_class_exchange_test' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_bassrace_class_exchange_test -c "ALTER DATABASE usd_bassrace_class_exchange_test SET timezone='UTC'"
+          npm run test:e2e -- --runInBand --runTestsByPath test/bassrace-class-exchange.e2e-spec.ts
+      - name: Native title and one-final integrity with actual Unicode SQL
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_sport_test
+          USD_SPORT_ACHIEVEMENTS_TEST: '1'
+        run: |
+          createdb -T usd_national_continuation_ci_template usd_sport_test
+          trap 'dropdb --if-exists usd_sport_test' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_sport_test -c "ALTER DATABASE usd_sport_test SET timezone='UTC'"
+          npm run test:e2e -- --runInBand --runTestsByPath test/season-finals.e2e-spec.ts
+      - name: Native final roster field evidence, no authority or historical inference
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_final_field_evidence_test
+          USD_FINAL_FIELD_NATIVE_TEST: '1'
+        run: |
+          createdb -T usd_national_continuation_ci_template usd_final_field_evidence_test
+          trap 'dropdb --if-exists usd_final_field_evidence_test' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_final_field_evidence_test -c "ALTER DATABASE usd_final_field_evidence_test SET timezone='UTC'"
+          node --import tsx test/final-field-evidence-native-rehearsal.ts
+      - name: Unit regression and strict product TypeScript
+        run: |
+          npm test -- --runInBand --runTestsByPath src/entry-fees/national-fee-correction-writer.spec.ts src/entry-fees/national-fee-correction-plan.spec.ts src/entry-fees/entry-fee-receipt.service.spec.ts src/competition-contexts/country-second-official-protocol-receipt.spec.ts src/competition-contexts/country-partner-stage-registration-proof.spec.ts src/competition-contexts/scoped-public-read-preview.spec.ts src/competition-contexts/partner-event-draft-erasure.spec.ts src/admin-deletion/admin-deletion.service.spec.ts src/competition-contexts/country-repeat-official-preparation.spec.ts src/competition-contexts/country-repeat-official-protocol.spec.ts src/competition-contexts/country-first-official-protocol.spec.ts src/competition-contexts/country-first-official-protocol-receipt.spec.ts
+          npm test -- --runInBand --runTestsByPath src/registrations/registration-class-numbering.spec.ts src/registrations/equipment-admission.spec.ts src/registrations/registrations.service.spec.ts src/competition-contexts/national-intake-v2.spec.ts src/competition-contexts/national-intake-readiness.spec.ts src/common/bassrace-class.spec.ts src/common/regional-operational-route-inventory.spec.ts src/results/bassrace-text-import.service.spec.ts src/results/bassrace-text-parser.spec.ts src/results/results-ranking.service.spec.ts
+          npm test -- --runInBand --runTestsByPath src/competition-contexts/country-official-protocol-chain.spec.ts src/competition-contexts/country-subsequent-official-preparation.spec.ts src/competition-contexts/country-national-cancellation-evidence.spec.ts
+          node --test scripts/venue-sync/venue-fee-baseline-semantics-v2.test.mjs
+          npx --no-install tsc --noEmit -p tsconfig.build.json
+      - name: Verify unmounted writer references do not reach runtime
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs'; import path from 'node:path'; import assert from 'node:assert/strict';
+          const roots=['national-fee-correction-writer','national-fee-correction-snapshot','national-fee-sport-reconciliation','country-repeat-official-preparation','country-repeat-official-prior-evidence','country-official-protocol-chain','country-official-protocol-chain-evidence','country-subsequent-official-preparation','country-subsequent-official-protocol-receipt','country-national-cancellation-evidence','final-field-evidence'];
+          function scan(dir){for(const e of fs.readdirSync(dir,{withFileTypes:true})){const p=path.join(dir,e.name);if(e.isDirectory()){if(e.name!=='generated')scan(p);continue;}if(!e.isFile()||!p.endsWith('.ts')||p.endsWith('.spec.ts')||roots.some(n=>e.name===n+'.ts'))continue;let s=fs.readFileSync(p,'utf8');if(p==='src/competition-contexts/country-partner-stage-registration-proof.ts'){const allowed="import {readSubsequentProtocolPublication} from './country-subsequent-official-protocol-receipt';";assert.ok(s.includes(allowed),'expected narrow read-only import');s=s.replace(allowed,'');}for(const n of roots)assert.ok(!s.includes(n),`Unexpected runtime reference to dormant ${n}: ${p}`);}}
+          scan('src'); console.log('PASS writer and repeat prep remain unmounted');
+          JS
