@@ -1,8 +1,9 @@
+import {registrationDirectionLabel} from '../participant/registration-classes.ts';
 /** Minimal privacy-safe venue scoreboard response, not a profile endpoint. */
 export type VenueLiveRow={
  id:string;value:string;unit:string;place:number|null;number:number|null;
  participant:string;car:string;
- class:{id:string;name:string;unit?:string;sortOrder?:number;
+ class:{id:string;name:string;code?:string;unit?:string;sortOrder?:number;
   direction?:{name:string;sortOrder?:number}};
 };
 export type VenueLiveSnapshot={
@@ -27,7 +28,7 @@ export function groupVenueLiveRows(rows:readonly VenueLiveRow[]):VenueLiveGroup[
   const key=cls.id||[cls.direction?.name,cls.name].join(':');
   let group=groups.get(key);
   if(!group){
-   group={key,name:cls.name||'Класс не указан',direction:cls.direction?.name||'USD',
+   group={key,name:cls.name||'Класс не указан',direction:registrationDirectionLabel(cls,'USD'),
     sortDirection:cls.direction?.sortOrder??999,sortClass:cls.sortOrder??999,rows:[]};
    groups.set(key,group);
   }

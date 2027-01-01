@@ -1,3 +1,4 @@
+import {registrationDirectionLabel,isBassRaceStageOption} from '../participant/registration-classes.ts';
 import {dayStatus,type DayRow} from './event-day-model.ts';
 type Input=DayRow&{results?:Array<{id?:string;registrationClassId?:string;registrationClass?:{id?:string};verificationStatus?:string}>};
 type ClassProgress={key:string;name:string;admitted:number;measured:number;waiting:number};
@@ -20,9 +21,9 @@ export function stageControlProgress(rows:readonly Input[]){
    if(!c.id||!c.class?.direction?.name||seen.has(c.id)){complete=false;continue}
    seen.add(c.id);
    if(status!=='PASSED'){if(saved.has(c.id))measuredWithoutAdmission++;continue}
-   const name=c.class.direction.name,key=c.class.direction.id??name.trim().toLocaleLowerCase('ru');
+   const name=registrationDirectionLabel(c),key=isBassRaceStageOption(c)?'discipline:bassrace':c.class.direction.id??name.trim().toLocaleLowerCase('ru');
    const group=groups.get(key)??{key,name,admitted:0,measured:0,waiting:0,classes:new Map<string,ClassProgress>()};
-   const className=c.class.name??'Класс',classKey=c.class.id??className;
+   const className=c.class?.name??'Класс',classKey=c.class?.id??className;
    const cls=group.classes.get(classKey)??{key:classKey,name:className,admitted:0,measured:0,waiting:0};
    group.admitted++;cls.admitted++;admitted++;
    if(saved.has(c.id)){group.measured++;cls.measured++;measured++}else{group.waiting++;cls.waiting++}

@@ -36,35 +36,16 @@ import {apiGet,apiPatch,apiPost,listData,type User} from '../api';
 import {useVehicleDirectory} from '../use-vehicle-directory';
 import {equipmentDeferralLabels} from '../participant/pending-equipment-policy';
 import {formatPlateInput,isValidPlate} from '../profile-validation';
+import {registrationNumberGroups} from '../participant/registration-number-groups';
 import {MAX_PRIMARY_NUMBER_CLASSES,MAX_REGISTRATION_CLASSES,primaryNumberClassCount,groupRegistrationClasses,initialInspectionClassSelections} from '../participant/registration-classes';
 
 
 function inspectionClassGroups(registration:any){
- const groups=new Map<number,Map<string,any[]>>();
- const entries=(registration?.classes??[]).slice().sort((a:any,b:any)=>{
-  const na=Number(a.number?.number??registration.participantNumber??0),nb=Number(b.number?.number??registration.participantNumber??0);
-  if(na!==nb)return na-nb;
-  const da=a.class?.direction??{},db=b.class?.direction??{};
-  const directionOrder=Number(da.sortOrder??0)-Number(db.sortOrder??0);
-  if(directionOrder)return directionOrder;
-  const nameA=String(a.class?.name??a.name??''),nameB=String(b.class?.name??b.name??'');
-  const bass=/bass\s*[-_]?\s*race/i.test(String(da.name??'')+' '+nameA)&&/bass\s*[-_]?\s*race/i.test(String(db.name??'')+' '+nameB);
-  if(bass){const n=(v:string)=>Number(v.match(/\d+(?:[.,]\d+)?/)?.[0]?.replace(',','.'))||Number.MAX_SAFE_INTEGER;return n(nameA)-n(nameB)||nameA.localeCompare(nameB,'ru',{numeric:true});}
-  return Number(a.class?.sortOrder??0)-Number(b.class?.sortOrder??0)||nameA.localeCompare(nameB,'ru',{numeric:true});
- });
- for(const item of entries){
-  const number=Number(item.number?.number??registration.participantNumber??0);
-  const direction=String(item.class?.direction?.name??'Без направления');
-  if(!groups.has(number))groups.set(number,new Map());
-  const directions=groups.get(number)!;
-  if(!directions.has(direction))directions.set(direction,[]);
-  directions.get(direction)!.push(item);
- }
- return [...groups.entries()].sort((a,b)=>a[0]-b[0]).map(([number,directions])=>({number,directions:[...directions.entries()].map(([name,items])=>({name,items}))}));
+ return registrationNumberGroups(registration?.classes??[],registration?.participantNumber??0);
 }
 function InspectionClassGroups({groups,compact=false}:{groups:any[];compact?:boolean}){
  if(!groups.length)return <span>—</span>;
- return <div className={'inspection-number-class-groups'+(compact?' is-compact':'')}>{groups.map(group=><section className="inspection-number-class-group" key={group.number}><strong className="inspection-number-title">№ {String(group.number||0).padStart(3,'0')}</strong>{group.directions.map((direction:any)=><div className="inspection-class-direction" key={direction.name}><span>{direction.name}</span><b>{direction.items.map((item:any)=>item.class?.name||item.name).join(', ')}</b></div>)}</section>)}</div>;
+ return <div className={'inspection-number-class-groups'+(compact?' is-compact':'')}>{groups.map(group=><section className="inspection-number-class-group" key={group.number}><strong className="inspection-number-title">№ {String(group.number||0).padStart(3,'0')}</strong>{group.directions.map((direction:any)=><div className="inspection-class-direction" key={direction.id}><span>{direction.name}</span><b>{direction.items.map((item:any)=>item.class?.name||item.name).join(', ')}</b></div>)}</section>)}</div>;
 }
 function InspectionRow({registration:r,onOpen,readOnly,displayCarName}:{registration:any;onOpen:()=>void;readOnly:boolean;displayCarName:(car:any,fallback?:string)=>string}){
  const classGroups=inspectionClassGroups(r);

@@ -120,3 +120,8 @@ test('LIVE counts classes independently from screens, pages and empty discipline
  assert.deepEqual(multi.map(s=>[s.classNumber,s.classCount]),[[1,2],[1,2],[1,2],[1,2],[2,2]]);
  assert.ok(buildVenueTvSlides([],5).every(s=>s.classNumber===null&&s.classCount===0));
 });
+test('TV screens exclude actual BassRace with generic imported SPL parent while keeping Bass Racer ordinary',()=>{
+ const code=row('code',1,'129.9','129.9','SPL');code.class.code='BASS_RACE_129';
+ const rows=[row('regular',1,'155','Bass Racer','SPL'),row('cyr',1,'139.9','Басс Рейс 139.9','SPL'),code];
+ assert.deepEqual(buildVenueTvSlides(groupVenueLiveRows(rows),6).flatMap(s=>s.rows.map(r=>r.id)),['regular']);
+});

@@ -1,3 +1,4 @@
+import {registrationDirectionLabel} from '../participant/registration-classes';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {apiGet,apiPost,listData} from '../api';
 import {stageKindLabels} from '../public/stage-calendar-number';
@@ -38,7 +39,7 @@ export default function StageTemplatePage({sourceId,go,PageFrame,LoadingPage}:{s
  <label>Широта<input type="number" step="any" min="-90" max="90" value={form.latitude} onChange={e=>change('latitude',e.target.value)}/></label>
  <label>Долгота<input type="number" step="any" min="-180" max="180" value={form.longitude} onChange={e=>change('longitude',e.target.value)}/></label>
  <label>Описание<textarea maxLength={2000} value={form.description} onChange={e=>change('description',e.target.value)}/></label>
- <details><summary>Действующие классы шаблона ({classes.length})</summary><ul>{classes.map((x:any)=><li key={x.classId}>{x.class?.direction?.name} · {x.class?.name||x.classId}</li>)}</ul><small>Список повторно проверяется сервером при создании.</small></details>
+ <details><summary>Действующие классы шаблона ({classes.length})</summary><ul>{classes.map((x:any)=><li key={x.classId}>{registrationDirectionLabel(x,'')} · {x.class?.name||x.classId}</li>)}</ul><small>Список повторно проверяется сервером при создании.</small></details>
  {!classes.length&&<p role="alert">У исходного этапа нет действующих классов.</p>}
  {error&&<p className="form-error" role="alert">{error}</p>}
  <button type="submit" className="primary-button" disabled={saving||!classes.length}>{saving?'Создаём черновик…':'Создать черновик и проверить классы'}</button>
