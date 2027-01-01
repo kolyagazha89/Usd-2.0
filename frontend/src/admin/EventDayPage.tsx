@@ -1,3 +1,4 @@
+import {registrationDirectionLabel} from '../participant/registration-classes';
 import './competition-operator-polish.css';
 import StageControlProgress from './StageControlProgress';
 import {AdminEntityLink} from './AdminEntityLink';
@@ -229,7 +230,7 @@ export default function EventDayPage({path,go,user,PageFrame,Empty,LoadingPage}:
      {!hasSnapshot?(loading?<LoadingPage small/>:<Empty text="Список ещё не получен. Нажмите «Обновить список»."/>):visible.length===0?<div className="usd-admin-filter-empty"><Empty text={rows.length?'По текущему фильтру участники не найдены':'На выбранном этапе нет регистраций'}/>{rows.length>0&&(search||filter!=='ALL')&&<button type="button" className="secondary-button compact" onClick={()=>{setSearch('');setFilter('ALL')}}>Сбросить поиск и статус</button>}</div>:<div className="event-day-list">
       {visible.map(row=>{
        const inspected=dayStatus(row),numbers=judgingNumbers(row),canInspect=canSeeInspections,canEdit=canChangeDayInspection(user,row,readOnly),incomplete=isPendingEquipment(row);
-       const classes=(row.classes??[]).map(c=>[c.class?.direction?.name,c.class?.name].filter(Boolean).join(' · ')).filter(Boolean);
+       const classes=(row.classes??[]).map(c=>[registrationDirectionLabel(c,''),c.class?.name].filter(Boolean).join(' · ')).filter(Boolean);
        return <article className="event-day-person" key={row.id}>
         <div className="event-day-person-head">
          <div className="event-day-number"><span>НОМЕР</span><strong>{numbers.length?numbers.map(n=>String(n).padStart(3,'0')).join(' / '):'—'}</strong></div>

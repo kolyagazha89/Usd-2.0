@@ -147,3 +147,9 @@ test('LIVE carousel uses intrinsic row heights and only the active class determi
  assert.doesNotMatch(entries,/\bheight:\s*100%/,'do not distribute unused height across results');
  assert.match(css,/\.usd-live-class-entries\{[^}]*max-height:540px;overflow-y:auto/,'long classes remain scrollable');
 });
+test('homepage winners and class labels use actual imported BassRace discipline, not generic SPL parent',()=>{
+ const regular=homepageWinner('Bass Racer','SPL'),cyr=homepageWinner('Басс Рейс 139.9','SPL'),code=homepageWinner('129.9','SPL');
+ code.registrationClass.class.code='BASS_RACE_129';
+ assert.deepEqual(resultIds([regular,cyr,code]),['Bass Racer']);
+ assert.deepEqual(groupLiveByClass([regular,cyr,code]).map(g=>[g.name,g.direction]).sort(),[['129.9','BassRace'],['Bass Racer','SPL'],['Басс Рейс 139.9','BassRace']].sort());
+});

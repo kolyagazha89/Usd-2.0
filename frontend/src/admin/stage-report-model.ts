@@ -1,3 +1,4 @@
+import {registrationDirectionLabel} from '../participant/registration-classes.ts';
 /** Derived, non-destructive stage report. No point system is inferred from podiums. */
 type Rec=Record<string,any>;
 export type StageReportSource={stage:Rec;stats:Rec};
@@ -26,7 +27,7 @@ export function buildStageReport(source:StageReportSource){
  const inspectionPercent=registrations?Math.round(completedInspection/registrations*100):0;
  const status=stage.status==='COMPLETED'?(stage.resultsPublishedAt?'PUBLISHED':'INTERNAL'):'DRAFT';
  const classes=(Array.isArray(stats.registrationClasses)?stats.registrationClasses:[]).map((item:Rec)=>({
-  id:String(item.class?.id??''),name:String(item.class?.name??'Класс'),direction:String(item.class?.direction?.name??'Без направления'),
+  id:String(item.class?.id??''),name:String(item.class?.name??'Класс'),direction:registrationDirectionLabel(item),
   registrations:safeCount(item.registrations),participants:safeCount(item.participants),cars:safeCount(item.cars)
  })).sort((a,b)=>compareDirections(a.direction,b.direction)||a.name.localeCompare(b.name,'ru',{numeric:true}));
  const byDirection=new Map<string,{direction:string;registrations:number;classes:number}>();
@@ -44,7 +45,7 @@ export function buildStageReport(source:StageReportSource){
    if(!id||seen.has(id))continue;
    seen.add(id);
    podiums.push({
-    id,participantId:String(result.participant?.id??''),carId:String(result.car?.id??''),direction:String(group.class?.direction?.name??'Без направления'),className:String(group.class?.name??'Класс'),
+    id,participantId:String(result.participant?.id??''),carId:String(result.car?.id??''),direction:registrationDirectionLabel(group),className:String(group.class?.name??'Класс'),
     place,number:safeCount(result.participantNumber),
     participant:nameOf(result.participant),car:[result.car?.brand,result.car?.model].filter(Boolean).join(' ')||'Не указан',
     value:String(result.value??'—'),unit:unitOf(String(result.unit??'')),

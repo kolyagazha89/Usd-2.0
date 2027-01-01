@@ -60,6 +60,7 @@ import {blockingDisqualification, disqualificationBlockMessage, disqualification
 import RegistrationSuccess from './participant/RegistrationSuccess';
 import {readRegistrationDraft, saveRegistrationDraft, clearRegistrationDraft, restoreDraftClasses, type RegistrationDraft} from './participant/registration-draft';
 import {MAX_REGISTRATION_CLASSES, MAX_PRIMARY_NUMBER_CLASSES, primaryNumberClassCount, nextRegistrationClassIds, isBassRaceStageOption, groupRegistrationClasses, registrationDirectionKey} from './participant/registration-classes';
+import {registrationNumberGroups} from './participant/registration-number-groups';
 import {missingConfigurationRequirementForClass} from './participant/member-readiness';
 import {ActionConfirmation} from './ActionConfirmation';
 import InternalLink from './navigation/InternalLink';
@@ -88,39 +89,7 @@ function countryForPhone(value:string){return parsePhoneNumberFromString(String(
 function formatPhoneForCountry(value:string,country:string,forceCountry=false){const entry=PHONE_COUNTRIES.find(x=>x[0]===country)??PHONE_COUNTRIES.find(x=>x[0]==='RU')!;const raw=String(value??'').trim();if(!raw)return '';const parsed=parsePhoneNumberFromString(raw);if(country==='RU'&&(forceCountry||!parsed?.country||parsed.country==='RU'))return formatRussianPhoneInput(raw);if(parsed?.country&&!forceCountry)return parsed.formatInternational();let digits=parsed?.nationalNumber??raw.replace(/\D/g,'');if(!parsed&&raw.startsWith('+')){const current=[...PHONE_COUNTRIES].sort((a,b)=>b[2].length-a[2].length).find(x=>digits.startsWith(x[2]));if(current)digits=digits.slice(current[2].length)}else if(!parsed&&digits.startsWith(entry[2]))digits=digits.slice(entry[2].length);digits=digits.slice(0,15);const national=new AsYouType(country as CountryCode).input(digits);return '+'+entry[2]+(national?' '+national:'')}
 
 function registrationClassViewGroups(registration:any){
- const entries=(registration?.classes??[]).filter((entry:any)=>entry.class?.name||entry.name).slice().sort((a:any,b:any)=>{
-  const numberA=Number(a.number?.number??registration.participantNumber??registration.number??0);
-  const numberB=Number(b.number?.number??registration.participantNumber??registration.number??0);
-  if(numberA!==numberB)return numberA-numberB;
-  const directionA=a.class?.direction??{},directionB=b.class?.direction??{};
-  const directionOrder=Number(directionA.sortOrder??0)-Number(directionB.sortOrder??0);
-  if(directionOrder)return directionOrder;
-  const nameA=String(a.class?.name??a.name??''),nameB=String(b.class?.name??b.name??'');
-  const bassA=/bass\s*[-_]?\s*race/i.test(String(directionA.name??'')+' '+nameA);
-  const bassB=/bass\s*[-_]?\s*race/i.test(String(directionB.name??'')+' '+nameB);
-  if(bassA&&bassB){
-   const num=(value:string)=>Number(value.match(/\d+(?:[.,]\d+)?/)?.[0]?.replace(',','.'))||Number.MAX_SAFE_INTEGER;
-   return num(nameA)-num(nameB)||nameA.localeCompare(nameB,'ru',{numeric:true});
-  }
-  const classOrder=Number(a.class?.sortOrder??0)-Number(b.class?.sortOrder??0);
-  return classOrder||nameA.localeCompare(nameB,'ru',{numeric:true});
- });
- const byNumber=new Map<number,Map<string,any[]>>();
- for(const entry of entries){
-  const number=Number(entry.number?.number??registration.participantNumber??registration.number??0);
-  const direction=String(entry.class?.direction?.name??'Без направления');
-  if(!byNumber.has(number))byNumber.set(number,new Map());
-  const byDirection=byNumber.get(number)!;
-  if(!byDirection.has(direction))byDirection.set(direction,[]);
-  byDirection.get(direction)!.push(entry);
- }
- return [...byNumber.entries()].sort((a,b)=>a[0]-b[0]).map(([number,byDirection])=>({
-  number,
-  directions:[...byDirection.entries()].map(([name,items])=>({name,items})).sort((a,b)=>{
-   const aOrder=Number(a.items[0]?.class?.direction?.sortOrder??0),bOrder=Number(b.items[0]?.class?.direction?.sortOrder??0);
-   return aOrder-bOrder||a.name.localeCompare(b.name,'ru');
-  })
- }));
+ return registrationNumberGroups((registration?.classes??[]).filter((entry:any)=>entry.class?.name||entry.name),registration?.participantNumber??registration?.number??0);
 }
 function RegistrationClassesView({registration,compact=false}:{registration:any;compact?:boolean}){
  const groups=registrationClassViewGroups(registration);
@@ -128,7 +97,7 @@ function RegistrationClassesView({registration,compact=false}:{registration:any;
  return <div className={'participant-registration-number-groups'+(compact?' is-compact':'')}>
   {groups.map(group=><section className="participant-registration-number-group" key={group.number}>
    <div className="participant-registration-number-title">НОМЕР {String(group.number||registration.participantNumber||0).padStart(3,'0')}</div>
-   {group.directions.map(direction=><div className="participant-registration-direction-group" key={direction.name}>
+   {group.directions.map(direction=><div className="participant-registration-direction-group" key={direction.id}>
     <span>{direction.name}</span><strong>{direction.items.map((item:any)=>item.class?.name||item.name).join(', ')}</strong>
    </div>)}
   </section>)}

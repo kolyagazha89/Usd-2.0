@@ -1,3 +1,4 @@
+import {registrationDirectionLabel} from '../participant/registration-classes';
 import type {ReactNode} from 'react';
 import {ChevronLeft,Pencil,ClipboardCheck} from 'lucide-react';
 import {AdminEntityLink} from './AdminEntityLink';
@@ -31,7 +32,7 @@ export function OperationDetailCard({registration:r,result,onBack,onEdit,go,disp
    {label:'Команда',value:team||'Без команды'},
    ...(!result?[{label:'Инспекция',value:inspection?.status==='PASSED'?'Прошёл':inspection?.status==='FAILED'?'Не прошёл':'Ожидает проверки'}]:[]),
   ]}/>
-  <section className="operation-detail-section"><h3>{result?'Класс и номер':'Классы и номера'}</h3><ul className="operation-detail-classes">{(result?[result.registrationClass]:r.classes??[]).filter(Boolean).map((entry:any,index:number)=><li key={entry.id??index}><span>№ {numberLabel(entry.number?.number??r.participantNumber)}</span><div><small>{entry.class?.direction?.name||'Без направления'}</small><strong>{entry.class?.name||'Класс не указан'}</strong></div></li>)}</ul>{!result&&!r.classes?.length&&<p>Классы не назначены</p>}</section>
+  <section className="operation-detail-section"><h3>{result?'Класс и номер':'Классы и номера'}</h3><ul className="operation-detail-classes">{(result?[result.registrationClass]:r.classes??[]).filter(Boolean).map((entry:any,index:number)=><li key={entry.id??index}><span>№ {numberLabel(entry.number?.number??r.participantNumber)}</span><div><small>{registrationDirectionLabel(entry)||'Без направления'}</small><strong>{entry.class?.name||'Класс не указан'}</strong></div></li>)}</ul>{!result&&!r.classes?.length&&<p>Классы не назначены</p>}</section>
   {result?.notes&&<OperationFacts items={[{label:'Комментарий',value:result.notes}]}/>}
   {!result&&stageId&&<div className="operation-detail-primary"><button type="button" className="primary-button" onClick={()=>go('/admin/inspections?stageId='+encodeURIComponent(stageId)+'&registrationId='+encodeURIComponent(r.id))}><ClipboardCheck size={16}/>Открыть инспекцию</button></div>}
  </section>;
