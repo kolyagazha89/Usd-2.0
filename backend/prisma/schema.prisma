@@ -25,6 +25,7 @@ model Role {
 }
 
 model User {
+  nationalCorrectionDossiers CountryOfficialCorrectionRevision[]
   countryJudgeV2MeasurementActors CountryJudgeMeasurementCandidateV2[] @relation("CountryJudgeMeasurementV2Actor")
   countryJudgeV2MeasurementSubjects CountryJudgeMeasurementCandidateV2[] @relation("CountryJudgeMeasurementV2Subject")
   sandboxPaidCancellations MarketSandboxPaidCancellation[]
@@ -883,6 +884,7 @@ model Season {
 }
 
 model Stage {
+  nationalCorrectionDossiers CountryOfficialCorrectionRevision[]
   nationalAdmissionWitnesses CountryNationalAdmissionWitness[]
   id                   String             @id @default(uuid())
   seasonId             String
@@ -1139,6 +1141,7 @@ model StageClass {
 }
 
 model Registration {
+  athleteRepresentationPending AthleteRegistrationRepresentationPending?
   nationalAdmissionWitness CountryNationalAdmissionWitness?
   countryJudgeV2Measurements CountryJudgeMeasurementCandidateV2[]
   regionalMeasurementCandidates RegionalJudgeMeasurementCandidate[]
@@ -1447,6 +1450,7 @@ model RegistrationClassInspection {
 }
 
 model Result {
+  nationalCorrectionDossiers CountryOfficialCorrectionRevision[]
   id                  String            @id @default(uuid())
   registrationId      String
   registrationClassId String
@@ -4684,6 +4688,7 @@ model WikiForumReport {
 }
 
 model CountryPartnerAdminAuthority {
+  nationalCorrectionDossiers CountryOfficialCorrectionRevision[]
   operationId String @id @db.Uuid
   userId String
   actorId String?
@@ -4912,6 +4917,7 @@ model CountryJudgeMeasurementCandidateV2 {
 // Immutable admission evidence independent of staff account/audit erasure.
 // No backfill; helper functions and triggers are migration-owned.
 model CountryNationalAdmissionWitness {
+  athleteRepresentationReceipt AthleteRegistrationRepresentationReceipt?
   feeMutations CountryNationalFeeMutation[]
   registrationId String @id
   stageId String
@@ -5075,4 +5081,119 @@ model CountrySubsequentOfficialProtocolPublication {
   actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:Restrict)
   @@unique([seriesCode,ordinal])
   @@index([actorId])
+}
+
+
+// Internal prospective dossier only; SQL owns immutable sequence, projection,
+// audit and restrictive retention. No public sporting correction projection.
+model CountryOfficialCorrectionRevision {
+ operationId String @id @db.Uuid
+ countryCode String @db.VarChar(2)
+ seriesCode String @db.VarChar(32)
+ generation Int
+ action String @db.VarChar(8)
+ priorOperationId String? @db.Uuid
+ priorReceiptDigest String? @db.Char(64)
+ proposalOperationId String? @unique @db.Uuid
+ stageId String
+ seasonId String
+ resultId String
+ publicationOperationId String @db.Uuid
+ publicationReceiptDigest String @db.Char(64)
+ mainHeadOrdinal Int
+ mainHeadOperationId String @db.Uuid
+ mainHeadReceiptDigest String @db.Char(64)
+ mainHistoryDigest String @db.Char(64)
+ measurementOperationId String @db.Uuid
+ measurementReceiptDigest String @db.Char(64)
+ classId String
+ unit String @db.VarChar(3)
+ originalValue String @db.VarChar(11)
+ proposedValue String @db.VarChar(11)
+ reason String @db.VarChar(240)
+ reasonDigest String @db.Char(64)
+ proposalEvidenceDigest String @db.Char(64)
+ approvalMode String @db.VarChar(24)
+ policyEvidenceDigest String @db.Char(64)
+ policyDigest String @db.Char(64)
+ legalEvidenceDigest String @db.Char(64)
+ legalVersion String @db.VarChar(160)
+ protocolVersion String @db.VarChar(160)
+ rulesRevision String @db.VarChar(160)
+ releaseSha String @db.Char(40)
+ actorId String
+ grantOperationId String @db.Uuid
+ grantReceiptDigest String @db.Char(64)
+ hypothesisDigest String @db.Char(64)
+ previewPlanDigest String @db.Char(64)
+ projection Json
+ projectionDigest String @db.Char(64)
+ requestDigest String @db.Char(64)
+ receiptDigest String @db.Char(64)
+ createdAt DateTime @db.Timestamptz(3)
+ prior CountryOfficialCorrectionRevision? @relation("CorrectionDossierPrior",fields:[priorOperationId],references:[operationId],onDelete:Restrict,onUpdate:Restrict)
+ successors CountryOfficialCorrectionRevision[] @relation("CorrectionDossierPrior")
+ proposal CountryOfficialCorrectionRevision? @relation("CorrectionDossierProposal",fields:[proposalOperationId],references:[operationId],onDelete:Restrict,onUpdate:Restrict)
+ approval CountryOfficialCorrectionRevision? @relation("CorrectionDossierProposal")
+ stage Stage @relation(fields:[stageId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ result Result @relation(fields:[resultId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ actor User @relation(fields:[actorId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ grant CountryPartnerAdminAuthority @relation(fields:[grantOperationId],references:[operationId],onDelete:Restrict,onUpdate:Restrict)
+ @@unique([seriesCode,generation])
+ @@index([actorId])
+ @@index([stageId])
+ @@index([grantOperationId])
+ @@index([resultId])
+ @@index([priorOperationId])
+}
+
+
+// Internal, transaction-only insertion snapshot; no rows may survive commit.
+model AthleteRegistrationRepresentationPending {
+  registrationId String @id
+  transactionId String
+  stageId String
+  seasonId String
+  seasonYear Int
+  seriesCode String @db.VarChar(32)
+  hostCountryCode String @db.VarChar(2)
+  participantDigest String @db.Char(64)
+  representedCountryCode String @db.VarChar(2)
+  declarationRevision String @db.Uuid
+  declaredAt DateTime @db.Timestamptz(3)
+  registeredAt DateTime @db.Timestamptz(3)
+  capturedAt DateTime @db.Timestamptz(3)
+  capturePolicyDigest String @db.Char(64)
+  retentionPolicyDigest String @db.Char(64)
+  captureConsentVersion String @db.VarChar(160)
+  privacyConsentVersion String @db.VarChar(160)
+  releaseSha String @db.Char(40)
+  registration Registration @relation(fields:[registrationId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+}
+
+// Explicit owner-declared representation at a new national self registration.
+// SQL owns the insertion, immutable receipt, and same-transaction proof checks.
+model AthleteRegistrationRepresentationReceipt {
+  registrationId String @id
+  version Int
+  stageId String
+  seasonId String
+  seasonYear Int
+  seriesCode String @db.VarChar(32)
+  hostCountryCode String @db.VarChar(2)
+  participantDigest String @db.Char(64)
+  representedCountryCode String @db.VarChar(2)
+  declarationRevision String @db.Uuid
+  declaredAt DateTime @db.Timestamptz(3)
+  registeredAt DateTime @db.Timestamptz(3)
+  capturedAt DateTime @db.Timestamptz(3)
+  capturePolicyDigest String @db.Char(64)
+  retentionPolicyDigest String @db.Char(64)
+  captureConsentVersion String @db.VarChar(160)
+  privacyConsentVersion String @db.VarChar(160)
+  releaseSha String @db.Char(40)
+  admissionReceiptDigest String @db.Char(64)
+  receiptDigest String @db.Char(64)
+  admission CountryNationalAdmissionWitness @relation(fields:[registrationId],references:[registrationId],onDelete:Restrict,onUpdate:Restrict)
+  @@index([stageId,registrationId],map:"AthleteRegistrationRepresentationReceipt_stageId_idx")
 }

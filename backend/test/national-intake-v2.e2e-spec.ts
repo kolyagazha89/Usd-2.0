@@ -1,3 +1,5 @@
+import type {Prisma} from '../src/generated/prisma/client';
+import {registerNationalSelfWithRepresentationEvidence,readHistoricalRegistrationRepresentation,readStageRegistrationRepresentationEvidence} from '../src/competition-contexts/athlete-registration-representation';
 import {readStageCancellationReconciliation} from '../src/competition-contexts/stage-cancellation-reconciliation';
 import {readCountryNationalCancellationEvidence} from '../src/competition-contexts/country-national-cancellation-evidence';
 import {readNationalFeeSportReconciliationHold} from '../src/entry-fees/national-fee-sport-reconciliation';
@@ -5,7 +7,7 @@ import {recordNationalFeeMutation} from '../src/entry-fees/national-fee-correcti
 import {readNationalFeeCorrectionPreview,planNationalFeeCorrectionPreview} from '../src/entry-fees/national-fee-correction-snapshot';
 import type {NationalFeeRequest} from '../src/entry-fees/national-fee-correction-plan';
 import {NationalIntakeV2Controller,NationalIntakeSelfV2Controller} from '../src/competition-contexts/national-intake-v2.controller';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -179,6 +181,109 @@ suite('national intake v2 actual HTTP/auth/PG18',()=>{
    expect(actual.find(x=>x.classId===extraBassClasses[1])?.number.isPrimary).toBe(false);
    expect(new Set(actual.map(x=>x.numberId)).size).toBe(2);expect(await db.entryFeeReceipt.count()).toBe(0);
  });
+ const representationTest=process.env.USD_ATHLETE_REPRESENTATION_CAPTURE_TEST==='1'?it:it.skip;
+ representationTest('captures explicit future national self representation from the exact registration insert; no retroactive or public authority',async()=>{
+   const keys=['USD_ATHLETE_REPRESENTATION_CAPTURE','USD_ATHLETE_REPRESENTATION_CAPTURE_RELEASE_SHA','USD_ATHLETE_REPRESENTATION_CAPTURE_POLICY_SHA256'] as const;
+   const priorEnv=Object.fromEntries(keys.map(k=>[k,process.env[k]]));
+   const repPerson='representation-fixture-private-person',repOwner='representation-fixture-private-owner';
+   const now=new Date(),declRev=randomUUID();
+   await db.participant.create({data:{id:repPerson,firstName:'Synthetic',lastName:'Rep',birthDate:new Date('1991-01-01')}});
+   await db.user.create({data:{id:repOwner,email:repOwner+'@example.invalid',passwordHash:await bcrypt.hash(password,4),role:'PARTICIPANT',participantId:repPerson,emailVerifiedAt:now,privacyConsentAt:now,privacyConsentVersion:'privacy-vfixture-v1',termsAcceptedAt:now,termsVersion:'terms-vfixture-v1',protocolConsentAt:now,protocolConsentVersion:'protocol-vfixture-v1@legal-document-officialProtocolConsent-fixture'}});
+   await db.athleteCountryRepresentation.create({data:{participantId:repPerson,userId:repOwner,countryCode:'KZ',revision:declRev,declaredAt:new Date(now.getTime()-2000)}});
+   await login(repOwner);
+   const cred={...correctionCred(repOwner),user:{...correctionCred(repOwner).user,participantId:repPerson}};
+   const makeInput=async(id:string)=>{
+    await db.car.create({data:{id,participantId:repPerson,brand:'Synthetic',model:'Rep car',registrationNumber:'PRIVATE-REP-'+id}});
+    const cfg=await db.carConfiguration.create({data:{carId:id,name:'Synthetic rep configuration',versions:{create:{version:1}}},include:{versions:true}});
+    const input={...quoteBody,participantId:repPerson,carId:id,classIds:[quoteBody.classIds[0]],configurationVersionId:cfg.versions[0].id};
+    const q=(await auth(req().post(self+'/quote'),repOwner).send(input).expect(200)).body;
+    return {...input,operationId:randomUUID(),quoteDigest:q.quoteDigest,rulesAccepted:true};
+   };
+   const ordinary=await makeInput('rep-ordinary-car'),captured=await makeInput('rep-captured-car');
+   const scope=(registrationId:string)=>({registrationId,stageId:event,seasonId:season,seriesCode:'USD_BY',hostCountryCode:'BY',year:new Date().getUTCFullYear()});
+   const read=(target=scope(captured.operationId))=>db.$transaction(async tx=>{await tx.$executeRaw`SET TRANSACTION READ ONLY`;return readHistoricalRegistrationRepresentation(tx,target);},{isolationLevel:'RepeatableRead'});
+   const policyFile=join(metadataDir!,'usd-athlete-representation-capture-policy.json');
+   const policy={version:1,releaseRevision:release,purpose:'PRIVATE_EVENT_REPRESENTATION_CAPTURE_ONLY',decision:'APPROVED',stageId:event,seasonId:season,seasonYear:new Date().getUTCFullYear(),seriesCode:'USD_BY',hostCountryCode:'BY',captureConsentVersion:'synthetic-event-representation-v1',privacyConsentVersion:'privacy-vfixture-v1',retentionPolicyDigest:'d'.repeat(64)};
+   const bytes=JSON.stringify(policy),policyDigest=createHash('sha256').update(bytes).digest('hex');
+   const affirmation={affirmed:true,representedCountryCode:'KZ',expectedDeclarationRevision:declRev,expectedPolicyDigest:policyDigest,captureConsentVersion:policy.captureConsentVersion};
+   try{
+    for(const k of keys)delete process.env[k];
+    await expect(registerNationalSelfWithRepresentationEvidence(db,cred,captured,affirmation)).rejects.toMatchObject({status:503});
+    expect(await db.registration.findUnique({where:{id:captured.operationId}})).toBeNull();
+    writeFileSync(policyFile,bytes);process.env[keys[0]]='national-self-registration-v1';process.env[keys[1]]=release;process.env[keys[2]]=policyDigest;
+    // Ordinary HTTP remains ordinary even when an independent dormant capture
+    // policy exists and the owner has a current declaration.
+    await auth(req().post(self+'/register'),repOwner).send(ordinary).expect(200);
+    expect(await read(scope(ordinary.operationId))).toMatchObject({status:'HOLD_NO_EVENT_REPRESENTATION_RECEIPT',evidence:null});
+    await expect(registerNationalSelfWithRepresentationEvidence(db,cred,ordinary,affirmation)).rejects.toMatchObject({status:409});
+    expect(await db.athleteRegistrationRepresentationReceipt.count()).toBe(0);
+    await expect(registerNationalSelfWithRepresentationEvidence(db,cred,captured,{...affirmation,affirmed:false})).rejects.toMatchObject({status:400});
+    await expect(registerNationalSelfWithRepresentationEvidence(db,cred,captured,{...affirmation,expectedPolicyDigest:'f'.repeat(64)})).rejects.toMatchObject({status:409});
+    await expect(registerNationalSelfWithRepresentationEvidence(db,correctionCred(a),captured,affirmation)).rejects.toMatchObject({status:403});
+    await expect(registerNationalSelfWithRepresentationEvidence(db,cred,captured,{...affirmation,expectedDeclarationRevision:randomUUID()})).rejects.toBeDefined();
+    expect(await db.registration.findUnique({where:{id:captured.operationId}})).toBeNull();
+    expect(await db.athleteRegistrationRepresentationPending.count()).toBe(0);
+    const result=await registerNationalSelfWithRepresentationEvidence(db,cred,captured,affirmation);
+    expect(result.registration).toMatchObject({registrationId:captured.operationId,replayed:false,paymentAuthorized:false});
+    expect(result.representationReceipt).toMatchObject({status:'EVIDENCE_RECORDED',capturePolicyPinnedAtWrite:true,qualificationAuthorized:false,publicRepresentationAuthorized:false,awardAuthorized:false});
+    const history=await read();expect(history).toMatchObject({status:'EVENT_REPRESENTATION_EVIDENCE_VERIFIED',evidence:{representedCountryCode:'KZ',declarationRevision:declRev,capturePolicyDigest:policyDigest,receiptDigest:result.representationReceipt.receiptDigest},capturePolicyApprovalProven:false,actualEventParticipationProven:false,identityOrCitizenshipProven:false,qualificationAuthorized:false,publicRepresentationAuthorized:false,awardAuthorized:false});
+    const admission=await db.countryNationalAdmissionWitness.findUniqueOrThrow({where:{registrationId:captured.operationId}});
+    expect(history.evidence?.admissionReceiptDigest).toBe(admission.receiptDigest);
+    expect(JSON.stringify(history)).not.toContain(repOwner);expect(JSON.stringify(history)).not.toContain(repPerson);
+    expect(await db.athleteRegistrationRepresentationPending.count()).toBe(0);expect(await db.athleteRegistrationRepresentationReceipt.count()).toBe(1);
+    const readCoverage=()=>db.$transaction(async tx=>{await tx.$executeRaw`SET TRANSACTION READ ONLY`;return readStageRegistrationRepresentationEvidence(tx,{stageId:event,seasonId:season,seriesCode:'USD_BY',hostCountryCode:'BY',countryCode:'BY',year:policy.seasonYear});},{isolationLevel:'RepeatableRead'});
+    const coverage=await readCoverage();
+    expect(coverage).toMatchObject({status:'HOLD_POLICY_ARCHIVE_AND_QUALIFICATION_RULES',activeRegistrationReceiptEvidence:1,activeRegistrationsWithoutReceipt:coverage.activeRegistrations-1,capturePolicyApprovalProven:false,actualEventParticipationProven:false,qualificationAuthorized:false});
+    expect(JSON.stringify(coverage)).not.toContain(captured.operationId);expect(JSON.stringify(coverage)).not.toContain(repOwner);
+    // Transaction-local markers are cleared before an unrelated ordinary V2
+    // admission, even while the independently pinned test policy stays set.
+    const laterOrdinary=await makeInput('rep-later-ordinary-car');
+    await auth(req().post(self+'/register'),repOwner).send(laterOrdinary).expect(200);
+    expect(await read(scope(laterOrdinary.operationId))).toMatchObject({status:'HOLD_NO_EVENT_REPRESENTATION_RECEIPT'});
+    expect((await readCoverage()).activeRegistrationReceiptEvidence).toBe(1);
+    // If the actual V2 intake transaction aborts after finalizing the receipt,
+    // both the registration/admission and representation evidence roll back.
+    const abort=await makeInput('rep-rollback-car');
+    const failingTransaction=async<T>(run:(tx:Prisma.TransactionClient)=>Promise<T>,options?:{maxWait?:number;timeout?:number;isolationLevel?:Prisma.TransactionIsolationLevel})=>db.$transaction(async tx=>{
+     await run(tx);
+     expect(await tx.athleteRegistrationRepresentationReceipt.findUnique({where:{registrationId:abort.operationId}})).not.toBeNull();
+     throw Error('fixture rollback after actual representation capture');
+    },options);
+    await expect(registerNationalSelfWithRepresentationEvidence({$transaction:failingTransaction as PrismaService['$transaction']},cred,abort,affirmation)).rejects.toThrow('fixture rollback after actual representation capture');
+    expect(await db.registration.findUnique({where:{id:abort.operationId}})).toBeNull();
+    expect(await db.countryNationalAdmissionWitness.findUnique({where:{registrationId:abort.operationId}})).toBeNull();
+    expect(await db.athleteRegistrationRepresentationReceipt.count()).toBe(1);
+    expect(await db.athleteRegistrationRepresentationPending.count()).toBe(0);
+    // A forged raw intent alone can neither finish a historical receipt nor
+    // leave a pending marker behind: the actual new admission is mandatory.
+    const unfinished=await makeInput('rep-unfinished-car');
+    const original=await db.registration.findUniqueOrThrow({where:{id:captured.operationId}});
+    const intent={version:1,registrationId:unfinished.operationId,participantId:repPerson,actorId:repOwner,stageId:event,seasonId:season,seasonYear:policy.seasonYear,seriesCode:'USD_BY',hostCountryCode:'BY',representedCountryCode:'KZ',declarationRevision:declRev,capturePolicyDigest:'e'.repeat(64),retentionPolicyDigest:policy.retentionPolicyDigest,captureConsentVersion:policy.captureConsentVersion,privacyConsentVersion:policy.privacyConsentVersion,releaseSha:release};
+    await expect(db.$transaction(async tx=>{
+     await tx.$queryRaw`SELECT set_config('usd.athlete_rep_capture_intent',${JSON.stringify(intent)},true)`;
+     await tx.registration.create({data:{id:unfinished.operationId,stageId:event,participantId:repPerson,carId:unfinished.carId,configurationVersionId:unfinished.configurationVersionId,configurationSnapshot:{},participantNumber:999,source:'PRE_REGISTRATION',rulesAcceptedAt:new Date(),rulesVersion:original.rulesVersion,privacyConsentAt:original.privacyConsentAt,privacyConsentVersion:original.privacyConsentVersion,termsAcceptedAt:original.termsAcceptedAt,termsVersion:original.termsVersion,protocolConsentAt:original.protocolConsentAt,protocolConsentVersion:original.protocolConsentVersion,consentCapturedByUserId:repOwner}});
+     expect(await tx.athleteRegistrationRepresentationPending.findUnique({where:{registrationId:unfinished.operationId}})).not.toBeNull();
+    },{isolationLevel:'ReadCommitted'})).rejects.toBeDefined();
+    expect(await db.registration.findUnique({where:{id:unfinished.operationId}})).toBeNull();
+    expect(await db.athleteRegistrationRepresentationPending.count()).toBe(0);
+    await expect(read({...scope(captured.operationId),hostCountryCode:'KZ'})).rejects.toMatchObject({status:409});
+    await expect(read({...scope(captured.operationId),year:policy.seasonYear+1})).rejects.toMatchObject({status:409});
+    await expect(db.$transaction(tx=>readHistoricalRegistrationRepresentation(tx,scope(captured.operationId)),{isolationLevel:'RepeatableRead'})).rejects.toMatchObject({status:409});
+    const coverageBeforeMutable=await readCoverage();
+    await db.athleteCountryRepresentation.update({where:{participantId:repPerson},data:{countryCode:'RU',revision:randomUUID(),declaredAt:new Date()}});
+    expect(await read()).toEqual(history);expect(await readCoverage()).toEqual(coverageBeforeMutable);
+    expect((await registerNationalSelfWithRepresentationEvidence(db,cred,captured,affirmation)).registration.replayed).toBe(true);
+    await db.athleteCountryRepresentation.delete({where:{participantId:repPerson}});expect(await read()).toEqual(history);expect(await readCoverage()).toEqual(coverageBeforeMutable);
+    // Direct pending/receipt SQL cannot manufacture a late historical capture.
+    await expect(db.$executeRaw`INSERT INTO "AthleteRegistrationRepresentationPending"("registrationId") VALUES (${ordinary.operationId})`).rejects.toThrow('representation capture pending state is internal only');
+    await expect(db.$executeRaw`INSERT INTO "AthleteRegistrationRepresentationReceipt"("registrationId") VALUES (${ordinary.operationId})`).rejects.toThrow('representation receipt requires actual admission insert');
+    await expect(db.athleteRegistrationRepresentationReceipt.update({where:{registrationId:captured.operationId},data:{representedCountryCode:'RU'}})).rejects.toBeDefined();
+    await expect(db.athleteRegistrationRepresentationReceipt.delete({where:{registrationId:captured.operationId}})).rejects.toBeDefined();
+    await expect(db.$transaction(async tx=>{await tx.$executeRawUnsafe('TRUNCATE TABLE "AthleteRegistrationRepresentationReceipt"');throw Error('unexpected truncate');})).rejects.toThrow('historical representation receipt immutable');
+    expect(await read()).toEqual(history);
+   }finally{for(const k of keys){if(priorEnv[k]===undefined)delete process.env[k];else process.env[k]=priorEnv[k];}rmSync(policyFile,{force:true});}
+ });
+
  it('close blocks new intake; partner lookup recovers existing registration and exact unpaid balance; concurrent cash/transfer records only once',async()=>{
    await auth(req().post(stages+'/'+event+'/registration-setup'),a).send({operationId:randomUUID(),expectedRevision:openRevision,action:'CLOSE'}).expect(200);
    const lookup=(await auth(req().post(pathV2+'/lookup'),a).send({stageId:event,query:'f'.repeat(48)}).expect(200)).body;
@@ -405,5 +510,6 @@ suite('national intake v2 actual HTTP/auth/PG18',()=>{
    expect(await readNationalFeeSportReconciliationHold(db,correctionCred(a),q)).toMatchObject({status:'HOLD',reason:'PAID_INSPECTION_INVALIDATION_REQUIRES_VERSIONED_DECISION',moneyMovementAuthorized:false});
    expect(await db.countryNationalFeeMutation.count()).toBe(mutations);
  });
+
 
 });
