@@ -128,8 +128,16 @@ describe('future anonymous calendar-only adapter, not full sporting release',()=
   const old=await publicCalendarStages(imported.db,{seriesCode:'USD_BY',seasonId:'season-by'});
   expect(old.items).toMatchObject([{id:stage.id,status:'COMPLETED'}]);
   const direct=make();direct.tx.stage.findMany.mockResolvedValueOnce([{...stage,status:'COMPLETED'}]);
-  direct.tx.$queryRaw.mockResolvedValueOnce([{id:stage.id,startsAt:'2091-02-01T09:00:00.000Z'}]).mockResolvedValueOnce([{present:true}]).mockResolvedValueOnce([{stageId:stage.id,operationId:'calendar-fixture'}]).mockResolvedValueOnce([{present:false}]);
+  direct.tx.$queryRaw.mockResolvedValueOnce([{id:stage.id,startsAt:'2091-02-01T09:00:00.000Z'}]).mockResolvedValueOnce([{present:true}]).mockResolvedValueOnce([{stageId:stage.id,operationId:'calendar-fixture'}]).mockResolvedValueOnce([{present:false}]).mockResolvedValueOnce([{present:false}]);
   await expect(publicCalendarStages(direct.db,{seriesCode:'USD_BY',seasonId:'season-by'})).rejects.toMatchObject({status:409,response:{code:'SPORT_CALENDAR_INCONSISTENT'}});
+ });
+ it('maps malformed immutable second protocol proof to the public conflict code without exposing internal history; driver failures still propagate',async()=>{
+  process.env[publicGate]=exactPublicGate;process.env[publicSeries]='USD_BY';
+  const completed=()=>{const f=make();f.tx.stage.findMany.mockResolvedValueOnce([{...stage,status:'COMPLETED'}]);f.tx.$queryRaw.mockResolvedValueOnce([{id:stage.id,startsAt:'2091-02-01T09:00:00.000Z'}]).mockResolvedValueOnce([{present:true}]).mockResolvedValueOnce([{stageId:stage.id,operationId:'calendar-fixture'}]).mockResolvedValueOnce([{present:false}]);return f;};
+  const corrupt=completed();corrupt.tx.$queryRaw.mockResolvedValueOnce([{present:null}]);
+  await expect(publicCalendarStages(corrupt.db,{seriesCode:'USD_BY',seasonId:'season-by'})).rejects.toMatchObject({status:409,response:{code:'SPORT_CALENDAR_INCONSISTENT',message:'Календарь временно недоступен'}});
+  const driver=completed(),failure=new Error('driver failure');driver.tx.$queryRaw.mockRejectedValueOnce(failure);
+  await expect(publicCalendarStages(driver.db,{seriesCode:'USD_BY',seasonId:'season-by'})).rejects.toBe(failure);
  });
  it('allowlist cannot override disabled DB series/country or create fallback',async()=>{
   const {db,tx}=make();process.env[publicGate]=exactPublicGate;process.env[publicSeries]='USD_BY';

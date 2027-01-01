@@ -229,7 +229,13 @@ async function readCalendar(db:Db,{seriesCode,seasonId,cursor}:ReturnType<typeof
   if(schema.length!==1||typeof schema[0].present!=='boolean')throw inconsistent();
   if(schema[0].present){
    const direct=await tx.$queryRaw<{stageId:string;operationId:string}[]>`SELECT "stageId","operationId"::text FROM "CountryPartnerStageCalendarPublication" WHERE "stageId"=ANY(${completed}::text[])`;
-   for(const stage of direct){const terminal=await countryStageTerminalProof(tx,stage.stageId);if(!terminal||terminal.publicationOperationId!==stage.operationId)throw inconsistent();}
+   for(const stage of direct){
+    // Known immutable-proof consistency conflicts are public calendar errors,
+    // not internal history diagnostics. Unexpected driver failures propagate.
+    let terminal:Awaited<ReturnType<typeof countryStageTerminalProof>>;
+    try{terminal=await countryStageTerminalProof(tx,stage.stageId);}catch(cause){if(cause instanceof ConflictException)throw inconsistent();throw cause;}
+    if(!terminal||terminal.publicationOperationId!==stage.operationId)throw inconsistent();
+   }
   }
  }
  const page=rows.map(row=>stageProjection(row,seriesCode,seasonId,byId.get(row.id)!)),items=page.slice(0,limit),last=items.at(-1);

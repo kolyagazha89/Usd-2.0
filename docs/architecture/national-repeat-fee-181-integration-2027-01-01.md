@@ -15,3 +15,5 @@ PG18.7 fresh clone of exact 179, staged 180→181, prior migration checksums and
 ## Не завершено / не включать
 
 No third and subsequent repeat protocol; no equal-score policy, BassRace, national/international finals/qualification, class revision or post-inspection correction/official sanctions, cancellation-aware publication, production erasure/anonymization decision, full local/online venue writer handback, or regional activation. No invented documents, no public API or payment provider. Review legal and sport policies after holidays per owner, validate release/restore/UTC on isolated production-like copy, confirm actual product lifecycle before publishing.
+
+Full backend regression also caught a public-calendar error response mismatch after adding the second immutable receipt reader. The public projection now preserves its existing `SPORT_CALENDAR_INCONSISTENT` code on known terminal-proof conflicts, without exposing internal history diagnostics; unrelated driver failures still propagate. Tests reproduce missing/invalid second schema proof and distinguish driver failure. No change to result or publication authority.
