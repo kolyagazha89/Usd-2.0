@@ -1,5 +1,6 @@
 import type {Prisma} from '../src/generated/prisma/client';
 import {registerNationalSelfWithRepresentationEvidence,readHistoricalRegistrationRepresentation,readStageRegistrationRepresentationEvidence} from '../src/competition-contexts/athlete-registration-representation';
+import {readInternationalFinalRepresentationLinkEvidence} from '../src/competition-contexts/final-representation-link-evidence';
 import {readStageCancellationReconciliation} from '../src/competition-contexts/stage-cancellation-reconciliation';
 import {readCountryNationalCancellationEvidence} from '../src/competition-contexts/country-national-cancellation-evidence';
 import {readNationalFeeSportReconciliationHold} from '../src/entry-fees/national-fee-sport-reconciliation';
@@ -511,5 +512,98 @@ suite('national intake v2 actual HTTP/auth/PG18',()=>{
    expect(await db.countryNationalFeeMutation.count()).toBe(mutations);
  });
 
+
+
+ representationTest('links a real national receipt to the exact shared participant row in an international final without authorizing qualification',async()=>{
+   const saved=await db.athleteRegistrationRepresentationReceipt.findFirstOrThrow({where:{stageId:event}});
+   const sourceReg=await db.registration.findUniqueOrThrow({where:{id:saved.registrationId}});
+   const ordinary=await db.registration.findFirstOrThrow({where:{stageId:event,participantId:sourceReg.participantId,id:{not:saved.registrationId}}});
+   const otherReg=await db.registration.findUniqueOrThrow({where:{id:op}});
+   const sourceScope={stageId:event,seasonId:season,seriesCode:'USD_BY',countryCode:'BY',hostCountryCode:'BY',year:saved.seasonYear};
+   const finalScope={stageId:'rep-link-final',seasonId:intSeason,seriesCode:'INT',countryCode:null,hostCountryCode:'RU',year:2093} as const;
+   await db.stage.create({data:{id:finalScope.stageId,seasonId:finalScope.seasonId,stageNumber:1,name:'Synthetic international final',date:new Date('2093-08-01T12:00:00Z'),hostCountryCode:finalScope.hostCountryCode,status:'DRAFT',metadata:{create:{kind:'FINAL'}}}});
+   await db.seasonEligibleCountry.create({data:{seasonId:finalScope.seasonId,countryCode:'KZ'}});
+   const classId=quoteBody.classIds[0] as string;
+   await db.stageClass.create({data:{stageId:finalScope.stageId,classId}});
+   const addFinal=async(id:string,number:number,source:Pick<typeof sourceReg,'participantId'|'carId'|'configurationVersionId'>,registeredAt=new Date(saved.capturedAt.getTime()+1000))=>{
+    await db.registration.create({data:{id,stageId:finalScope.stageId,participantId:source.participantId,carId:source.carId,configurationVersionId:source.configurationVersionId,configurationSnapshot:{},participantNumber:number,registeredAt,source:'PRE_REGISTRATION'}});
+    await db.registrationNumber.create({data:{id,registrationId:id,stageId:finalScope.stageId,number,isPrimary:true}});
+    await db.registrationClass.create({data:{id,registrationId:id,classId,numberId:id}});
+   };
+   const same='rep-link-final-private-same',other='rep-link-final-private-other',alias='rep-link-final-private-alias';
+   await addFinal(same,11,sourceReg);await addFinal(other,12,otherReg);
+   await db.participant.create({data:{id:'rep-link-alias-participant',firstName:'Synthetic alias',lastName:'Fixture'}});
+   await db.car.create({data:{id:'rep-link-alias-car',participantId:'rep-link-alias-participant',brand:'Synthetic',model:'Aliased car',registrationNumber:'PRIVATE-REP-ALIAS'}});
+   const cfg=await db.carConfiguration.create({data:{carId:'rep-link-alias-car',name:'Synthetic alias configuration',versions:{create:{version:1}}},include:{versions:true}});
+   await addFinal(alias,13,{participantId:'rep-link-alias-participant',carId:'rep-link-alias-car',configurationVersionId:cfg.versions[0].id});
+   await db.participantMergeRedirect.create({data:{sourceId:'rep-link-alias-participant',targetId:sourceReg.participantId,mergedByUserId:admin,recovery:{}}});
+   const input={final:finalScope,source:sourceScope,finalRegistrationId:same,sourceRegistrationId:saved.registrationId};
+   const read=(target:unknown=input)=>db.$transaction(async tx=>{await tx.$executeRaw`SET TRANSACTION READ ONLY`;return readInternationalFinalRepresentationLinkEvidence(tx,target);},{isolationLevel:'RepeatableRead'});
+   const frozen=await read();
+   expect(frozen).toMatchObject({status:'HOLD',capability:'INTERNAL_INTERNATIONAL_FINAL_REPRESENTATION_LINK_EVIDENCE',
+    linkage:'EXACT_SHARED_PARTICIPANT_ROW',finalRegistrationStatus:'ACTIVE',sourceRegistrationStatus:'ACTIVE',
+    sourceReceiptStatus:'EVENT_REPRESENTATION_EVIDENCE_VERIFIED',sourceReceiptCountryCoverage:'CONFIGURED_REGISTRY_READY',
+    chronology:'CAPTURE_NO_LATER_THAN_FINAL_REGISTRATION',sourceAndFinalSeasonYearMatch:saved.seasonYear===finalScope.year,
+    sourceCapturePolicyApprovalProven:false,sourceSportParticipationProven:false,finalHistoricalRepresentationProven:false,crossEventIdentityProven:false,aliasIdentityResolutionPerformed:false,sourceSelectionCompletenessProven:false,
+    qualificationAuthorized:false,admissionAuthorized:false,publishAuthorized:false,awardAuthorized:false,exclusionAuthorized:false,moneyMovementAuthorized:false});
+   expect(frozen.contextDigest).toMatch(/^[a-f0-9]{64}$/);expect(await read()).toEqual(frozen);
+   expect(frozen.blockingReasons).toEqual(expect.arrayContaining(['FINAL_REPRESENTATION_HISTORY_MISSING','SOURCE_CAPTURE_POLICY_ARCHIVE_REQUIRED','SOURCE_SPORT_PARTICIPATION_NOT_PROVEN','CROSS_EVENT_IDENTITY_POLICY_MISSING','APPROVED_QUALIFICATION_RULES_MISSING','FINAL_OPERATION_AUTHORITY_MISSING']));
+   for(const secret of [saved.registrationId,saved.receiptDigest,saved.admissionReceiptDigest,sourceReg.participantId,same,alias,other])expect(JSON.stringify(frozen)).not.toContain(secret);
+   const noReceipt=await read({...input,sourceRegistrationId:ordinary.id});
+   expect(noReceipt).toMatchObject({linkage:'EXACT_SHARED_PARTICIPANT_ROW',sourceReceiptStatus:'HOLD_NO_EVENT_REPRESENTATION_RECEIPT',sourceReceiptCountryCoverage:'UNKNOWN',chronology:'UNKNOWN'});
+   expect(noReceipt.contextDigest).not.toBe(frozen.contextDigest);
+   const unrelated=await read({...input,finalRegistrationId:other});
+   expect(unrelated).toMatchObject({linkage:'DIFFERENT_PARTICIPANT_ROWS',sourceReceiptCountryCoverage:'UNKNOWN',crossEventIdentityProven:false});
+   const merged=await read({...input,finalRegistrationId:alias});
+   expect(merged).toMatchObject({linkage:'MERGED_SOURCE_ROW_REQUIRES_RECONCILIATION',sourceReceiptCountryCoverage:'UNKNOWN',crossEventIdentityProven:false});
+   await expect(read({...input,finalRegistrationId:ordinary.id})).rejects.toMatchObject({status:409});
+   await expect(read({...input,sourceRegistrationId:other})).rejects.toMatchObject({status:409});
+   await expect(read({...input,finalRegistrationId:sourceReg.id})).rejects.toMatchObject({status:400});
+   await expect(read({...input,source:{...sourceScope,seriesCode:'KZ',countryCode:'KZ',hostCountryCode:'KZ'}})).rejects.toMatchObject({status:409});
+   await expect(read({...input,final:{...finalScope,seriesCode:'KZ',countryCode:'KZ',hostCountryCode:'KZ'}})).rejects.toMatchObject({status:400});
+   await expect(read({...input,qualificationAuthorized:true})).rejects.toMatchObject({status:400});
+   await expect(db.$transaction(tx=>readInternationalFinalRepresentationLinkEvidence(tx,input),{isolationLevel:'RepeatableRead'})).rejects.toMatchObject({status:409});
+   await expect(db.$transaction(async tx=>{await tx.$executeRaw`SET TRANSACTION READ ONLY`;return readInternationalFinalRepresentationLinkEvidence(tx,input);},{isolationLevel:'ReadCommitted'})).rejects.toMatchObject({status:409});
+   // The actual capture declared KZ during a BY-hosted stage and the final is
+   // RU-hosted. Only the captured country matters, never either host or a
+   // subsequent current declaration.
+   const owner=await db.user.findFirstOrThrow({where:{participantId:sourceReg.participantId}});
+   await db.athleteCountryRepresentation.create({data:{participantId:sourceReg.participantId,userId:owner.id,countryCode:'BY',revision:randomUUID(),declaredAt:new Date()}});
+   const changed=await read();expect(changed).toMatchObject({sourceReceiptCountryCoverage:'CONFIGURED_REGISTRY_READY',finalHistoricalRepresentationProven:false});
+   expect(changed.contextDigest).not.toBe(frozen.contextDigest);
+   await db.athleteCountryRepresentation.delete({where:{participantId:sourceReg.participantId}});
+   expect(await read()).toEqual(frozen);
+   await db.seasonEligibleCountry.delete({where:{seasonId_countryCode:{seasonId:finalScope.seasonId,countryCode:'KZ'}}});
+   await db.seasonEligibleCountry.create({data:{seasonId:finalScope.seasonId,countryCode:'BY'}});
+   expect(await read()).toMatchObject({sourceReceiptCountryCoverage:'OUTSIDE_CONFIGURED_COUNTRIES',qualificationAuthorized:false});
+   await db.seasonEligibleCountry.delete({where:{seasonId_countryCode:{seasonId:finalScope.seasonId,countryCode:'BY'}}});
+   await db.seasonEligibleCountry.create({data:{seasonId:finalScope.seasonId,countryCode:'KZ'}});
+   await db.country.update({where:{code:'KZ'},data:{isEnabled:false}});
+   expect(await read()).toMatchObject({sourceReceiptCountryCoverage:'CONFIGURED_REGISTRY_NOT_READY',qualificationAuthorized:false});
+   await db.country.update({where:{code:'KZ'},data:{isEnabled:true}});
+   await db.registration.update({where:{id:same},data:{registeredAt:new Date(saved.capturedAt.getTime()-1000)}});
+   expect(await read()).toMatchObject({chronology:'FINAL_REGISTRATION_PRECEDES_CAPTURE',qualificationAuthorized:false});
+   await db.registration.update({where:{id:same},data:{registeredAt:new Date(saved.capturedAt.getTime()+1000),status:'CANCELLED',participantNumber:-11}});
+   expect(await read()).toMatchObject({finalRegistrationStatus:'CANCELLED',sourceReceiptStatus:'EVENT_REPRESENTATION_EVIDENCE_VERIFIED',qualificationAuthorized:false});
+   await db.registration.update({where:{id:same},data:{status:'ACTIVE',participantNumber:11}});
+   expect(await read()).toEqual(frozen);
+   const before=await created(),mutations=await db.countryNationalFeeMutation.count(),audit=await db.auditLog.count();
+   await read();expect(await created()).toEqual(before);expect(await db.countryNationalFeeMutation.count()).toBe(mutations);expect(await db.auditLog.count()).toBe(audit);
+   expect(await db.athleteRegistrationRepresentationReceipt.count()).toBe(1);
+   expect(await db.athleteRegistrationRepresentationPending.count()).toBe(0);
+   expect(await db.result.count()).toBe(0);expect(await db.record.count()).toBe(0);expect(await db.seasonClassification.count()).toBe(0);
+   if(process.env.USD_NATIONAL_FEE_MUTATION_TEST==='1'){
+    // A real versioned zero-balance cancellation retains the source receipt,
+    // but no longer describes an active registration. Reconciliation is not
+    // exclusion policy, and the historical capture itself remains immutable.
+    const preview=await readNationalFeeCorrectionPreview(db,correctionCred(a),{stageId:event,registrationId:sourceReg.id,operationId:randomUUID()});
+    const result=await recordNationalFeeMutation(db,correctionCred(a),mutationInput(preview,{kind:'CANCEL'}));
+    expect(result).toMatchObject({status:'RECORDED',beforeNetMinor:'0',afterNetMinor:'0',moneyMovementAuthorized:false});
+    const cancelled=await read();expect(cancelled).toMatchObject({sourceRegistrationStatus:'CANCELLED',sourceReceiptStatus:'EVENT_REPRESENTATION_EVIDENCE_VERIFIED',sourceReceiptCountryCoverage:'CONFIGURED_REGISTRY_READY',qualificationAuthorized:false,exclusionAuthorized:false});
+    expect(cancelled.blockingReasons).toContain('SOURCE_REGISTRATION_NOT_ACTIVE');
+    expect(cancelled.contextDigest).not.toBe(frozen.contextDigest);
+    expect(await db.athleteRegistrationRepresentationReceipt.findUnique({where:{registrationId:saved.registrationId}})).toEqual(saved);
+   }
+ });
 
 });

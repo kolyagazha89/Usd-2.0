@@ -5,6 +5,7 @@ import {Client,Pool} from 'pg';
 import {isBassRaceClass} from '../src/common/bassrace-class';
 import {makeNativeSignedVenueFixture,actualWires} from './fixtures/venue-national-fee-native-signed.mjs';
 import {prepareVenueNationalFeeCentralSnapshotV2,attestVenueNationalFeeCentralPreparationV2} from '../scripts/venue-sync/venue-national-fee-central-preparation-v2.mjs';
+import {checkVenueNationalFeePreparationPossessionV2} from '../scripts/venue-sync/venue-national-fee-possession-v2.mjs';
 import {venueFeeSignerFingerprint} from '../scripts/venue-sync/venue-fee-signature-v2.mjs';
 import {readVenueFeeManifestV2} from '../scripts/venue-sync/venue-fee-manifest-v2.mjs';
 import {checkVenueNationalFeeReturnEvidenceV2,checkVenueNationalFeeReturnNativeEvidenceV2} from '../scripts/venue-sync/venue-national-fee-return-evidence-v2.mjs';
@@ -216,7 +217,7 @@ suite('venue national signed return evidence against actual HTTP admission and P
  const ordered=(v:unknown):string=>v===null||typeof v!=='object'?JSON.stringify(v):Array.isArray(v)?'['+v.map(ordered).join(',')+']':'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+ordered((v as Record<string,unknown>)[k])).join(',')+'}';
  const frame=(purpose:string,b:Buffer)=>{const n=Buffer.alloc(4);n.writeUInt32BE(b.length);return Buffer.concat([Buffer.from('USD\0'+purpose+'\0schema=1\0Ed25519\0','ascii'),n,b]);};
  const intentPurpose='USD_VENUE_NATIONAL_LEASE_PREPARATION_INTENT_V2',attestationPurpose='USD_VENUE_NATIONAL_CENTRAL_PREPARATION_ONLY_V2';
- let proposedRequest:any,proposal:any,intent:any,syntheticReturn:any;
+ let proposedRequest:any,proposal:any,intent:any,syntheticReturn:any,attestedProposal:any;
  const withRead=async<T>(fn:(client:Client)=>Promise<T>,mode='REPEATABLE READ',readOnly=true)=>{
   const client=new Client({connectionString:process.env.DATABASE_URL});await client.connect();
   try{await client.query('BEGIN ISOLATION LEVEL '+mode+(readOnly?' READ ONLY':' READ WRITE'));await client.query("SET LOCAL statement_timeout='5s'");await client.query("SET LOCAL TIME ZONE 'UTC'");return await fn(client);}finally{await client.query('ROLLBACK');await client.end();}
@@ -237,7 +238,7 @@ suite('venue national signed return evidence against actual HTTP admission and P
    expect(proposal).toMatchObject({registrationCount:3,leaseIssued:false,deviceEnrolled:false,exportAuthorized:false,applyAuthorized:false,ackAuthorized:false,handbackAuthorized:false});
    expect(proposal).not.toHaveProperty('manifestWire');
    intent=intentFor();
-   const attested=await withRead(client=>attest(client));
+   const attested=await withRead(client=>attest(client));attestedProposal=attested;
    expect(attested.unsignedManifestWire).toEqual(proposal.unsignedManifestWire);
    expect(verify(null,frame(attestationPurpose,attested.attestationWire),central.publicKey,attested.attestationSignature)).toBe(true);
    expect(JSON.parse(attested.attestationWire.toString())).toMatchObject({purpose:attestationPurpose,manifestSha256:proposal.manifestSha256,leaseIssued:false,moneyMovementAuthorized:false});
@@ -272,6 +273,52 @@ suite('venue national signed return evidence against actual HTTP admission and P
    try{await expect(withRead(client=>attest(client))).rejects.toThrow('NATIONAL_CENTRAL_PREPARATION_HOLD');}
    finally{await db.venueSyncAuthorization.delete({where:{id:legacy.id}});}
  });
+ const actorKey=generateKeyPairSync('ed25519'),wrongActor=generateKeyPairSync('ed25519');
+ const possessionPurpose='USD_VENUE_NATIONAL_POSSESSION_CHALLENGE_ONLY_V2',devicePurpose='USD_VENUE_NATIONAL_DEVICE_POSSESSION_ONLY_V2',actorPurpose='USD_VENUE_NATIONAL_ACTOR_POSSESSION_ONLY_V2';
+ const digest=(b:Buffer)=>createHash('sha256').update(b).digest('hex');
+ const possessionFor=(edits:Record<string,unknown>={},keys={central,device,actor:actorKey})=>{
+   const m=readVenueFeeManifestV2(attestedProposal.unsignedManifestWire),g=JSON.parse(attestedProposal.grantWire.toString()).grants[0],now=new Date();
+   const c={purpose:possessionPurpose,schemaVersion:1,challengeId:randomUUID(),authorityId:m.authorityId,epoch:m.epoch,packageId:m.packageId,stageId:m.stageId,manifestSha256:attestedProposal.manifestSha256,centralSignerKeyId:pin(central).fingerprint,intentSha256:digest(intent.wire),attestationSha256:digest(attestedProposal.attestationWire),attestationSignatureSha256:digest(attestedProposal.attestationSignature),actorUserId:g.userId,actorGrantOperationId:g.operationId,actorGrantReceiptDigest:g.receiptDigest,actorSignerFingerprint:pin(keys.actor).fingerprint,deviceSigningKeyFingerprint:pin(device).fingerprint,issuedAt:now.toISOString(),expiresAt:new Date(now.getTime()+60000).toISOString(),...edits};
+   const wire=Buffer.from(ordered(c));
+   return {input:{manifestWire:attestedProposal.unsignedManifestWire,rosterWire:attestedProposal.rosterWire,grantWire:attestedProposal.grantWire,baselineWire:attestedProposal.baselineWire,intentWire:intent.wire,intentSignature:intent.signature,attestationWire:attestedProposal.attestationWire,attestationSignature:attestedProposal.attestationSignature,challengeWire:wire,challengeSignature:sign(null,frame(possessionPurpose,wire),keys.central.privateKey),deviceSignature:sign(null,frame(devicePurpose,wire),keys.device.privateKey),actorSignature:sign(null,frame(actorPurpose,wire),keys.actor.privateKey)},trust:{centralPin:pin(central),approverPin:pin(approver),devicePin:pin(device),actorPin:pin(keys.actor),challengeId:c.challengeId,actorUserId:g.userId,actorGrantOperationId:g.operationId}};
+ };
+ const verifyPossession=(f:any)=>withRead(client=>checkVenueNationalFeePreparationPossessionV2(client,f.input,f.trust));
+ let possession:any;
+ it('genuine device and distinct scoped actor sign the exact central preparation challenge; duplicate proof is evidence only',async()=>{
+   const before=await created(),authCount=await db.venueSyncAuthorization.count(),reviewCount=await db.venueReturnReview.count();
+   possession=possessionFor();
+   const result=await verifyPossession(possession);
+   expect(result).toMatchObject({decision:'NATIONAL_POSSESSION_EVIDENCE_CANDIDATE_ONLY',manifestSha256:proposal.manifestSha256,pinnedDeviceSigningKeyPossessionCompared:true,pinnedActorSigningKeyPossessionCompared:true,nativeGrantHeadCompared:true,nativeActorScopePrerequisitesCompared:true,nativeExistingOperationCollisionCompared:true,requiresDurableDeviceAndActorEnrollment:true,requiresEncryptionKeyPossession:true,requiresTransactionalChallengeConsumption:true,requiresExclusiveStageAuthority:true,requiresTransactionalReplay:true,leaseIssued:false,deviceEnrolled:false,exportAuthorized:false,applyAuthorized:false,ackAuthorized:false,moneyMovementAuthorized:false,handbackAuthorized:false});
+   expect(await verifyPossession(possession)).toEqual(result);
+   expect(result.proofDigest).toMatch(/^[a-f0-9]{64}$/);expect(result).not.toHaveProperty('manifestWire');
+   expect(await created()).toEqual(before);expect(await db.venueSyncAuthorization.count()).toBe(authCount);expect(await db.venueReturnReview.count()).toBe(reviewCount);
+ });
+ it('rejects re-signed cross-scope challenge, wrong trusted expected nonce/actor, existing receipt UUID, wrong device/actor and same key reuse',async()=>{
+   const before=await created(),bad= [
+     possessionFor({stageId:randomUUID()}),possessionFor({authorityId:randomUUID()}),
+     possessionFor({actorGrantReceiptDigest:'f'.repeat(64)}),possessionFor({attestationSha256:'c'.repeat(64)}),
+     possessionFor({actorUserId:kz}),possessionFor({challengeId:payment2.operationId}),possessionFor({challengeId:proposedRequest.packageId}),
+     possessionFor({}, {central,device:wrongActor,actor:actorKey}),
+     possessionFor({}, {central,device,actor:device}),
+     {...possession,trust:{...possession.trust,actorPin:pin(wrongActor)}},
+     {...possession,trust:{...possession.trust,challengeId:randomUUID()}},
+     {...possession,trust:{...possession.trust,actorUserId:kz}},
+     {...possession,input:{...possession.input,actorSignature:possession.input.deviceSignature}},
+     {...possession,input:{...possession.input,challengeWire:Buffer.concat([possession.input.challengeWire,Buffer.from(' ')])}}
+   ];
+   for(const f of bad)await expect(verifyPossession(f)).rejects.toThrow('NATIONAL_POSSESSION_CANDIDATE_HOLD');
+   expect(await created()).toEqual(before);
+ });
+ it('native possession fails on any legacy authority and actual clock expiry even in held RR',async()=>{
+   const legacy=await db.venueSyncAuthorization.create({data:{stageId:event,baselineSha256:'a'.repeat(64),tokenHash:'b'.repeat(64),expiresAt:new Date('2000-01-01'),revokedAt:new Date('2000-01-02')}});
+   try{await expect(verifyPossession(possession)).rejects.toThrow('NATIONAL_POSSESSION_CANDIDATE_HOLD');}
+   finally{await db.venueSyncAuthorization.delete({where:{id:legacy.id}});}
+   await withRead(async client=>{
+     const row=(await client.query("SELECT clock_timestamp() AS now")).rows[0],short=possessionFor({expiresAt:new Date(row.now.getTime()+300).toISOString()});
+     await client.query('SELECT pg_sleep(0.5)');
+     await expect(checkVenueNationalFeePreparationPossessionV2(client,short.input,short.trust)).rejects.toThrow('NATIONAL_POSSESSION_CANDIDATE_HOLD');
+   });
+ });
  it('concurrent genuine collection changes fresh snapshot, not existing read view; old signed intent cannot prepare new baseline',async()=>{
    await withRead(async client=>{
     expect((await attest(client)).manifestSha256).toBe(proposal.manifestSha256);
@@ -281,6 +328,7 @@ suite('venue national signed return evidence against actual HTTP admission and P
    });
    await expect(withRead(client=>attest(client))).rejects.toThrow('NATIONAL_CENTRAL_PREPARATION_HOLD');
    await expect(verifyNative(syntheticReturn)).rejects.toMatchObject({code:'NATIONAL_NATIVE_SNAPSHOT_HOLD'});
+   await expect(verifyPossession(possession)).rejects.toThrow('NATIONAL_POSSESSION_CANDIDATE_HOLD');
    expect(await db.entryFeeReceipt.count()).toBe(2);
  });
 
@@ -288,8 +336,21 @@ suite('venue national signed return evidence against actual HTTP admission and P
    const before=await created(),mixed=await db.registration.findFirstOrThrow({where:{stageId:event,id:{notIn:[op,op2]}},select:{id:true}});
    const f=await makeNativeSignedVenueFixture(db,event,a,mixed.id,isBassRaceClass);
    expect(await verifyNative(f)).toMatchObject({nativeGrantHeadCompared:true,applyAuthorized:false,ackAuthorized:false});
+   proposedRequest={...proposedRequest,authorityId:randomUUID(),packageId:randomUUID(),issuedAt:new Date().toISOString()};
+   proposal=await withRead(client=>prepareVenueNationalFeeCentralSnapshotV2(client,proposedRequest,pin(central).fingerprint));
+   intent=intentFor();attestedProposal=await withRead(client=>attest(client));
+   const fresh=possessionFor();expect(await verifyPossession(fresh)).toMatchObject({nativeGrantHeadCompared:true,leaseIssued:false});
    await db.user.update({where:{id:a},data:{isActive:false}});
    await expect(verifyNative(f)).rejects.toMatchObject({code:'NATIONAL_NATIVE_SNAPSHOT_HOLD'});
+   await expect(verifyPossession(fresh)).rejects.toThrow('NATIONAL_POSSESSION_CANDIDATE_HOLD');
+   // Reactivation does not restore the old scoped calendar marker. The older
+   // raw grant-head evidence alone still says candidate, not online authority.
+   await db.user.update({where:{id:a},data:{isActive:true}});
+   expect(await db.user.findUnique({where:{id:a},select:{regionalReadAuthorityRevision:true}})).toEqual({regionalReadAuthorityRevision:null});
+   expect(await verifyNative(f)).toMatchObject({nativeGrantHeadCompared:true,applyAuthorized:false});
+   await expect(verifyPossession(fresh)).rejects.toThrow('NATIONAL_POSSESSION_CANDIDATE_HOLD');
+   await login(a);
+   await auth(req().post(pathV2+'/payment'),a).send(payment).expect(403);
    expect(await created()).toEqual(before);
  });
 });

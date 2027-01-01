@@ -3,19 +3,19 @@ import { apiPatch, apiPost, uploadExternalAchievementProof } from '../api';
 import SportFormSteps from '../achievements/SportFormSteps';
 import ExternalProof from '../achievements/ExternalProof';
 import ExternalAchievementDetails from '../achievements/ExternalAchievementDetails';
-import { externalStatusLabels, type ExternalPage, type ExternalSubmission } from '../achievements/external-achievement-model';
+import { externalAchievementCalendar, externalStatusLabels, type ExternalPage, type ExternalSubmission } from '../achievements/external-achievement-model';
 import { usePublicResource } from '../public/use-public-resource';
 import { PageSkeleton } from '../ui/PageSkeleton';
 import '../achievements/external-achievements.css';
 
 const path = '/external-achievements/me';
-const newForm = {
-  format: '', event: '', year: String(new Date().getFullYear()), eventDate: '', direction: '',
+const newForm = () => ({
+  format: '', event: '', year: String(externalAchievementCalendar().year), eventDate: '', direction: '',
   className: '', result: '', place: '', title: '', evidenceUrl: '', publish: false,
-};
+});
 const steps=['Соревнование','Результат','Подтверждение'] as const;
 type Existing = Pick<ExternalSubmission,'id'|'format'|'event'|'eventDate'|'direction'|'className'>;
-type Field = Exclude<keyof typeof newForm, 'publish'>;
+type Field = Exclude<keyof ReturnType<typeof newForm>, 'publish'>;
 const fields: Array<{id: Field; label: string; type?: string; maxLength?: number; required?: boolean}> = [
   {id: 'format', label: 'Название формата', maxLength: 120, required: true},
   {id: 'event', label: 'Соревнование', maxLength: 180, required: true},
@@ -56,7 +56,7 @@ export default function ParticipantExternalAchievements() {
     setFile(undefined);
     setInputVersion(value=>value+1);
     setForm(row ? {...row, year: String(row.year), eventDate: row.eventDate?.slice(0, 10) ?? '',
-      title: row.title ?? '', place: row.place?.toString() ?? ''} : newForm);
+      title: row.title ?? '', place: row.place?.toString() ?? ''} : newForm());
     setNotice('');
     setError('');
     setSimilar(undefined);
@@ -72,7 +72,7 @@ export default function ParticipantExternalAchievements() {
     }
     setError('');
   };
-  const maxDate=new Date().toISOString().slice(0,10);
+  const {year: maxYear, maxDate}=externalAchievementCalendar();
   const changeProof=()=>{setFile(undefined);setProofId(null);setInputVersion(value=>value+1);};
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -80,6 +80,9 @@ export default function ParticipantExternalAchievements() {
     if (saving||step<0) return;
     if(currentFields.some(field=>field.required&&!form[field.id].trim())){
       setError('Заполните обязательные поля.'); return;
+    }
+    if(step===0&&(!/^\d{4}$/.test(form.year)||Number(form.year)<1900||Number(form.year)>maxYear)){
+      setError('Укажите год от 1900 до '+maxYear+'.');return;
     }
     if(step===0&&form.eventDate&&(!form.eventDate.startsWith(form.year+'-')||form.eventDate>maxDate)){
       setError('Дата должна относиться к указанному году и уже прошедшему соревнованию.');return;
@@ -157,7 +160,7 @@ export default function ParticipantExternalAchievements() {
           <input id={'external-'+field.id} value={form[field.id]} onChange={event => setField(field.id,event.target.value)}
             type={field.type ?? 'text'} maxLength={field.maxLength} required={field.required} disabled={saving}
             min={field.id === 'year' ? 1900 : field.id === 'place' ? 1 : undefined}
-            max={field.id === 'year' ? new Date().getFullYear() : field.id==='place'?100000:field.id==='eventDate'?maxDate:undefined}/>
+            max={field.id === 'year' ? maxYear : field.id==='place'?100000:field.id==='eventDate'?maxDate:undefined}/>
         </div>)}
       </div>
       {step===2&&<>

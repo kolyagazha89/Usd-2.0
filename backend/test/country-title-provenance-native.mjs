@@ -29,10 +29,11 @@ try{
  const correction={name:'20270101005000_country_official_correction_revision',sha256:'4a77b4959d107b7575637ea3d8547140834ad2bf738bfbe15c352bb036c2ca8c'};
  const provenance={name:'20270101006000_country_title_provenance',sha256:'08fbaf63af9de233cd1f057dcf1a6546524ecb0b61fec13bf0a66ed840b8f040'};
  const representation={name:'20270101007000_athlete_registration_representation_receipt',sha256:'21f76d845f0aa405e7b1122cd0fb100408e268fa1be5294d170c03f6d714cc8e'};
- const pinned={185:'887ceb5107c2034a3a82fbac64095f302d4b57a6f93d4010d9cc1d86e4ab8d4c',187:'737f272cc400af3e44ba655bdfab3bc7d6b7e55f7d93ef5b2281efe7f66a1303'};
- assert.ok(Object.hasOwn(pinned,source.length),'exact standalone 185 or integrated 187 only');
+ const correctionAlias={name:'20270101008000_country_correction_alias_sanction_guard',sha256:'1443b5f69664e306cc9d03a890863543963d531bf9782845567d49bf4b2ef3da'};
+ const pinned={185:'887ceb5107c2034a3a82fbac64095f302d4b57a6f93d4010d9cc1d86e4ab8d4c',187:'737f272cc400af3e44ba655bdfab3bc7d6b7e55f7d93ef5b2281efe7f66a1303',188:'986a705fc87e0623bd0dfc7e283170e833508ea141fc1a9e73860e9c3b1882f0'};
+ assert.ok(Object.hasOwn(pinned,source.length),'exact standalone 185 or integrated 187/188 only');
  assert.equal(createHash('sha256').update(JSON.stringify(source)).digest('hex'),pinned[source.length]);
- assert.deepEqual(source.slice(183),source.length===185?[witness,provenance]:[witness,correction,provenance,representation]);
+ assert.deepEqual(source.slice(183),source.length===185?[witness,provenance]:[witness,correction,provenance,representation,...(source.length===188?[correctionAlias]:[])]);
  await q('INSERT INTO "User"(id,email,"passwordHash",role,"updatedAt") VALUES($1,$2,$3,\'ADMIN\',CURRENT_TIMESTAMP)',[actor,'fixture-prov@example.invalid','synthetic']);
  await q('INSERT INTO "Direction"(id,name,"updatedAt") VALUES(\'prov-direction\',\'Fixture\',CURRENT_TIMESTAMP)');
  await q('INSERT INTO "Class"(id,"directionId",code,name,"updatedAt") VALUES($1,\'prov-direction\',\'TEST_PROV_CLASS\',\'Fixture\',CURRENT_TIMESTAMP)',[classId]);

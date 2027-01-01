@@ -29,11 +29,12 @@ export function readSubmission(raw: unknown) {
   const input = object(raw);
   const format = text(input.format, 'Формат', 120);
   const event = text(input.event, 'Соревнование', 180);
-  const year = integer(input.year, 'Год', 1900, new Date().getUTCFullYear());
+  const now = new Date();
+  const year = integer(input.year, 'Год', 1900, now.getUTCFullYear());
   const rawDate = text(input.eventDate, 'Дата', 10, true);
   const eventDate = rawDate ? new Date(rawDate + 'T00:00:00Z') : null;
   if (eventDate && (!Number.isFinite(eventDate.getTime()) || eventDate.toISOString().slice(0, 10) !== rawDate ||
-      eventDate.getUTCFullYear() !== year || eventDate > new Date())) {
+      eventDate.getUTCFullYear() !== year || eventDate > now)) {
     throw new BadRequestException('Дата должна относиться к указанному году и уже прошедшему соревнованию');
   }
   const direction = text(input.direction, 'Направление', 120);

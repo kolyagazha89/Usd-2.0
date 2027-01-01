@@ -34,3 +34,9 @@ export type ExternalPage<T = ExternalAchievement> = {
   data: T[];
   nextCursor: string | null;
 };
+
+/** Match the API's UTC competition-date boundary, even in a local timezone
+ * that has already entered (or has not yet entered) the next day/year. */
+export function externalAchievementCalendar(now = new Date()) {
+  return {year: now.getUTCFullYear(), maxDate: now.toISOString().slice(0, 10)};
+}
