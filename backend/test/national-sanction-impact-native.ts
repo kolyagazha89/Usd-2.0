@@ -7,18 +7,20 @@ import {verifyNationalOfficialChain} from '../src/competition-contexts/country-o
 
 // Select expectations from the exact complete finished native migration
 // inventory, never from whether a mutation happened to throw. Historical 183
-// and 184 remain explicit modes; integrated 187/188 includes correction, title
+// and 184 remain explicit modes; integrated 187 includes correction, title
 // provenance and athlete representation. Any other or partial tree fails.
 const title184={name:'20270101004000_country_sanction_title_retention',sha256:'7a3944a5261709ca3b9d98c36c49897780507362c87977e6c17fb89bc333c3e5'};
 const correction185={name:'20270101005000_country_official_correction_revision',sha256:'4a77b4959d107b7575637ea3d8547140834ad2bf738bfbe15c352bb036c2ca8c'};
 const provenance186={name:'20270101006000_country_title_provenance',sha256:'08fbaf63af9de233cd1f057dcf1a6546524ecb0b61fec13bf0a66ed840b8f040'};
 const representation187={name:'20270101007000_athlete_registration_representation_receipt',sha256:'21f76d845f0aa405e7b1122cd0fb100408e268fa1be5294d170c03f6d714cc8e'};
 const correctionAlias188={name:'20270101008000_country_correction_alias_sanction_guard',sha256:'1443b5f69664e306cc9d03a890863543963d531bf9782845567d49bf4b2ef3da'};
+const generalAlias189={name:'20270101009000_country_sanction_result_alias_guard',sha256:'fceb0fc5abbb617d3372c996064982c05d6194d6443d04d73899d2031c4dda6a'};
 const exactInventory:Record<number,string>={
  183:'85e265d45e59de8c4450c896128088769b1e2333cb61d644d9f06d4ced35bc8e',
  184:'041e4ae8feec9c3447bc8fe1b3bb1d808ecfdc21ea3e1b7e2dd010e448b5e129',
  187:'737f272cc400af3e44ba655bdfab3bc7d6b7e55f7d93ef5b2281efe7f66a1303',
  188:'986a705fc87e0623bd0dfc7e283170e833508ea141fc1a9e73860e9c3b1882f0',
+ 189:'0fa174081ee8ac92392df43bb2a2fac1e51c78aa51b2b4d4bd0381db8fa916ef',
 };
 async function exactTitleRetentionGuard(db:PrismaService){
  const rows=await db.$queryRaw<{name:string;sha256:string;finished:boolean}[]>`SELECT migration_name AS name,checksum AS sha256,
@@ -27,8 +29,8 @@ async function exactTitleRetentionGuard(db:PrismaService){
  expect(Object.hasOwn(exactInventory,rows.length)).toBe(true);
  const history=rows.map(({name,sha256})=>({name,sha256}));
  expect(createHash('sha256').update(JSON.stringify(history)).digest('hex')).toBe(exactInventory[rows.length]);
- expect(history.slice(183)).toEqual(rows.length===183?[]:rows.length===184?[title184]:[title184,correction185,provenance186,representation187,...(rows.length===188?[correctionAlias188]:[])]);
- const titleGuardInstalled=rows.length!==183,provenanceGuardInstalled=rows.length===187||rows.length===188;
+ expect(history.slice(183)).toEqual(rows.length===183?[]:rows.length===184?[title184]:[title184,correction185,provenance186,representation187,...(rows.length>=188?[correctionAlias188]:[]),...(rows.length===189?[generalAlias189]:[])]);
+ const titleGuardInstalled=rows.length!==183,provenanceGuardInstalled=rows.length>=187;
  const [schema]=await db.$queryRaw<{functionInstalled:boolean;triggerCount:number;provenanceFunctionInstalled:boolean;provenanceTriggerCount:number}[]>`SELECT
   to_regprocedure('public.usd_country_title_sanction_history(text,text,text,text)') IS NOT NULL AS "functionInstalled",
   (SELECT count(*)::int FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid JOIN pg_namespace pn ON pn.oid=p.pronamespace
