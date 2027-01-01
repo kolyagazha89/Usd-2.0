@@ -1,0 +1,15 @@
+# National title-only sanction retention integration — source candidate
+
+Base #945 `337d4232866609a5e8f42a98a57e9f1260addf05`, exact 183 migration history and reviewed internal correction, sanctions, final/cancellation and offline evidence. No public activation or production.
+
+The independent audit reproduced a concrete 183 gap: a non-RU published classification can have a participant entry without a Result/Record, so the existing FORMAT sanction precheck and database guard could miss this published title source. The 184 additive guard closes that intersection **when published evidence exists**. It treats FORMAT globally, exact SEASON, and conservatively STAGE within the same title's season (the title row has no source-stage identifier). Closed previously-published editions count. Applicable connected alias lineage is bounded and does not infer a canonical identity. The reverse order (active sanction before adding/moving/publishing the title) is also held. The same epoch and freshness check reject conflicting stale snapshots, waiting read-committed commands use current evidence, and compound SQL commands cannot bypass the intersection. The ordinary RU/legacy path and existing result/record rules remain unchanged.
+
+The independent title fixture prepares a synthetic historical contradiction on exact 183, verifies the app precheck even before SQL, then applies the one pinned SQL-only migration and verifies prior migration rows unchanged. Separate empty 184 template and prepared fixture require fixed disposable loopback PG18/UTC names, explicit CI environment and exact synthetic markers; source/config/schema/lock and migration bytes rehashed before applying. No production DB access. The adapted diagnostic test chooses the expected 183/184 behavior from the exact installed migration checksum and trigger/function identities, never from test results. Product conflict text includes titles, with the same code.
+
+## Evidence
+
+Exact migration 184 SHA256 `7a3944a5261709ca3b9d98c36c49897780507362c87977e6c17fb89bc333c3e5`; full native history inventory `041e4ae8feec9c3447bc8fe1b3bb1d808ecfdc21ea3e1b7e2dd010e448b5e129`. Independent approved frozen SQL/source/native test, explicit diagnostic adaptation and CI helper. Actual 12 title-specific native groups (including genuine reverse blocking and concurrent/stale transactions, same-statement CTEs), exact prior 183→184 both empty and prepared, 43 integrated native tests, 7 final/qualification groups, 10 signed/native witness checks and existing offline return comparison. Strict TypeScript, unit and unmounted fences passed.
+
+## Boundary
+
+HOLD is not a sporting sanction or title calculation, correction writer, legal approval or authorization. Existing contradictory source rows are not rewritten. Destructive published-title provenance unpublish/delete/TRUNCATE and lawful erasure lifecycle remain separate policy and review tasks; do not activate any non-RU publication path or infer retention completeness. The previous ordinary autodeployment guard is not relaxed. Restore, actual host history, old/new application compatibility and explicit operational release approval still required.
