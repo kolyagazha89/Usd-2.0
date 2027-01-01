@@ -1,0 +1,9 @@
+# Подготовка второго национального протокола — внутренний кандидат
+
+База — проверенный 179 + planners/readers `feea173cb6ba0d2896667566dd46512278f04012`; предыдущая отдельная правка offline tender/catalog не меняет schema. Новый срез не добавляет migration, route/controller, официальный Result/Record write, production flag, money movement, or authority issuance.
+
+Внутренняя подготовка `previewSecondOfficialProtocol` использует серверный текущий grant партнёра, отдельный repeat-specific release/policy pin (включая prior policy digest), actual candidate stage measurement/admission and immutable prior first receipt. Для ограниченной последовательности first→second regular, DB/MPS без ничьих, возвращает детерминированное предложение по записи/сохранению/замене рекорда и digest. Ни publication, ни права на него из этого результата не следуют. Stage/metadata/final pointer are reread under explicit table fences; assignment history is also fenced, contention fails closed. No old first-graph/second-receipt or record-demotion guard bypass.
+
+Проверки: локально strict TypeScript exit0; 34/34 модульных соседних тестов; exact PostgreSQL18.7/179 native 2/2 (полный first→second сценарий из реальной HTTP регистрации, наличных/перевода, инспекции/замера, неверный grant/policy/scope, повтор preview, отказ первого writer для второго этапа; отдельная воспроизведённая гонка FINAL metadata и конфликт AuditLog NOWAIT дают 409, subsequent preview unchanged). Независимое ревью подтвердило устранение metadata/assignment races в рамках unmounted read-only preparation.
+
+До operational writer: immutable second/repeat receipt, atomic Result/Record update and `isBest` demotion preserving all prior evidence, exact replay, no arbitrary raw writes; precise scoped finalized graph fences instead of broad table lock strategy, corrections and sanctions, policy for ties/BassRace/finals/INT. No production activation; юридические документы после праздников по решению владельца USD.
