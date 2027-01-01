@@ -104,6 +104,13 @@ test('more than five regular classes fails; BassRace remains separate and can ex
  const good=changeExisting(b,2,30,1,classes(40,41),classes(40,41,42,43,44,45,46,47));assert.equal(reduce(fixture(b,[good])).cycles[0].assessedMinor,'240000');
  b.catalog[5].isBassRace=false;denied(fixture(b,[good]),'FEE_BASELINE_CATALOG');
 });
+test('current assessment must match the signed eligible catalog before a new collection, but retired historical classes remain evidence',()=>{
+ const missing=baseline();missing.catalog=missing.catalog.filter(c=>c.classId!==id(41));denied(fixture(missing,[collectExisting()]),'FEE_BASELINE_CATALOG');
+ const oversized=baseline(),r=oversized.cycles[0],m={...manifest(),tariff:r.tariff};oversized.catalog=Array.from({length:6},(_,i)=>({classId:id(40+i),isBassRace:false}));r.classIds=classes(40,41,42,43,44,45);Object.assign(r.assessments[0],{classIds:r.classIds,...quote(m,subject().carId,r.classIds)});denied(fixture(oversized,[collectExisting(1,30,1,'200000')]),'FEE_BASELINE_CATALOG');
+ oversized.catalog[5].isBassRace=true;assert.equal(reduce(fixture(oversized,[collectExisting(1,30,1,'200000')])).cycles[0].status,'PAID');
+ const historical=baseline(),hrow=historical.cycles[0],hm={...manifest(),tariff:hrow.tariff};const oldClass=classes(40,99);hrow.assessments=[{assessmentId:id(29),revision:1,classIds:oldClass,createdAt:at(1),...quote(hm,subject().carId,oldClass)},{...hrow.assessments[0],revision:2,createdAt:at(1,2)}];hrow.currentRevision=2;
+ assert.equal(reduce(fixture(historical,[collectExisting(1,30,2)])).cycles[0].status,'PAID');
+});
 test('baseline byte mutation during pin verification cannot replace the signed private snapshot',()=>{
  const b=baseline(),f=fixture(b,[collectExisting()]),input=Buffer.from(f.baseline),key=generateKeyPairSync('ed25519'),der=key.publicKey.export({type:'spki',format:'der'});
  const m={...f.m,centralSignerKeyId:fp(key.publicKey)},j=build(m,[collectExisting()]),wire=signVenueFeeManifestV2(m,key.privateKey),commitment=signedCommitment(j,m);

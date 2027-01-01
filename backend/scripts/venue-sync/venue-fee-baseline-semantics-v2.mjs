@@ -86,6 +86,7 @@ function quote(p,t,m,carId){
 function proof(tender,ref){if(!HISTORICAL_TENDERS.has(tender)||typeof ref!=='string'||!ASCII_EVIDENCE.test(ref)||ref!==ref.trim())fail('FEE_BASELINE_UNSUPPORTED');return JSON.stringify([tender,ref.toLowerCase()]);}
 function addProof(row,proofs){const key=proof(row.tender,row.evidenceRef);if(proofs.has(key))fail('FEE_BASELINE_EVIDENCE');proofs.add(key);}
 function checkDue(amount,total,net){if(total<=net||amount!==total-net)fail('FEE_BASELINE_EXACT_DUE');}
+function checkCurrentCatalog(ids,catalog){let primary=0;for(const id of ids){if(!catalog.has(id))fail('FEE_BASELINE_CATALOG');if(!catalog.get(id)&&++primary>5)fail('FEE_BASELINE_CATALOG');}}
 function prepare(raw,m){
  const catalog=new Map(),registrations=new Map(),cars=new Set(),cycles=new Set(),assessments=new Set(),operations=new Set(),tariffs=new Map();
  checkedTariff(m.tariff,m,tariffs);
@@ -109,6 +110,9 @@ function prepare(raw,m){
   }
   uuid(row.currentAssessmentId);revision(row.currentRevision);classes(row.classIds);
   if(!previous||row.currentAssessmentId!==previous.assessmentId||row.currentRevision!==previous.revision||!sameClasses(row.classIds,previous.classIds))fail('FEE_BASELINE_ASSESSMENT');
+  // The active selection must be valid in the signed current catalog. Older
+  // assessment history can reference retired classes and remains immutable.
+  checkCurrentCatalog(row.classIds,catalog);
   // No adjustments in this narrow profile. Service permits only exact outstanding
   // amount with fresh current assessment; historical receipts may be absent.
   // Sort order on wire is assessment revision then ASCII operation ID.
@@ -143,7 +147,7 @@ function applyCandidate(j,context,m){
   if(event.kind==='CLASS_CHANGE'){
    if(!sameClasses(p.previousClassIds,state.classIds)||p.assessmentRevision!==state.revision+1)fail('FEE_BASELINE_ASSESSMENT');
    if(p.tariffSource!==state.tariff.source||p.tariffVersionId!==state.tariff.versionId||p.tariffRevision!==state.tariff.revision||p.tariffDigest!==state.tariff.digest)fail('FEE_BASELINE_TARIFF');
-   let primary=0;for(const id of p.classIds){if(!catalog.has(id))fail('FEE_BASELINE_CATALOG');if(!catalog.get(id)&&++primary>5)fail('FEE_BASELINE_CATALOG');}
+   checkCurrentCatalog(p.classIds,catalog);
    const total=quote(p,state.tariff,m,state.subject.carId),at=utc(event.recordedAt);if(at<state.at)fail('FEE_BASELINE_TIME');
    unique(assessments,p.assessmentId);Object.assign(state,{assessmentId:p.assessmentId,revision:p.assessmentRevision,classIds:p.classIds,total,at});
   }else if(event.kind==='COLLECT'){
