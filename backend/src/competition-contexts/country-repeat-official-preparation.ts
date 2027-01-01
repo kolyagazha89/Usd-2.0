@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {isProxy} from 'node:util/types';
@@ -10,9 +10,10 @@ import {lockEntryFeeIdentityRead} from '../entry-fees/entry-fee-identity-lock';
 import {isBassRaceClass} from '../common/bassrace-class';
 import {beginCountryPartnerAdminWrite,assertCurrentCountryPartnerAdmin,translateCountryPartnerAdminConflict,type CountryPartnerAdminCredential,type CountryPartnerAdminScope} from './country-partner-admin-authority';
 import {lockNationalOfficialStage,prepareNationalOfficialCandidate,type NationalOfficialStage} from './country-first-official-protocol';
-import {readLockedSecondNationalPriorEvidence} from './country-repeat-official-prior-evidence';
+import {readLockedSecondNationalPriorEvidence,lockSecondNationalHistory} from './country-repeat-official-prior-evidence';
 import {planSecondNationalProtocol,type SecondNationalProtocolEvidence} from './country-repeat-official-protocol';
 import {isCanonicalStageInstant} from './stage-draft-revision';
+import {readSecondProtocolPublication,secondProtocolReceiptHash,type SecondReceipt,type RecordTransition} from './country-second-official-protocol-receipt';
 
 export const REPEAT_PROTOCOL_GATE='USD_COUNTRY_SECOND_OFFICIAL_PROTOCOL';
 export const REPEAT_PROTOCOL_GATE_VALUE='country-second-official-protocol-v1';
@@ -76,14 +77,62 @@ export async function prepareSecondOfficialProtocol(tx:Tx,scope:CountryPartnerAd
 }
 /** Internal only. No controller, public serialisation, generated policy or
  * official mutation. A missing legal/rules/reconciliation decision denies. */
-export async function previewSecondOfficialProtocol(db:Db,req:CountryPartnerAdminCredential,stageId:string){
+async function withSecondScope<T>(db:Db,req:CountryPartnerAdminCredential,stageId:string,operationId:string|null,work:(tx:Tx,scope:CountryPartnerAdminScope,stage:NationalOfficialStage,p:SecondProtocolPolicy,rev:string)=>Promise<T>){
  const rev=release();if(!id(stageId))throw invalid();
  try{return await db.$transaction(async tx=>{
   await tx.$executeRaw`SET LOCAL lock_timeout='3000ms'`;await tx.$executeRaw`SET LOCAL statement_timeout='5000ms'`;await tx.$executeRaw`SET LOCAL TIME ZONE 'UTC'`;
   await lockEntryFeeIdentityRead(tx);const scope=await beginCountryPartnerAdminWrite(tx,req);
+  if(operationId)await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('usd-official-protocol-operation'),hashtext(${operationId}))`;
   const stage=await lockNationalOfficialStage(tx,scope,stageId),p=policy(rev,scope);
   await tx.$executeRaw`LOCK TABLE public."Disqualification" IN SHARE MODE NOWAIT`;
+  return work(tx,scope,stage,p,rev);
+ },{isolationLevel:'ReadCommitted',maxWait:3000,timeout:30000});}catch(e){return translateCountryPartnerAdminConflict(e);}
+}
+export function previewSecondOfficialProtocol(db:Db,req:CountryPartnerAdminCredential,stageId:string){return withSecondScope(db,req,stageId,null,async(tx,scope,stage,p,rev)=>{
   const {prior,candidate,plan,boundDigest}=await prepareSecondOfficialProtocol(tx,scope,stage,p,rev);
   return {status:'READY_FOR_REVIEW' as const,stageId,revision:stage.revision,expectedPriorReceiptDigest:prior.priorReceipt.receiptDigest,planDigest:boundDigest,entries:candidate.entries.map(x=>({number:x.number,classId:x.classId,value:x.value,unit:x.unit,place:x.place})),recordActions:plan.recordActions.map(x=>({classId:x.classId,kind:x.kind})),officialProtocol:false as const,publicationAuthorized:false as const};
- },{isolationLevel:'ReadCommitted',maxWait:3000,timeout:30000});}catch(e){return translateCountryPartnerAdminConflict(e);}
+ });}
+
+function completion(r:SecondReceipt,replayed:boolean){return {status:'COMPLETED' as const,stageId:r.stageId,planDigest:r.planDigest,resultsPublishedAt:r.revision,resultCount:r.results.length,recordCount:r.results.filter(x=>x.recordId!==null).length,publicationAuthorized:true as const,replayed,externalNotificationDelivered:false as const};}
+async function assertSecondGraph(tx:Tx,receipt:SecondReceipt){const rows=await tx.$queryRaw<{safe:boolean}[]>`SELECT usd_country_second_official_protocol_graph(p) AS safe FROM "CountrySecondOfficialProtocolPublication" p WHERE p."operationId"=${receipt.operationId}::uuid`;if(rows.length!==1||rows[0].safe!==true)throw stale();}
+/** Unmounted experimental writer. No controller, public release, or supplied
+ * policy file. A successful transaction requires the new deferred DB journal. */
+export function writeSecondOfficialProtocol(db:Db,req:CountryPartnerAdminCredential,stageId:string,raw:unknown){
+ const input=secondProtocolPublishInput(raw);
+ return withSecondScope(db,req,stageId,input.operationId,async(tx,scope,stage,p,rev)=>{
+  const priorReceipt=await readSecondProtocolPublication(tx,stageId,input.operationId,true);
+  if(priorReceipt){
+   await lockSecondNationalHistory(tx,scope);
+   const canonical=await lockNationalOfficialStage(tx,scope,stageId);
+   if(priorReceipt.stageId!==stageId||priorReceipt.operationId!==input.operationId||priorReceipt.actorId!==scope.actorId||priorReceipt.countryCode!==scope.countryCode||priorReceipt.seriesCode!==scope.seriesCode||priorReceipt.seasonId!==canonical.seasonId||priorReceipt.priorReceiptDigest!==input.expectedPriorReceiptDigest||priorReceipt.previousRevision!==input.expectedRevision||priorReceipt.planDigest!==input.expectedPlanDigest||priorReceipt.grantOperationId!==scope.operationId||priorReceipt.grantReceiptDigest!==scope.receiptDigest||priorReceipt.policyDigest!==secondProtocolPolicyDigest(p)||priorReceipt.releaseSha!==rev||canonical.status!=='COMPLETED'||canonical.isFinal||canonical.registrationOpen||canonical.revision!==priorReceipt.revision||canonical.resultsPublishedAt?.toISOString()!==priorReceipt.revision)throw stale();
+   await assertSecondGraph(tx,priorReceipt);return completion(priorReceipt,true);
+  }
+  const {prior,candidate,plan,boundDigest}=await prepareSecondOfficialProtocol(tx,scope,stage,p,rev);
+  if(stage.revision!==input.expectedRevision||prior.priorReceipt.receiptDigest!==input.expectedPriorReceiptDigest||boundDigest!==input.expectedPlanDigest)throw stale();
+  const winners=new Set(plan.recordActions.flatMap(x=>x.kind==='RETAIN'?[]:[x.winnerRegistrationClassId]));
+  const results=candidate.entries.map(x=>({id:randomUUID(),registrationId:x.registrationId,registrationClassId:x.registrationClassId,value:x.value,unit:x.unit,place:x.place,isBest:winners.has(x.registrationClassId),isHistorical:false,verificationStatus:'NOT_REQUIRED' as const,createdByUserId:x.actorId}));
+  const records=candidate.entries.flatMap((x,i)=>winners.has(x.registrationClassId)?[{id:randomUUID(),seriesCode:stage.seriesCode,classId:x.classId,seasonId:stage.seasonId,stageId:stage.id,participantId:x.participantId,carId:x.carId,resultId:results[i].id,value:x.value,unit:x.unit,achievedAt:stage.date,isCurrent:true,isManualOverride:false}]:[]);
+  const transitions:RecordTransition[]=plan.recordActions.map(act=>{
+   const old=prior.records.find(r=>r.classId===act.classId),next=records.find(r=>r.classId===act.classId);
+   if(act.kind==='RETAIN'&&(!old||next||act.recordId!==old.recordId)||act.kind==='CREATE'&&(old||!next)||act.kind==='SUPERSEDE'&&(!old||!next||old.recordId!==act.demoteRecordId||old.resultId!==act.clearBestResultId))throw stale();
+   return {classId:act.classId,kind:act.kind,oldRecordId:old?.recordId??null,oldResultId:old?.resultId??null,newRecordId:next?.id??null,newResultId:next?.resultId??null};
+  });
+  const publishedAt=new Date(Math.max(Date.now(),Date.parse(stage.revision)+1));
+  const body:Omit<SecondReceipt,'receiptDigest'>={operationId:input.operationId,stageId,seasonId:stage.seasonId,countryCode:scope.countryCode,seriesCode:scope.seriesCode,priorOperationId:prior.priorReceipt.operationId,priorReceiptDigest:prior.priorReceipt.receiptDigest,closeOperationId:candidate.closeOperationId,calendarPublicationOperationId:candidate.calendarPublicationOperationId,actorId:scope.actorId,previousRevision:stage.revision,revision:publishedAt.toISOString(),grantOperationId:scope.operationId,grantReceiptDigest:scope.receiptDigest,legalEvidenceDigest:p.legalEvidenceDigest,policyDigest:secondProtocolPolicyDigest(p),releaseSha:rev,planDigest:boundDigest,results:results.map((r,i)=>({resultId:r.id,registrationClassId:r.registrationClassId,measurementOperationId:candidate.entries[i].measurementOperationId,receiptDigest:candidate.entries[i].receiptDigest,admissionReceiptDigest:candidate.entries[i].admissionReceiptDigest,place:r.place,recordId:records.find(y=>y.resultId===r.id)?.id??null})),transitions};
+  const receiptDigest=secondProtocolReceiptHash(body);
+  const inserted=await tx.$executeRaw`INSERT INTO "CountrySecondOfficialProtocolPublication" ("operationId","stageId","seasonId","countryCode","seriesCode","priorOperationId","priorReceiptDigest","closeOperationId","calendarPublicationOperationId","actorId","previousRevision",revision,"grantOperationId","grantReceiptDigest","legalEvidenceDigest","policyDigest","releaseSha","planDigest",results,transitions,"receiptDigest") VALUES (${body.operationId}::uuid,${body.stageId},${body.seasonId},${body.countryCode},${body.seriesCode},${body.priorOperationId}::uuid,${body.priorReceiptDigest},${body.closeOperationId}::uuid,${body.calendarPublicationOperationId}::uuid,${body.actorId},${body.previousRevision}::timestamptz,${body.revision}::timestamptz,${body.grantOperationId}::uuid,${body.grantReceiptDigest},${body.legalEvidenceDigest},${body.policyDigest},${body.releaseSha},${body.planDigest},${JSON.stringify(body.results)}::jsonb,${JSON.stringify(transitions)}::jsonb,${receiptDigest})`;
+  if(inserted!==1)throw stale();
+  for(const t of transitions.filter(t=>t.kind==='SUPERSEDE')){
+   if((await tx.record.updateMany({where:{id:t.oldRecordId!,resultId:t.oldResultId,seriesCode:scope.seriesCode,isCurrent:true,isManualOverride:false},data:{isCurrent:false}})).count!==1)throw stale();
+   if((await tx.result.updateMany({where:{id:t.oldResultId!,isBest:true},data:{isBest:false}})).count!==1)throw stale();
+  }
+  if((await tx.result.createMany({data:results})).count!==results.length)throw stale();
+  if(records.length&&(await tx.record.createMany({data:records})).count!==records.length)throw stale();
+  const saved=await readSecondProtocolPublication(tx,stageId,input.operationId,true);if(!saved||saved.receiptDigest!==receiptDigest)throw stale();
+  await assertSecondGraph(tx,saved);
+  if((await tx.stage.updateMany({where:{id:stageId,seasonId:stage.seasonId,hostCountryCode:scope.countryCode,season:{seriesCode:scope.seriesCode},status:'PUBLISHED',isDeleted:false,registrationOpen:false,resultsPublishedAt:null,updatedAt:new Date(stage.revision)},data:{status:'COMPLETED',resultsPublishedAt:publishedAt,updatedAt:publishedAt}})).count!==1)throw stale();
+  await tx.auditLog.create({data:{userId:scope.actorId,action:'COUNTRY_SECOND_OFFICIAL_PROTOCOL_PUBLISHED',entity:'Stage',entityId:stageId,metadata:{operationId:input.operationId,receiptDigest,planDigest:boundDigest,countryCode:scope.countryCode,seriesCode:scope.seriesCode,externalNotificationDelivered:false}}});
+  await tx.auditLog.create({data:{userId:scope.actorId,action:'STAGE_RESULTS_PUBLISHED',entity:'Stage',entityId:stageId,metadata:{operationId:input.operationId,planDigest:boundDigest,countryCode:scope.countryCode,seriesCode:scope.seriesCode,published:true,previousPublishedAt:null}}});
+  return completion(saved,false);
+ });
 }

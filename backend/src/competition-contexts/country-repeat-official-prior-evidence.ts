@@ -94,7 +94,7 @@ export function readSecondNationalPriorEvidence(tx:Tx,scope:Scope):Promise<Prior
  * complete prior graph is unchanged across read-committed statements. Never
  * expose this operation via runtime routes or silently retry these locks.
  */
-export async function readLockedSecondNationalPriorEvidence(tx:Tx,scope:CountryPartnerAdminScope):Promise<PriorEvidence>{
+export async function lockSecondNationalHistory(tx:Tx,scope:CountryPartnerAdminScope){
  await assertCurrentCountryPartnerAdmin(tx,scope);
  const runtime=await tx.$queryRaw<{readOnly:string;isolation:string}[]>`SELECT current_setting('transaction_read_only') AS "readOnly",current_setting('transaction_isolation') AS isolation`;
  if(runtime.length!==1||runtime[0].readOnly!=='off'||runtime[0].isolation!=='read committed')throw hold();
@@ -102,5 +102,5 @@ export async function readLockedSecondNationalPriorEvidence(tx:Tx,scope:CountryP
  // locks also cover detached/cross-stage rows, mutable audits and stages,
  // class catalogs and current registry; conflict instead of blocking users.
  await tx.$executeRaw`LOCK TABLE "Stage","StageMetadata","SeasonActiveFinal","Season","CompetitionSeries","Country","Result","Record","Registration","RegistrationClass","RegistrationNumber","StageClass","Class","Direction","AuditLog","CountryJudgeAssignmentOperation","CountryFirstOfficialProtocolPublication" IN SHARE ROW EXCLUSIVE MODE NOWAIT`;
- return readPrior(tx,scope,true);
 }
+export async function readLockedSecondNationalPriorEvidence(tx:Tx,scope:CountryPartnerAdminScope):Promise<PriorEvidence>{await lockSecondNationalHistory(tx,scope);return readPrior(tx,scope,true);}

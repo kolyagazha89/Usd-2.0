@@ -4,7 +4,7 @@ import {validateWritersUrl,verifyMigrationSuffix,assertExactHistory} from './ci-
 const env={CI:'true',GITHUB_ACTIONS:'true',USD_NATIONAL_WRITERS_CI_ONLY:'1'};
 const url='postgresql://postgres:fixture@127.0.0.1:5432/usd_national_writers_ci_template';
 const migration=(name,sha256='a'.repeat(64))=>({name,sha256});
-const i180=migration('20270101000000_country_repeat_official_protocol');
+const i180=migration('20270101000000_country_second_official_protocol_publication');
 const i181=migration('20270101001000_country_national_fee_mutation');
 test('requires isolated CI, specific loopback target and no hidden connection overrides',()=>{
  assert.equal(validateWritersUrl(url,env).pathname,'/usd_national_writers_ci_template');

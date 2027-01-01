@@ -113,7 +113,7 @@ async function scoped<T>(db:Db,req:CountryPartnerAdminCredential,stageId:string,
  try{return await db.$transaction(async tx=>{
   await tx.$executeRaw`SET LOCAL lock_timeout='3000ms'`;await tx.$executeRaw`SET LOCAL statement_timeout='5000ms'`;await tx.$executeRaw`SET LOCAL TIME ZONE 'UTC'`;
   await lockEntryFeeIdentityRead(tx);const scope=await beginCountryPartnerAdminWrite(tx,req);
-  if(operationId)await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('usd-first-official-protocol-operation'),hashtext(${operationId}))`;
+  if(operationId)await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('usd-official-protocol-operation'),hashtext(${operationId}))`;
   const stage=await lockNationalOfficialStage(tx,scope,stageId),p=policy(rev,scope);if(release()!==rev)throw stale();
   // Administrative FORMAT sanctions currently reconcile RU only; a reviewed
   // future reconciliation policy is prerequisite, and this lock prevents a
@@ -124,8 +124,10 @@ async function scoped<T>(db:Db,req:CountryPartnerAdminCredential,stageId:string,
 }
 export function previewFirstOfficialProtocol(db:Db,req:CountryPartnerAdminCredential,stageId:string){return scoped(db,req,stageId,null,async(tx,scope,stage,p)=>{const plan=await prepare(tx,scope,stage,p);return projection(stage,plan.entries,plan.planDigest);});}
 /** Exact same-command terminal replay via immutable publication receipt.
- * Current live graph must still match; a later lawful erasure, sanction or
- * correction is not replayed or silently reconstructed. */
+ * Current live graph must still match; a later lawful erasure, sanction,
+ * correction or verified second protocol deliberately returns HOLD rather
+ * than replaying the obsolete all-series-first graph. Historical terminal
+ * receipt remains readable and immutable. */
 async function readTerminalReplay(tx:Tx,scope:CountryPartnerAdminScope,stage:NationalOfficialStage,p:FirstProtocolPolicy,input:ReturnType<typeof readFirstProtocolPublishInput>){
  const prior=await readCountryFirstOfficialProtocolPublication(tx,stage.id);
  if(!prior)return null;

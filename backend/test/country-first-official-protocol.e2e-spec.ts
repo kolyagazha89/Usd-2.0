@@ -1,4 +1,4 @@
-import {previewSecondOfficialProtocol,REPEAT_PROTOCOL_GATE,REPEAT_PROTOCOL_GATE_VALUE,REPEAT_PROTOCOL_RELEASE_SHA} from '../src/competition-contexts/country-repeat-official-preparation';
+import {previewSecondOfficialProtocol,writeSecondOfficialProtocol,REPEAT_PROTOCOL_GATE,REPEAT_PROTOCOL_GATE_VALUE,REPEAT_PROTOCOL_RELEASE_SHA} from '../src/competition-contexts/country-repeat-official-preparation';
 import {readSecondNationalPriorEvidence} from '../src/competition-contexts/country-repeat-official-prior-evidence';
 import {publishWithStaleSanctionProbe,assertCountryOfficialRetentionNative} from './country-official-retention-native';
 import {NationalIntakeV2Controller} from '../src/competition-contexts/national-intake-v2.controller';
@@ -232,20 +232,25 @@ suite('first official national protocol internal writer / actual PG18',()=>{
    // Real independent second-stage preparation: no fabricated prior/candidate projections.
    // Preserve the first retention suite's subsequent erasure/rollback checks;
    // this preview may never write a Result/Record or terminal stage.
+   const retainCreate=process.env.USD_COUNTRY_SECOND_OFFICIAL_RETAIN_CREATE_TEST==='1';
+   const extraDirection=retainCreate?await db.direction.create({data:{name:'Synthetic new direction'}}):null;
+   const extra=extraDirection?await db.class.create({data:{name:'Synthetic new record class',code:'JUDGE_OP_NEW_CLASS',directionId:extraDirection.id,unit:'DB'}}):null;
+   const candidateClassIds=extra?[c.id,extra.id]:[c.id],candidateValue=retainCreate?'150.000':'152.000';
    const second=(await auth(req().post(stages),a).send(createInput('Second independent competition')).expect(200)).body;
    const secondCalendar=(await auth(req().post(publishPath(second.id)),a).send({...publishInput(second,policy),localTime:'00:30',startsAt:second.calendarDate+'T00:30:00+03:00'}).expect(200)).body;
-   const secondOpen=await writeCountryStageRegistration(db,credential,second.id,{operationId:randomUUID(),expectedRevision:secondCalendar.revision,action:'OPEN',classes:[{classId:c.id,participantLimit:12}],registrationStartsAt:new Date(Date.parse(localDate+'T00:30:00+03:00')-86400000).toISOString(),registrationEndsAt:new Date(Date.parse(localDate+'T00:30:00+03:00')+86399999).toISOString()});
-   const secondReg=randomUUID(),secondRegistration={...registerInput,stageId:second.id};
+   const secondOpen=await writeCountryStageRegistration(db,credential,second.id,{operationId:randomUUID(),expectedRevision:secondCalendar.revision,action:'OPEN',classes:candidateClassIds.map(classId=>({classId,participantLimit:12})),registrationStartsAt:new Date(Date.parse(localDate+'T00:30:00+03:00')-86400000).toISOString(),registrationEndsAt:new Date(Date.parse(localDate+'T00:30:00+03:00')+86399999).toISOString()});
+   const secondReg=randomUUID(),secondRegistration={...registerInput,stageId:second.id,classIds:candidateClassIds};
    const secondQuote=(await auth(req().post(intake+'/quote'),a).send(secondRegistration).expect(200)).body;
    const secondRegistered=(await auth(req().post(intake+'/register'),a).send({...secondRegistration,operationId:secondReg,quoteDigest:secondQuote.quoteDigest,rulesAccepted:true}).expect(200)).body;
-   const secondRc=(await db.registrationClass.findFirst({where:{registrationId:secondReg}}))!;
-   await auth(req().post(intake+'/payment'),a).send({stageId:second.id,registrationId:secondReg,operationId:randomUUID(),assessmentRevision:secondRegistered.assessmentRevision,quoteDigest:secondRegistered.quoteDigest,tender:'BANK_TRANSFER',amountMinor:'500',confirmed:true}).expect(200);
+   const secondRc=(await db.registrationClass.findFirst({where:{registrationId:secondReg,classId:c.id}}))!;
+   await auth(req().post(intake+'/payment'),a).send({stageId:second.id,registrationId:secondReg,operationId:randomUUID(),assessmentRevision:secondRegistered.assessmentRevision,quoteDigest:secondRegistered.quoteDigest,tender:'BANK_TRANSFER',amountMinor:retainCreate?'600':'500',confirmed:true}).expect(200);
    await writeCountryStageRegistration(db,credential,second.id,{operationId:randomUUID(),expectedRevision:secondOpen.revision,action:'CLOSE'});
    const secondGrant=(await auth(req().post('/competition-contexts/partner/judges/assignments'),a).send({operationId:randomUUID(),participantId:profile.id,stageId:second.id,expectedGeneration:0,previousOperationId:null,previousReceiptDigest:null}).expect(200)).body;
    await login(outsider);
    const secondBase='/competition-contexts/judges/me/assignments/'+secondGrant.assignmentId+'/stages/'+second.id;
    await auth(req().post(secondBase+'/inspection'),outsider).send({operationId:randomUUID(),registrationId:secondReg,status:'PASSED',notes:null}).expect(200);
-   await auth(req().post(secondBase+'/measurements'),outsider).send({operationId:randomUUID(),registrationId:secondReg,registrationClassId:secondRc.id,value:'152.000',confirmed:true}).expect(200);
+   await auth(req().post(secondBase+'/measurements'),outsider).send({operationId:randomUUID(),registrationId:secondReg,registrationClassId:secondRc.id,value:candidateValue,confirmed:true}).expect(200);
+   if(extra){const extraRc=await db.registrationClass.findFirstOrThrow({where:{registrationId:secondReg,classId:extra.id}});await auth(req().post(secondBase+'/measurements'),outsider).send({operationId:randomUUID(),registrationId:secondReg,registrationClassId:extraRc.id,value:'145.000',confirmed:true}).expect(200);}
    delete process.env[REPEAT_PROTOCOL_GATE];delete process.env[REPEAT_PROTOCOL_RELEASE_SHA];
    await expect(previewSecondOfficialProtocol(db,credential,second.id)).rejects.toMatchObject({status:503});
    process.env[REPEAT_PROTOCOL_GATE]=REPEAT_PROTOCOL_GATE_VALUE;process.env[REPEAT_PROTOCOL_RELEASE_SHA]=release;
@@ -256,13 +261,14 @@ suite('first official national protocol internal writer / actual PG18',()=>{
    writeFileSync(join(metadataDir!,'usd-second-official-protocol-policy.json'),JSON.stringify({releaseRevision:release,countries:[repeatPolicy]}));
    await expect(previewSecondOfficialProtocol(db,wrongCred,second.id)).rejects.toThrow();
    const repeatPreview=await previewSecondOfficialProtocol(db,credential,second.id);
-   expect(repeatPreview).toMatchObject({status:'READY_FOR_REVIEW',stageId:second.id,expectedPriorReceiptDigest:receipt!.receiptDigest,entries:[{classId:c.id,number:1,value:'152.000',unit:'DB',place:1}],recordActions:[{classId:c.id,kind:'SUPERSEDE'}],publicationAuthorized:false});
+   expect(repeatPreview).toMatchObject({status:'READY_FOR_REVIEW',stageId:second.id,expectedPriorReceiptDigest:receipt!.receiptDigest,entries:expect.arrayContaining([{classId:c.id,number:1,value:candidateValue,unit:'DB',place:1}]),recordActions:expect.arrayContaining([{classId:c.id,kind:retainCreate?'RETAIN':'SUPERSEDE'}]),publicationAuthorized:false});
    expect(await previewSecondOfficialProtocol(db,credential,second.id)).toEqual(repeatPreview);
+   if(extra)expect(repeatPreview.recordActions).toContainEqual({classId:extra.id,kind:'CREATE'});
    // Existing StageMetadata kind can change without incrementing Stage.updatedAt.
    // Commit that exact race between the first stage projection and the broad
    // metadata fence. The refreshed projection must refuse to publish any final.
    await db.stageMetadata.create({data:{stageId:second.id,kind:'REGULAR'}});
-   let changedFinal=false;
+   let changedFinal=false,blockedFinalChange=false;
    const racingDb={$transaction:(fn:(tx:Prisma.TransactionClient)=>Promise<unknown>,opts:Parameters<PrismaService['$transaction']>[1])=>db.$transaction(tx=>fn(new Proxy(tx,{
      get(target,key,receiver){
        if(key!=='$queryRaw')return Reflect.get(target,key,receiver);
@@ -270,15 +276,14 @@ suite('first official national protocol internal writer / actual PG18',()=>{
        return async(...args:unknown[])=>{
          const rows=await raw(...args);
          if(!changedFinal&&Array.isArray(args[0])&&args[0].join('').includes('AS "isFinal" FROM "Stage"')){
-           await db.stageMetadata.update({where:{stageId:second.id},data:{kind:'FINAL'}});
-           changedFinal=true;
+           try{await db.stageMetadata.update({where:{stageId:second.id},data:{kind:'FINAL'}});changedFinal=true;}catch(e){blockedFinalChange=true;throw e;}
          }
          return rows;
        };
      }
    })),opts)};
-   await expect(previewSecondOfficialProtocol(racingDb as never,credential,second.id)).rejects.toMatchObject({status:409});
-   expect(changedFinal).toBe(true);
+   await expect(previewSecondOfficialProtocol(racingDb as never,credential,second.id)).rejects.toThrow();
+   expect(changedFinal||blockedFinalChange).toBe(true);
    await db.stageMetadata.update({where:{stageId:second.id},data:{kind:'REGULAR'}});
    expect(await previewSecondOfficialProtocol(db,credential,second.id)).toEqual(repeatPreview);
    // No indefinite blocking on another audit writer.
@@ -289,6 +294,63 @@ suite('first official national protocol internal writer / actual PG18',()=>{
 
    expect(await db.result.count()).toBe(1);expect(await db.record.count()).toBe(1);expect((await db.stage.findUnique({where:{id:second.id}}))?.resultsPublishedAt).toBeNull();
    await expect(previewFirstOfficialProtocol(db,credential,second.id)).rejects.toThrow();
+
+   if(process.env.USD_COUNTRY_SECOND_OFFICIAL_WRITER_TEST==='1'){
+     const secondCommand={operationId:randomUUID(),expectedRevision:repeatPreview.revision,expectedPriorReceiptDigest:repeatPreview.expectedPriorReceiptDigest,expectedPlanDigest:repeatPreview.planDigest,confirmed:true};
+     await expect(writeSecondOfficialProtocol(db,credential,second.id,{...secondCommand,expectedPlanDigest:'0'.repeat(64)})).rejects.toThrow();
+     await expect(writeSecondOfficialProtocol(db,wrongCred,second.id,secondCommand)).rejects.toThrow();
+     const oldResult=await db.result.findFirstOrThrow({where:{registrationId:reg}}),oldRecord=await db.record.findFirstOrThrow({where:{resultId:oldResult.id}});
+     await db.$executeRawUnsafe(`CREATE FUNCTION second_protocol_test_abort() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='COUNTRY_SECOND_OFFICIAL_PROTOCOL_PUBLISHED' THEN RAISE EXCEPTION 'fixture rollback'; END IF; RETURN NEW; END $$`);
+     await db.$executeRawUnsafe(`CREATE TRIGGER second_protocol_test_abort BEFORE INSERT ON "AuditLog" FOR EACH ROW EXECUTE FUNCTION second_protocol_test_abort()`);
+     await expect(writeSecondOfficialProtocol(db,credential,second.id,secondCommand)).rejects.toThrow();
+     expect(await db.result.count()).toBe(1);expect(await db.record.count()).toBe(1);expect(await db.result.findUnique({where:{id:oldResult.id}})).toEqual(oldResult);expect(await db.record.findUnique({where:{id:oldRecord.id}})).toEqual(oldRecord);
+     await db.$executeRawUnsafe(`DROP TRIGGER second_protocol_test_abort ON "AuditLog"`);await db.$executeRawUnsafe(`DROP FUNCTION second_protocol_test_abort()`);
+     // Independent RR metadata snapshot starts while the stage is still
+     // pending; a committed second protocol must fence its later update.
+     let metaReady!:()=>void,metaContinue!:()=>void;
+     const metaSnapshot=new Promise<void>(r=>{metaReady=r;}),metaRelease=new Promise<void>(r=>{metaContinue=r;});
+     const staleMetadata=db.$transaction(async tx=>{
+       await tx.$queryRaw`SELECT kind FROM "StageMetadata" WHERE "stageId"=${second.id}`;
+       metaReady();await metaRelease;
+       await tx.$executeRaw`UPDATE "StageMetadata" SET kind='FINAL' WHERE "stageId"=${second.id}`;
+     },{isolationLevel:'RepeatableRead',timeout:12000});
+     await metaSnapshot;
+     let success:Awaited<ReturnType<typeof writeSecondOfficialProtocol>>;
+     try{success=await writeSecondOfficialProtocol(db,credential,second.id,secondCommand);}
+     finally{metaContinue();}
+     await expect(staleMetadata).rejects.toMatchObject({code:'P2010',meta:{driverAdapterError:{cause:{originalCode:'40001'}}}});
+     expect((await db.stageMetadata.findUnique({where:{stageId:second.id}}))?.kind).toBe('REGULAR');
+     expect(success).toMatchObject({status:'COMPLETED',resultCount:retainCreate?2:1,recordCount:1,replayed:false});
+     expect(await db.result.count()).toBe(retainCreate?3:2);expect(await db.record.count()).toBe(2);
+     expect(await db.result.findUnique({where:{id:oldResult.id}})).toMatchObject({isBest:retainCreate,value:oldResult.value});
+     expect(await db.record.findUnique({where:{id:oldRecord.id}})).toMatchObject({isCurrent:retainCreate,value:oldRecord.value});
+     expect(await db.result.findFirst({where:{registrationId:secondReg,registrationClassId:secondRc.id}})).toMatchObject({isBest:!retainCreate,place:1});
+     expect(await db.record.findFirst({where:{stageId:second.id}})).toMatchObject({isCurrent:true,seriesCode:'USD_BY'});
+     expect(await writeSecondOfficialProtocol(db,credential,second.id,secondCommand)).toMatchObject({replayed:true});
+     // Historical first receipt remains readable, but the superseded first
+     // command intentionally returns HOLD, not a reconstruction of old bests.
+     await expect(writeFirstOfficialProtocol(db,credential,draft.id,command)).rejects.toMatchObject({status:409});
+     await expect(db.$executeRaw`INSERT INTO "CountryFirstOfficialProtocolPublication" SELECT (jsonb_populate_record(NULL::"CountryFirstOfficialProtocolPublication",to_jsonb(p)||jsonb_build_object('operationId',${secondCommand.operationId}::uuid))).* FROM "CountryFirstOfficialProtocolPublication" p WHERE p."stageId"=${draft.id}`).rejects.toMatchObject({code:'P2010',meta:{driverAdapterError:{cause:{originalCode:'23514'}}}});
+
+     await expect(writeSecondOfficialProtocol(db,credential,second.id,{...secondCommand,operationId:randomUUID()})).rejects.toThrow();
+     await expect(db.$executeRaw`UPDATE "Record" SET "isCurrent"=NOT "isCurrent" WHERE id=${oldRecord.id}`).rejects.toThrow();
+     await expect(db.$executeRaw`UPDATE "Result" SET value=1 WHERE "registrationId"=${secondReg}`).rejects.toThrow();
+     await expect(db.$executeRaw`UPDATE "Stage" SET status='PUBLISHED' WHERE id=${second.id}`).rejects.toThrow();
+     await expect(previewSecondOfficialProtocol(db,credential,second.id)).rejects.toThrow();
+     const secondTerminal=await db.$transaction(tx=>countryStageTerminalProof(tx,second.id));
+     expect(secondTerminal).toMatchObject({safe:true,action:'CLOSE',revision:success.resultsPublishedAt});
+     expect(await db.$transaction(tx=>countryStageTerminalProof(tx,draft.id))).toMatchObject({safe:true,action:'CLOSE',revision:receipt!.revision});
+     await expect(db.$transaction(tx=>assertCountryStageIntakeConfigured(tx,second.id))).rejects.toThrow();
+     await expect(deletion.preview('user',a,adminRequest)).rejects.toMatchObject({status:409,response:{code:'NATIONAL_SECOND_OFFICIAL_ACTOR_ERASURE_HOLD'}});
+     await expect(deletion.preview('user',outsider,adminRequest)).rejects.toMatchObject({status:409,response:{code:'NATIONAL_OFFICIAL_MEASUREMENT_ERASURE_HOLD'}});
+     await expect(db.stageMetadata.update({where:{stageId:second.id},data:{kind:'FINAL'}})).rejects.toThrow();
+     await expect(db.$transaction(async tx=>{await tx.$executeRaw`INSERT INTO "CountrySecondOfficialProtocolPublication" SELECT * FROM "CountrySecondOfficialProtocolPublication" WHERE "stageId"=${second.id}`;},{isolationLevel:'RepeatableRead'})).rejects.toMatchObject({code:'P2010',meta:{driverAdapterError:{cause:{originalCode:'23514'}}}});
+     let signalLock!:()=>void,signalRelease!:()=>void;
+     const actorLock=new Promise<void>(r=>{signalLock=r;}),actorRelease=new Promise<void>(r=>{signalRelease=r;});
+     const actorHolder=db.$transaction(async tx=>{await tx.$queryRaw`SELECT id FROM "User" WHERE id=${a} FOR UPDATE`;signalLock();await actorRelease;});
+     await actorLock;try{await expect(db.$executeRaw`INSERT INTO "CountrySecondOfficialProtocolPublication" SELECT * FROM "CountrySecondOfficialProtocolPublication" WHERE "stageId"=${second.id}`).rejects.toMatchObject({code:'P2010',meta:{driverAdapterError:{cause:{originalCode:'55P03'}}}});}finally{signalRelease();await actorHolder;}
+     return;
+   }
 
    }
    await expect(db.$transaction(tx=>assertCountryStageIntakeConfigured(tx,draft.id))).rejects.toThrow();

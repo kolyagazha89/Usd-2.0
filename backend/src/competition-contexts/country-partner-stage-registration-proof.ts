@@ -1,4 +1,5 @@
 import {ConflictException} from '@nestjs/common';
+import {readSecondProtocolPublication} from './country-second-official-protocol-receipt';
 import {readCountryFirstOfficialProtocolPublication} from './country-first-official-protocol-receipt';
 import type {Prisma} from '../generated/prisma/client';
 type Tx=Prisma.TransactionClient;
@@ -33,7 +34,7 @@ export function readCountryStageConfiguredClasses(value:unknown):CountryStageCon
  * calendar identity; current Result, User and Record rows are not its source.
  */
 export async function countryStageTerminalProof(tx:Tx,stageId:string){
- const receipt=await readCountryFirstOfficialProtocolPublication(tx,stageId);
+ const receipt=await readCountryFirstOfficialProtocolPublication(tx,stageId)??await readSecondProtocolPublication(tx,stageId);
  if(!receipt)return null;
  const rows=await tx.$queryRaw<{revision:string;publicationOperationId:string;registrationStartsAt:string;registrationEndsAt:string;classes:unknown}[]>`SELECT to_char(s."updatedAt" AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS revision,p."operationId"::text AS "publicationOperationId",to_char(c."registrationStartsAt",'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "registrationStartsAt",to_char(c."registrationEndsAt",'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "registrationEndsAt",c.classes
  FROM "Stage" s
