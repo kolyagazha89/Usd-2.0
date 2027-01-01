@@ -254,6 +254,14 @@ jobs:
         run: |
           USD_BROWSER_ENGINE=chromium node scripts/scoped-stage-catalog-browser-qa.mjs
           USD_BROWSER_ENGINE=webkit node scripts/scoped-stage-catalog-browser-qa.mjs
+      - name: Verify external achievement UTC year/date rollover on both engines
+        if: matrix.suite == 'visuals'
+        env:
+          WIDTHS: '375,390,430,768,1024,1440,1920'
+          DEST: candidate-browser-qa/external-achievement-calendar
+        run: |
+          ENGINE=chromium node scripts/external-achievement-calendar-browser-qa.mjs
+          ENGINE=webkit node scripts/external-achievement-calendar-browser-qa.mjs
       - name: Verify regional partner and judge draft assignment on both engines
         if: matrix.suite == 'visuals'
         env:

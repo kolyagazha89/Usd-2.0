@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import { BadRequestException } from '@nestjs/common';
 import { readReview, readSubmission } from './external-achievement-input';
 
@@ -19,6 +20,20 @@ describe('external achievement input', () => {
     'rejects unsafe confirmation URL %s',
     evidenceUrl => expect(() => readSubmission({...input, evidenceUrl})).toThrow(BadRequestException),
   );
+
+  it('uses the same UTC boundary for optional date and year across New Year', () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date('2026-12-31T23:59:59.999Z'));
+      expect(readSubmission({...input, year: 2026, eventDate: '2026-12-31'}).year).toBe(2026);
+      expect(() => readSubmission({...input, year: 2027, eventDate: ''})).toThrow(BadRequestException);
+      expect(() => readSubmission({...input, year: 2027, eventDate: '2027-01-01'})).toThrow(BadRequestException);
+      jest.setSystemTime(new Date('2027-01-01T00:00:00.000Z'));
+      expect(readSubmission({...input, year: 2027, eventDate: ''}).year).toBe(2027);
+      expect(readSubmission({...input, year: 2027, eventDate: '2027-01-01'}).eventDate?.toISOString()).toBe('2027-01-01T00:00:00.000Z');
+      expect(() => readSubmission({...input, year: 2027, eventDate: '2027-01-02'})).toThrow(BadRequestException);
+    } finally { jest.useRealTimers(); }
+  });
 
   it('validates real dates, explicit visibility, positive places and rejection reasons', () => {
     expect(() => readSubmission({...input, eventDate: '2020-02-30'})).toThrow(BadRequestException);

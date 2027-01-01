@@ -63,7 +63,7 @@ import {PARTNER_EVENT_DRAFT_GATE,PARTNER_EVENT_DRAFT_GATE_VALUE,PARTNER_EVENT_DR
 import type {AuthenticatedRequest} from '../src/auth/authenticated-request';
 
 // Only the fully opted-in synthetic combined fixture has additional read-only proofs.
-jest.setTimeout(process.env.USD_COUNTRY_OFFICIAL_CORRECTION_REVISION_TEST==='1'||process.env.USD_COUNTRY_OFFICIAL_CORRECTION_TEST==='1'&&process.env.USD_NATIONAL_SANCTION_IMPACT_NATIVE_TEST==='1'?60000:30000);
+jest.setTimeout(process.env.USD_COUNTRY_OFFICIAL_CORRECTION_REVISION_TEST==='1'?90000:process.env.USD_COUNTRY_OFFICIAL_CORRECTION_TEST==='1'&&process.env.USD_NATIONAL_SANCTION_IMPACT_NATIVE_TEST==='1'?60000:30000);
 const suite=process.env.USD_COUNTRY_FIRST_OFFICIAL_PROTOCOL_TEST==='1'?describe:describe.skip;
 suite('first official national protocol internal writer / actual PG18',()=>{
  let db:PrismaService,app:INestApplication,jwt:JwtService,deletion:AdminDeletionService;
@@ -578,6 +578,82 @@ suite('first official national protocol internal writer / actual PG18',()=>{
          writeFileSync(join(metadataDir!,'usd-official-correction-revision-policy.json'),JSON.stringify({releaseRevision:release,countries:[correctionPolicy]}));
          await expect(writeNationalCorrectionDossier(db,wrongCred,draft.id,propose)).rejects.toThrow();
          await expect(writeNationalCorrectionDossier(db,credential,draft.id,{...propose,expectedPlanDigest:'0'.repeat(64)})).rejects.toThrow();
+         // Historic registration remains on the original person. A current
+         // alias can carry a sanction without a direct result or title row.
+         const aliasNear='correction-alias-near',aliasRoot='correction-alias-root';
+         await db.participant.createMany({data:[aliasNear,aliasRoot].map(id=>({id,firstName:'Synthetic',lastName:'Correction alias'}))});
+         // Opposite orientations form one connected two-hop identity graph.
+         await db.participantMergeRedirect.create({data:{sourceId:selected.participantId,targetId:aliasNear,mergedByUserId:admin,recovery:{fixture:true}}});
+         await db.participantMergeRedirect.create({data:{sourceId:aliasRoot,targetId:aliasNear,mergedByUserId:admin,recovery:{fixture:true}}});
+         const aliasSourceIds=[selected.participantId,aliasRoot];
+         const createAliasSanction=(data:{scope:'FORMAT'|'STAGE'|'SEASON';stageId?:string;seasonId?:string})=>db.disqualification.create({data:{...data,participantId:aliasRoot,reason:'Synthetic historic alias sanction',issuedByUserId:admin}});
+         try{
+          expect(afterFourth.publications.some(p=>p.stage.stageId===stage)).toBe(false);
+          // Exact scoped sanctions elsewhere must not contaminate this graph.
+          for(const data of [{scope:'STAGE',stageId:stage},{scope:'SEASON',seasonId:foreign}] as const){
+           const other=await createAliasSanction(data);
+           try{expect(await previewNationalOfficialCorrection(db,credential,draft.id,hypothesis)).toEqual(previewA);}
+           finally{await db.disqualification.delete({where:{id:other.id}});}
+          }
+          for(const data of [{scope:'FORMAT'},{scope:'STAGE',stageId:draft.id},{scope:'SEASON',seasonId:original.stage.seasonId}] as const){
+           const aliasBan=await createAliasSanction(data);
+           try{
+            await expect(previewNationalOfficialCorrection(db,credential,draft.id,hypothesis)).rejects.toMatchObject({status:409,response:{code:'COUNTRY_OFFICIAL_CORRECTION_REVIEW_HOLD'}});
+            await expect(writeNationalCorrectionDossier(db,credential,draft.id,propose)).rejects.toMatchObject({status:409});
+            expect(await count()).toBe(0);
+            expect((await db.$queryRaw<{safe:boolean}[]>`SELECT usd_country_correction_sanction_graph_safe('BY','USD_BY') AS safe`)[0].safe).toBe(false);
+            // Revocation is an existing real fixture operation, not a new
+            // automatic rule: the diagnosis only checks ACTIVE rows.
+            await db.disqualification.update({where:{id:aliasBan.id},data:{status:'REVOKED',revokedAt:new Date(),revokedByUserId:admin,revokeReason:'Synthetic revocation'}});
+            expect(await previewNationalOfficialCorrection(db,credential,draft.id,hypothesis)).toEqual(previewA);
+           }finally{await db.disqualification.delete({where:{id:aliasBan.id}});}
+          }
+          // Independent SQL gate: after application preflight, manufacture
+          // an applicable alias sanction in the same INSERT transaction.
+          // Its rollback proves the actual trigger, not UI/request masking.
+          await db.$executeRawUnsafe(`CREATE FUNCTION fixture_dossier_alias_sanction() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO "Disqualification"(id,"participantId",scope,reason,"issuedByUserId","updatedAt") VALUES('correction-alias-sql-ban','correction-alias-root','FORMAT','Synthetic raw alias sanction','proposal-admin',CURRENT_TIMESTAMP); RETURN NEW; END $$`);
+          await db.$executeRawUnsafe(`CREATE TRIGGER "00_fixture_dossier_alias_sanction" BEFORE INSERT ON "CountryOfficialCorrectionRevision" FOR EACH ROW EXECUTE FUNCTION fixture_dossier_alias_sanction()`);
+          try{
+           await expect(writeNationalCorrectionDossier(db,credential,draft.id,propose)).rejects.toMatchObject({code:'P2010',meta:{driverAdapterError:{cause:{originalCode:'23514'}}}});
+           expect(await count()).toBe(0);expect(await db.disqualification.findUnique({where:{id:'correction-alias-sql-ban'}})).toBeNull();
+          }finally{await db.$executeRawUnsafe('DROP TRIGGER "00_fixture_dossier_alias_sanction" ON "CountryOfficialCorrectionRevision"');}
+          // Same proof at deferred completion, after the dossier row and
+          // audit have been written, without allowing partial acceptance.
+          await db.$executeRawUnsafe(`CREATE CONSTRAINT TRIGGER "00_fixture_dossier_alias_sanction" AFTER INSERT ON "CountryOfficialCorrectionRevision" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fixture_dossier_alias_sanction()`);
+          try{
+           await expect(writeNationalCorrectionDossier(db,credential,draft.id,propose)).rejects.toThrow();
+           expect(await count()).toBe(0);expect(await db.disqualification.findUnique({where:{id:'correction-alias-sql-ban'}})).toBeNull();
+           expect(await db.auditLog.count({where:{entity:'CountryOfficialCorrectionRevision'}})).toBe(0);
+          }finally{
+           await db.$executeRawUnsafe('DROP TRIGGER "00_fixture_dossier_alias_sanction" ON "CountryOfficialCorrectionRevision"');
+           await db.$executeRawUnsafe('DROP FUNCTION fixture_dossier_alias_sanction()');
+          }
+          // A concurrent alias edit cannot complete while the same graph is
+          // being checked. NOWAIT refuses rather than serving a stale plan.
+          let aliasReady!:()=>void,aliasRelease!:()=>void;
+          const ready=new Promise<void>(r=>{aliasReady=r;}),released=new Promise<void>(r=>{aliasRelease=r;});
+          const heldAlias=db.$transaction(async tx=>{await tx.$executeRaw`LOCK TABLE "ParticipantMergeRedirect" IN ROW EXCLUSIVE MODE`;aliasReady();await released;},{timeout:12000});
+          await ready;try{await expect(previewNationalOfficialCorrection(db,credential,draft.id,hypothesis)).rejects.toMatchObject({status:409});}
+          finally{aliasRelease();await heldAlias;}
+          // Unknown coverage is HOLD even if no sanction is observed. Use a
+          // deliberately aborted native transaction so the oversized
+          // provenance graph is never committed or destructively cleaned.
+          const aborted=new Error('Synthetic alias bound rollback');
+          await expect(db.$transaction(async tx=>{
+           const ids=Array.from({length:254},(_,i)=>'correction-alias-bound-'+i);
+           await tx.participant.createMany({data:ids.map(id=>({id,firstName:'Synthetic',lastName:'Bound'}))});
+           await tx.participantMergeRedirect.createMany({data:ids.slice(0,253).map(sourceId=>({sourceId,targetId:aliasNear,mergedByUserId:admin,recovery:{fixture:true}}))});
+           expect((await tx.$queryRaw<{safe:boolean}[]>`SELECT usd_country_correction_sanction_graph_safe('BY','USD_BY') AS safe`)[0].safe).toBe(true);
+           await tx.participantMergeRedirect.create({data:{sourceId:ids[253],targetId:aliasNear,mergedByUserId:admin,recovery:{fixture:true}}});
+           expect((await tx.$queryRaw<{safe:boolean}[]>`SELECT usd_country_correction_sanction_graph_safe('BY','USD_BY') AS safe`)[0].safe).toBe(false);
+           throw aborted;
+          },{timeout:15000})).rejects.toBe(aborted);
+          expect(await db.participant.count({where:{id:{startsWith:'correction-alias-bound-'}}})).toBe(0);
+          expect(await previewNationalOfficialCorrection(db,credential,draft.id,hypothesis)).toEqual(previewA);
+         }finally{
+          await db.participantMergeRedirect.deleteMany({where:{sourceId:{in:aliasSourceIds}}});
+          await db.participant.deleteMany({where:{id:{in:[aliasNear,aliasRoot]}}});
+         }
          await db.$executeRawUnsafe(`CREATE FUNCTION fixture_dossier_abort_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.entity='CountryOfficialCorrectionRevision' THEN RAISE EXCEPTION 'fixture audit rollback'; END IF; RETURN NEW; END $$`);
          await db.$executeRawUnsafe(`CREATE TRIGGER fixture_dossier_abort_audit BEFORE INSERT ON "AuditLog" FOR EACH ROW EXECUTE FUNCTION fixture_dossier_abort_audit()`);
          try{await expect(writeNationalCorrectionDossier(db,credential,draft.id,propose)).rejects.toThrow();expect(await count()).toBe(0);}finally{await db.$executeRawUnsafe('DROP TRIGGER fixture_dossier_abort_audit ON "AuditLog"');await db.$executeRawUnsafe('DROP FUNCTION fixture_dossier_abort_audit()');}

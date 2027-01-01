@@ -24,7 +24,7 @@ test('exact synthetic modes only and explicit disposable Actions boundary',()=>{
 test('single isolated retirement phase has bounded session startup, no leakage to earlier/later/runtime',()=>{
  for(const raw of [local,stage,backup,venueApp,venueCentral,homeApi,homeSchema,market]){
   const target=validateDisposableTarget(raw,env);
-  for(const n of [167,168,169,179,184,185,186,187]){
+  for(const n of [167,168,169,179,184,185,186,187,188]){
    const child=disposablePhaseEnvironment(target.url,n,{...env,PGOPTIONS:'untrusted',PGHOST:'elsewhere',DIRECT_URL:'elsewhere',PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK:'1',DOTENV_CONFIG_PATH:'elsewhere',NODE_OPTIONS:'untrusted',DATABASE_URL:'elsewhere'});
    const parsed=new URL(child.DATABASE_URL);
    assert.equal(parsed.searchParams.get('options'),n===168?'-c statement_timeout=30000':null);
@@ -59,7 +59,7 @@ test('native service socket must match loopback/dedicated private Docker address
 });
 test('actual exact candidate SQL inventory, retirement is separately pinned, changed/unknown source refuses',()=>{
  const current=readDisposableSource(root);
- assert.ok(current.sources.length>=184&&current.sources.length<=187);assert.equal(current.sources[167].name,'20261231106000_season_year_key_retirement');
+ assert.ok(current.sources.length>=184&&current.sources.length<=188);assert.equal(current.sources[167].name,'20261231106000_season_year_key_retirement');
  assert.equal(current.sources[167].sha256,'dea9d28cd84d897e9379e45e5ff04068f8c566fb6c347605da717395d53d0946');
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'usd-disposable-guard-test-'));
  try{

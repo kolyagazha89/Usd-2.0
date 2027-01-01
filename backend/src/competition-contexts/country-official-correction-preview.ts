@@ -88,8 +88,10 @@ const policyTuple=(p:IntakePolicy)=>[p.countryCode,p.seriesCode,p.legalVersion,p
  * No domain write and no route; writer must hold its separate dossier policy. */
 export async function prepareLockedNationalCorrection(tx:Prisma.TransactionClient,scope:CountryPartnerAdminScope,stageId:string,input:NationalCorrectionInput,rev:string){
  if(release()!==rev||!id(stageId))throw hold();
-  await tx.$executeRaw`LOCK TABLE "Disqualification","VenueSyncAuthorization","VenueReturnReview","SiteSettings" IN SHARE MODE NOWAIT`;
+  await tx.$executeRaw`LOCK TABLE "Disqualification","VenueSyncAuthorization","VenueReturnReview","SiteSettings","ParticipantMergeRedirect" IN SHARE MODE NOWAIT`;
   if(!await subsequentProtocolSchemaPresent(tx))throw hold();
+  const [aliasGuard]=await tx.$queryRaw<{present:boolean}[]>`SELECT to_regprocedure('public.usd_country_correction_sanction_graph_safe(text,text)') IS NOT NULL AS present`;
+  if(aliasGuard?.present!==true)throw hold();
   const e=await readLockedNationalOfficialChainEvidence(tx,scope);
   const selected=e.publications.find(p=>p.stage.stageId===stageId);
   if(!selected)throw hold();
@@ -97,10 +99,11 @@ export async function prepareLockedNationalCorrection(tx:Prisma.TransactionClien
   const policy=currentPolicy(rev,scope.countryCode,scope.seriesCode);
   if(!policy||policy.legalEvidenceDigest!==selected.receipt.legalEvidenceDigest||!await documentsReady(tx,await loadNationalStage(tx,stageId),policy))throw hold();
   // No unapproved correction/revision of a LAN-returned protocol or a
-  // sanction-affected chain. Check the actual scoped graph, not DTO claims.
+  // sanction-affected chain. The bounded alias-aware guard checks the actual
+  // chain; an unverified alias graph cannot authorize even a hypothetical dossier.
   const stages=e.publications.map(p=>p.stage.stageId);
   const [blocking]=await tx.$queryRaw<{found:boolean}[]>
-   `SELECT EXISTS(SELECT 1 FROM "VenueSyncAuthorization" WHERE "stageId"=ANY(${stages}::text[])) OR EXISTS(SELECT 1 FROM "VenueReturnReview" WHERE "stageId"=ANY(${stages}::text[])) OR EXISTS(SELECT 1 FROM "Result" z JOIN "Registration" r ON r.id=z."registrationId" JOIN "Stage" s ON s.id=r."stageId" JOIN "Disqualification" d ON d."participantId"=r."participantId" AND d.status='ACTIVE' AND (d.scope='FORMAT' OR d.scope='SEASON' AND d."seasonId"=s."seasonId" OR d.scope='STAGE' AND d."stageId"=s.id) WHERE s.id=ANY(${stages}::text[])) AS found`;
+   `SELECT EXISTS(SELECT 1 FROM "VenueSyncAuthorization" WHERE "stageId"=ANY(${stages}::text[])) OR EXISTS(SELECT 1 FROM "VenueReturnReview" WHERE "stageId"=ANY(${stages}::text[])) OR usd_country_correction_sanction_graph_safe(${scope.countryCode},${scope.seriesCode}) IS DISTINCT FROM true AS found`;
   if(!blocking||blocking.found)throw hold();
   await assertCurrentCountryPartnerAdmin(tx,scope);
   const latest=currentPolicy(rev,scope.countryCode,scope.seriesCode);
