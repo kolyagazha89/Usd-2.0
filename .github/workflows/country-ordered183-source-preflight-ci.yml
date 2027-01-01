@@ -1,0 +1,39 @@
+name: Country 154 to 183 source-only release preflight
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/country-ordered183-source-release-preflight-20270101
+permissions:
+  contents: read
+jobs:
+  source-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          ref: fd55dcd12ff86f65c33d6a2e320f6f05627fffed
+          path: _production_source154
+      - name: Confirm exact predecessor source checkout
+        run: |
+          test "$(git -C _production_source154 rev-parse HEAD)" = fd55dcd12ff86f65c33d6a2e320f6f05627fffed
+      - name: Run exact ordered source and history refusal test matrix
+        env:
+          USD_ORDERED183_OLD_BACKEND: ${{ github.workspace }}/_production_source154/backend
+          USD_ORDERED183_NEW_BACKEND: ${{ github.workspace }}/backend
+        run: |
+          python3 deploy/home-pc/test-country-ordered183-source-preflight.py -v
+      - name: Verify source-only report, all authority claims remain false
+        run: |
+          python3 deploy/home-pc/country-ordered183-source-preflight.py _production_source154/backend backend > /tmp/usd-ordered183-source-report.json
+          python3 - <<'PY'
+          import json
+          r=json.load(open('/tmp/usd-ordered183-source-report.json'))
+          assert r['candidate_count']==183 and len(r['source_checkpoints'])==29
+          assert r['schema_pair_verified'] and r['source_review_only']
+          for k in ('live_apply','admit_release','automatic_combined_154_to_183_authorized','feature_activation','production_history_verified','restored_backup_rehearsed'):
+              assert r[k] is False
+          print('PASS exact source, not a deployment permit')
+          PY
