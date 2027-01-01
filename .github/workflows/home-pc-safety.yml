@@ -92,7 +92,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           network="usd-api-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          docker network create "$network"
+          docker network create --internal "$network"
           cleanup() {
             docker rm -f usd-api-ci-app usd-api-ci-db >/dev/null 2>&1 || true
             docker network rm "$network" >/dev/null 2>&1 || true
@@ -108,8 +108,9 @@ jobs:
           done
           if [[ "$db_ready" != 1 ]]; then docker logs usd-api-ci-db; exit 1; fi
           db_url='postgresql://usd:disposable-ci-only@usd-api-ci-db:5432/usd?schema=public'
-          docker run --rm --network "$network" -e DATABASE_URL="$db_url" \
-            --entrypoint npx usd-api-candidate:${{ github.sha }} prisma migrate deploy
+          test "$(docker network inspect "$network" --format '{{.Internal}}')" = true
+          docker run --rm --network "$network" -e CI -e GITHUB_ACTIONS -e USD_CI_DISPOSABLE_MIGRATION=1 -e DATABASE_URL="$db_url" \
+            --entrypoint node usd-api-candidate:${{ github.sha }} scripts/ci-disposable-candidate-migrate.mjs
           docker run -d --name usd-api-ci-app --network "$network" \
             -e NODE_ENV=production -e DATABASE_URL="$db_url" \
             -e JWT_SECRET="$(openssl rand -hex 32)" -e JWT_ISSUER=usd-2.0-api -e JWT_AUDIENCE=usd-2.0-client \
@@ -169,6 +170,7 @@ jobs:
           # migrations against that archive. No live credentials or rows.
           db_url="postgresql://usd:disposable-ci-only@$db:5432/usd?schema=public"
           source_mount=()
+          migration_source=backend/prisma
           sport_upgrade=0
           if [[ -n "$BASE_SHA" && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]]; then
             [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
@@ -176,14 +178,25 @@ jobs:
             git archive "$BASE_SHA" backend/prisma | tar -x -C "$baseline"
             test -f "$baseline/backend/prisma/schema.prisma"
             source_mount=(--mount "type=bind,source=$baseline/backend/prisma,target=/app/prisma,readonly")
+            migration_source="$baseline/backend/prisma"
             if [[ -f backend/prisma/migrations/20261211120000_external_achievements/migration.sql && ! -e "$baseline/backend/prisma/migrations/20261211120000_external_achievements" ]]; then
               sport_upgrade=1
             fi
           else
             echo "Manual/initial run: no prior ref available; verifying same-schema restore only."
           fi
-          docker run --rm --network "$network" "${source_mount[@]}" -e DATABASE_URL="$db_url" \
-            --entrypoint npx usd-api-candidate:${{ github.sha }} prisma migrate deploy
+          # A reviewed post-retirement predecessor needs the same one-phase
+          # bounded initialization. Older actual predecessors keep their original
+          # ordinary migration path. The restored archive check below is intact.
+          if [[ -f "$migration_source/migrations/20261231106000_season_year_key_retirement/migration.sql" ]]; then
+            test "$(docker network inspect "$network" --format '{{.Internal}}')" = true
+            docker run --rm --network "$network" "${source_mount[@]}" \
+              -e CI -e GITHUB_ACTIONS -e USD_CI_DISPOSABLE_MIGRATION=1 -e DATABASE_URL="$db_url" \
+              --entrypoint node usd-api-candidate:${{ github.sha }} scripts/ci-disposable-candidate-migrate.mjs
+          else
+            docker run --rm --network "$network" "${source_mount[@]}" -e DATABASE_URL="$db_url" \
+              --entrypoint npx usd-api-candidate:${{ github.sha }} prisma migrate deploy
+          fi
           if [[ "$sport_upgrade" == 1 ]]; then
             # Prove the installed migration policy accepts the actual Git diff
             # and checksums from the restored predecessor's Prisma history.
