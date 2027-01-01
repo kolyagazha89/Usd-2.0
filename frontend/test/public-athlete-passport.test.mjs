@@ -38,3 +38,15 @@ test('catalog status never implies a sport result when participation is absent o
  assert.equal(athleteDirectoryLabel(null),'Участник USD');
  assert.equal(athleteDirectoryLabel(undefined),'Участник USD');
 });
+
+test('legacy BassRace by Cyrillic name or code stays in history and place counts but never personal bests or progress',()=>{
+ const named=cls('r1','Басс-рейс 129.9','SPL'), coded={...cls('r2','129.9','SPL'),code:'BASS_RACE_129.9'};
+ const cached=cls('r3','139.9','SPL');
+ const source=[{stage:{id:'s',date:'2026-01-01'},classes:[{class:{...cached,code:'Бас_рейс-139.9'}}],
+  results:[row('a',named,170,1),row('b',coded,171,2),row('c',cached,172,3),row('d',spl,140,4)]}];
+ const summary=athleteSummary(source);
+ assert.deepEqual(summary.points.map(p=>[p.id,p.direction,p.place]),[['a','BassRace',1],['b','BassRace',2],['c','BassRace',3],['d','SPL',4]]);
+ assert.equal(summary.performances,4);assert.equal(summary.wins,1);assert.equal(summary.podiums,3);
+ assert.deepEqual(summary.bests.map(p=>p.id),['d']);
+ assert.deepEqual(athleteSeries(source).map(s=>s.classId),['spl']);
+});

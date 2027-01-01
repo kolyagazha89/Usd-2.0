@@ -1,3 +1,4 @@
+import {isPublicBassRaceClass} from '../public-result-utils';
 import {AdminLoadMore,useIncrementalRows} from './AdminLoadMore';
 import {AdminEntityLink,useAdminDetail} from './AdminEntityLink';
 import {useEffect,useState} from 'react';
@@ -35,7 +36,7 @@ function RecordsPage({user,PageFrame,ErrorPanel,LoadingPage,Empty,EntityDetailMo
   catch(e){setEditError(e instanceof Error?e.message:'Не удалось сохранить рекорд')}
   finally{setSaving(false)}
  };
- const isExcludedRecordClass=(cls:any)=>{const value=[cls?.direction?.name,cls?.code,cls?.name].filter(Boolean).join(' ').toLocaleUpperCase('ru-RU').replace(/\s/g,'').replace(/[_-]/g,'');return value.includes('BASSRACE')};
+ const isExcludedRecordClass=isPublicBassRaceClass;
  const isRecordVisible=(cls:any)=>!isExcludedRecordClass(cls)&&(typeof settings?.catalogs?.recordVisibility?.[cls.id]==='boolean'?settings.catalogs.recordVisibility[cls.id]:true);
  const toggleRecordVisibility=async(cls:any)=>{if(!settings||isExcludedRecordClass(cls))return;const nextVisibility={...(settings.catalogs?.recordVisibility??{}),[cls.id]:!isRecordVisible(cls)};setVisibilitySaving(cls.id);setVisibilityError('');try{const nextSettings=await updateSiteSettings({catalogs:{recordVisibility:nextVisibility}});setSettings(nextSettings?.settings??{...settings,catalogs:{...(settings.catalogs??{}),recordVisibility:nextVisibility}});}catch(e){setVisibilityError(e instanceof Error?e.message:'Не удалось сохранить настройки рекордов')}finally{setVisibilitySaving('')}};
  const filtered=data.filter(r=>{const p=r.result?.registration?.participant;return [r.class?.name,r.class?.direction?.name,p?.lastName,p?.firstName,p?.team,r.stage?.name,displayCarName(r.result?.registration?.car)].filter(Boolean).join(' ').toLocaleLowerCase('ru').includes(search.trim().toLocaleLowerCase('ru'))});

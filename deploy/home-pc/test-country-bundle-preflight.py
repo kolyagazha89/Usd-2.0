@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from historical_country_fixture import select_historical_fixture
 
 HERE = Path(__file__).parent
 spec = importlib.util.spec_from_file_location("country_bundle", HERE / "country-bundle-preflight.py")
@@ -15,15 +16,94 @@ m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 
 
+class HistoricalDefaultFixtureTest(unittest.TestCase):
+    def setUp(self):
+        self.work = tempfile.TemporaryDirectory()
+        self.addCleanup(self.work.cleanup)
+        self.root = Path(self.work.name)
+        from historical_country_fixture import _load_review, HISTORICAL_SHA256
+        self.review = _load_review()
+        self.pin = HISTORICAL_SHA256
+        actual = HERE.parent.parent / "backend/prisma/migrations"
+        rows, self.lock = m.filesystem_snapshot(actual)
+        if len(rows) < self.review.FULL_COUNT:
+            self.skipTest("Earlier exact source export has no central-review fixture yet")
+        self.expected = rows[:self.review.FULL_COUNT]
+        self.review.classify(self.expected[:m.PREDECESSOR_COUNT], self.expected, self.lock, self.lock)
+        self.tree = self.root / "current-later-source"
+        self.tree.mkdir()
+        shutil.copyfile(actual / "migration_lock.toml", self.tree / "migration_lock.toml")
+        (self.tree / "migration_lock.toml").chmod(0o644)
+        for name, *_ in self.expected:
+            directory = self.tree / name
+            directory.mkdir()
+            shutil.copyfile(actual / name / "migration.sql", directory / "migration.sql")
+            (directory / "migration.sql").chmod(0o644)
+        # Later files need a separate source proof; they are not historical
+        # fixture authority. Exercise this with an intentionally unknown tail.
+        tail = self.tree / "20990101000000_unreviewed_fixture_tail"
+        tail.mkdir()
+        (tail / "migration.sql").write_bytes(b"SELECT 1;")
+        (tail / "migration.sql").chmod(0o644)
+
+    def test_default_extracts_only_pinned_source_explicit_never_slices(self):
+        full, lock = m.filesystem_snapshot(self.tree)
+        self.assertEqual(len(full), self.review.FULL_COUNT + 1)
+        self.assertEqual(select_historical_fixture(self.tree, self.root, explicit=True), self.tree)
+        with self.assertRaisesRegex(self.review.Refused, "UNREVIEWED_CENTRAL_REVIEW_SUFFIX"):
+            self.review.classify(full[:m.PREDECESSOR_COUNT], full, lock, lock)
+        result = select_historical_fixture(self.tree, self.root, explicit=False)
+        self.assertNotEqual(result, self.tree)
+        rows, copied_lock = m.filesystem_snapshot(result)
+        self.assertEqual(rows, self.expected)
+        self.assertEqual(copied_lock, lock)
+        self.assertEqual(m.digest(m.canonical(rows)), self.pin)
+        self.assertFalse(self.review.classify(rows[:m.PREDECESSOR_COUNT], rows, lock, lock)["admit_release"])
+        self.assertEqual(m.filesystem_snapshot(self.tree), (full, lock))
+
+    def test_default_refuses_mutated_historical_predecessor_and_reviewed_suffix(self):
+        for name in (self.expected[0][0], self.expected[-1][0]):
+            sql = self.tree / name / "migration.sql"
+            original = sql.read_bytes()
+            try:
+                sql.write_bytes(original + b"\n-- unreviewed historical bytes")
+                with self.assertRaisesRegex(ValueError, "UNRECOGNIZED_HISTORICAL_TEST_FIXTURE"):
+                    select_historical_fixture(self.tree, self.root, explicit=False)
+            finally:
+                sql.write_bytes(original)
+
+    def test_default_refuses_changed_historical_lock_or_mode(self):
+        lock = self.tree / "migration_lock.toml"
+        original = lock.read_bytes()
+        try:
+            lock.write_bytes(original + b"\n# changed")
+            with self.assertRaisesRegex(ValueError, "MIGRATION_LOCK_CHANGED"):
+                select_historical_fixture(self.tree, self.root, explicit=False)
+        finally:
+            lock.write_bytes(original)
+        sql = self.tree / self.expected[0][0] / "migration.sql"
+        sql.chmod(0o755)
+        try:
+            with self.assertRaisesRegex(ValueError, "NONREGULAR_OR_CHANGED_SQL_MODE"):
+                select_historical_fixture(self.tree, self.root, explicit=False)
+        finally:
+            sql.chmod(0o644)
+
+
 class CountryBundleTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        source = Path(os.environ.get("USD_COUNTRY_CANDIDATE_MIGRATIONS", HERE.parent.parent / "backend/prisma/migrations"))
+        cls.work = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.work.cleanup)
+        explicit = os.environ.get("USD_COUNTRY_CANDIDATE_MIGRATIONS")
+        source = select_historical_fixture(
+            Path(explicit) if explicit is not None else HERE.parent.parent / "backend/prisma/migrations",
+            Path(cls.work.name), explicit=explicit is not None,
+        )
         rows, cls.lock = m.filesystem_snapshot(source)
         cls.old = rows[:m.PREDECESSOR_COUNT]
         expected_count = m.PREDECESSOR_COUNT + len(m.PINS)
         cls.full_active_rows = None
-        cls.work = tempfile.TemporaryDirectory()
         if len(rows) == expected_count:
             # Earlier nine-file source export/checkout: still validate all bytes.
             m.classify(cls.old, rows, cls.lock, cls.lock)
@@ -91,10 +171,6 @@ class CountryBundleTest(unittest.TestCase):
             d.mkdir()
             shutil.copyfile(cls.source / name / "migration.sql", d / "migration.sql")
             (d / "migration.sql").chmod(0o644)
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.work.cleanup()
 
     def classify(self, old=None, new=None, old_lock=None, new_lock=None, **options):
         return m.classify(self.old if old is None else old, self.new if new is None else new,

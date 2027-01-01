@@ -103,7 +103,7 @@ export class SportAchievementsService {
         select: {year: true}, orderBy: {year: 'desc'},
       }),
       this.prisma.class.findMany({
-        select: {id: true, name: true, direction: {select: {id: true, name: true}}},
+        select: {id: true, code: true, name: true, direction: {select: {id: true, name: true}}},
         orderBy: [{direction: {sortOrder: 'asc'}}, {sortOrder: 'asc'}, {name: 'asc'}],
       }),
     ]);

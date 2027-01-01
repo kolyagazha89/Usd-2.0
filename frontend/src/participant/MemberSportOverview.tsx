@@ -2,7 +2,7 @@ import AthleteCountryBadge from '../public/AthleteCountryBadge';
 import type {ActiveDisqualification} from './disqualification-policy';
 import MemberSportExport from './MemberSportExport';
 import {Flag,Medal,Trophy,TrendingUp,Users} from 'lucide-react';
-import {athleteSummary} from '../public/athlete-model';
+import {isBassRacePoint,athleteSummary} from '../public/athlete-model';
 import MemberSportProgress from './MemberSportProgress';
 import {SeasonPerformance} from '../public/SportInsights';
 import {publicResultUnit,publicResultValue} from '../public-result-utils';
@@ -17,7 +17,7 @@ export default function MemberSportOverview({registrations,onHistory,disqualific
   {label:'Победитель',detail:'Первое место в классе',earned:summary.wins>0,Icon:Trophy},
   {label:'На подиуме',detail:'Место в тройке',earned:summary.podiums>0,Icon:Medal},
   {label:'Ветеран USD',detail:'25 этапов с результатами',earned:summary.stages>=25,Icon:Users},
-  {label:'Клуб 150+',detail:'150 дБ в SPL',earned:summary.points.some(p=>p.direction.trim().toUpperCase()==='SPL'&&p.unit==='DB'&&p.value>=150&&!/bass[ -]?race/i.test(p.className)),Icon:TrendingUp}
+  {label:'Клуб 150+',detail:'150 дБ в SPL',earned:summary.points.some(p=>p.direction.trim().toUpperCase()==='SPL'&&p.unit==='DB'&&p.value>=150&&!isBassRacePoint(p)),Icon:TrendingUp}
  ].filter(a=>a.earned);
  return <section className="ath-shell member-sport-overview" aria-label="Личная спортивная статистика">
   <header className="member-sport-heading"><div><span className="eyebrow">СПОРТИВНЫЙ ПАСПОРТ USD</span><h2>Мои выступления</h2><AthleteCountryBadge value={representedCountry} personal/><p>Динамика, достижения и история по опубликованным результатам. Даже если профиль или автомобиль скрыты.</p></div><button type="button" className="secondary-button compact" onClick={onHistory}>История участия</button></header>

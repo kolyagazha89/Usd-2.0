@@ -49,3 +49,9 @@ test('a later or earlier sports-privacy denial wins over duplicate results but l
   assert.deepEqual(slots,[{id:'canonical',profile:redacted}]);
  }
 });
+
+test('generic SPL parent does not make a code-only imported BassRace class comparable',()=>{
+ const race={classId:'race',className:'129.9',classCode:'BASS_RACE_129.9'};
+ assert.deepEqual(groupComparisons([[row(171,race)],[row(172,race)]],2026),[]);
+ assert.deepEqual(comparisonOverview([row(171,race)],2026),{stages:0,measurements:0,firsts:0,podiums:0});
+});

@@ -7,6 +7,7 @@ on:
       - 'backend/src/auth/**'
       - 'backend/src/stages/venue-stage*'
       - 'backend/prisma/**'
+      - 'backend/scripts/ci-disposable-candidate-migrate*'
       - 'backend/Dockerfile'
       - '.github/workflows/venue-db-acceptance.yml'
   push:
@@ -17,6 +18,7 @@ on:
       - 'backend/src/auth/**'
       - 'backend/src/stages/venue-stage*'
       - 'backend/prisma/**'
+      - 'backend/scripts/ci-disposable-candidate-migrate*'
       - 'backend/Dockerfile'
       - '.github/workflows/venue-db-acceptance.yml'
 permissions:
@@ -42,7 +44,7 @@ jobs:
           import os,secrets
           from pathlib import Path
           from urllib.parse import quote
-          secret=secrets.token_urlsafe(32)
+          secret='venue-ci-app-'+secrets.token_urlsafe(32)
           db_user='usd_venue'
           db_name='usd_venue'
           env={
@@ -53,7 +55,7 @@ jobs:
             'VENUE_DB_NAME':db_name,
             'VENUE_DB_USER':db_user,
             'VENUE_DB_ROOT_USER':'usd_venue_root',
-            'VENUE_DB_ROOT_PASSWORD':secrets.token_urlsafe(40),
+            'VENUE_DB_ROOT_PASSWORD':'venue-ci-root-'+secrets.token_urlsafe(40),
             'VENUE_DB_PASSWORD':secret,
             'VENUE_DATABASE_URL':f'postgresql://{db_user}:{quote(secret)}@db:5432/{db_name}?schema=public',
             'VENUE_JWT_SECRET':secrets.token_hex(32),
@@ -109,9 +111,7 @@ jobs:
             fi
             sleep 1
           done
-          docker compose -p usd-venue run --rm --no-deps \
-            --entrypoint ./node_modules/.bin/prisma api \
-            migrate deploy --config ./prisma7.config.ts
+          bash ci-migrate-fresh-venue-db.sh app
       - name: Verify Ed25519 stage import, replay rejection and offline staff on real database
         working-directory: deploy/venue-lan
         run: |
@@ -189,10 +189,7 @@ jobs:
           set -a
           source .env
           set +a
-          export VENUE_CENTRAL_TEST_DATABASE_URL="postgresql://${VENUE_DB_ROOT_USER}:${VENUE_DB_ROOT_PASSWORD}@db:5432/usd_venue_ci?schema=public"
-          docker compose -p usd-venue run --rm --no-deps \
-            -e "DATABASE_URL=$VENUE_CENTRAL_TEST_DATABASE_URL" \
-            --entrypoint ./node_modules/.bin/prisma api migrate deploy --config ./prisma7.config.ts
+          bash ci-migrate-fresh-venue-db.sh central
       - name: Test 100 real inspections, 1-5 primary classes, BassRace extra numbers and encrypted LAN-to-central replay
         working-directory: deploy/venue-lan
         timeout-minutes: 20

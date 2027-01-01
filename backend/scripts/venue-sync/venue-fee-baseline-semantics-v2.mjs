@@ -165,6 +165,11 @@ function applyCandidate(j,context,m){
   return {...s.subject,assessmentId:s.assessmentId,revision:s.revision,classIds:[...s.classIds],assessedMinor:String(s.total),collectedMinor:String(s.net),dueMinor:String(due),creditMinor:String(credit),status};
  });
 }
+/** Internal preparation validation of canonical baseline before any manifest
+ * is signed. Structural/math check only; no authority or return verification. */
+export function readVenueFeeBaselinePreparationV2(baselineWire,manifest){
+ return guarded(()=>{const raw=read(snapshot(baselineWire,MAX_VENUE_FEE_BASELINE_BYTES),manifest);prepare(raw,manifest);return freeze(raw);});
+}
 /** Accept only actual signed wires and matching proposed baseline bytes, never
  * a caller's "verified" object. Snapshot ALL inputs before any pin callback.
  * A success establishes narrow candidate math only; never use as apply/ACK.

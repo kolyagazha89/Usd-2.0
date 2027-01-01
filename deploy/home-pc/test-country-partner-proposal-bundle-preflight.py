@@ -9,6 +9,7 @@ import sys
 import subprocess
 import tempfile
 import unittest
+from historical_country_fixture import select_historical_fixture
 
 HERE=Path(__file__).parent
 spec=importlib.util.spec_from_file_location("partner_review",HERE/"country-partner-proposal-bundle-preflight.py")
@@ -18,9 +19,14 @@ m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 class PartnerBundleTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.source=Path(os.environ.get("USD_PARTNER_COMBINED_MIGRATIONS",HERE.parent.parent/"backend/prisma/migrations"))
+        cls.work = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.work.cleanup)
+        explicit = os.environ.get("USD_PARTNER_COMBINED_MIGRATIONS")
+        cls.source = select_historical_fixture(
+            Path(explicit) if explicit is not None else HERE.parent.parent / "backend/prisma/migrations",
+            Path(cls.work.name), explicit=explicit is not None,
+        )
         cls.rows,cls.lock=m.filesystem_snapshot(cls.source)
-        cls.work=tempfile.TemporaryDirectory()
         cls.full_review_rows=None
         if len(cls.rows)!=m.FULL_COUNT:
             review_spec=importlib.util.spec_from_file_location("central_review_for_combined_fixture",HERE/"country-partner-central-review-bundle-preflight.py")
@@ -49,10 +55,6 @@ class PartnerBundleTest(unittest.TestCase):
         cls.alt,lock=m.filesystem_snapshot(path)
         if cls.alt!=cls.alt_expected or lock!=cls.lock:
             raise AssertionError("Alternative fixture changed during copy")
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.work.cleanup()
 
     def classify(self,old,new,mode):
         result=m.classify(old,new,self.lock,self.lock,mode=mode)

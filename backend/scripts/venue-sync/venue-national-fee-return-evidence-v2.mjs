@@ -8,7 +8,7 @@ import {isProxy,isUint8Array} from 'node:util/types';
 import {verifyVenueFeeManifestV2,MAX_SIGNED_MANIFEST_BYTES} from './venue-fee-signature-v2.mjs';
 import {verifyVenueFeeJournalReturnV2,MAX_VENUE_FEE_JOURNAL_BYTES} from './venue-fee-journal-v2.mjs';
 import {MAX_SIGNED_RETURN_COMMITMENT_BYTES} from './venue-fee-return-commitment-v2.mjs';
-import {checkVenueFeeBaselineSemanticsV2,MAX_VENUE_FEE_BASELINE_BYTES} from './venue-fee-baseline-semantics-v2.mjs';
+import {checkVenueFeeBaselineSemanticsV2,readVenueFeeBaselinePreparationV2,MAX_VENUE_FEE_BASELINE_BYTES} from './venue-fee-baseline-semantics-v2.mjs';
 import {compareVenueNationalFeeNativeSnapshotV2} from './venue-national-fee-native-snapshot-v2.mjs';
 
 export const MAX_NATIONAL_ROSTER_BYTES=16*1024*1024;
@@ -164,6 +164,18 @@ function verifyGrants(raw,m){
 function eventDay(instant,formatter){
  const parts=formatter.formatToParts(new Date(utc(instant))),get=type=>parts.find(p=>p.type===type)?.value;
  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+/** Internal unsigned central preparation check; no device/actor/authority
+ * proof and deliberately no return or usable manifest signature. */
+export function readVenueNationalFeePreparationV2(rosterWire,grantWire,baselineWire,stage){
+ return guarded(()=>{
+  if(stage.hostCountryCode==='RU'||['RU','INT'].includes(stage.seriesCode)||!sameList(stage.capability.operations,['COLLECT'])||sha(bytes(stage.capability))!==stage.capabilityDigest)fail('NATIONAL_RETURN_CAPABILITY_HOLD');
+  const rawRoster=readArtifact(snapshot(rosterWire,MAX_NATIONAL_ROSTER_BYTES),stage.sportRosterDigest,'USD_VENUE_NATIONAL_FEE_ROSTER_V2',['feeBaselineDigest','admissionRulesVersion','stage','registrations'],stage);
+  const rawGrants=readArtifact(snapshot(grantWire,MAX_NATIONAL_GRANTS_BYTES),stage.capability.actorGrantDigest,'USD_VENUE_NATIONAL_FEE_ACTOR_GRANTS_V2',['sportRosterDigest','feeBaselineDigest','admissionRulesVersion','grants'],stage);
+  const baseline=readVenueFeeBaselinePreparationV2(baselineWire,stage);
+  verifyRoster(rawRoster,stage,baseline);verifyGrants(rawGrants,stage);
+  return freeze({stage,rawRoster,rawGrants,baseline,events:[]});
+ });
 }
 /** Exact six private byte snapshots before either pin export callback.
  * Pins come from independently provisioned trust, never from a wire object.

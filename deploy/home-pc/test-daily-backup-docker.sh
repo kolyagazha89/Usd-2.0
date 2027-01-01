@@ -40,7 +40,9 @@ for attempt in $(seq 1 60); do
 done
 [[ "$ready" == 1 ]] || { echo 'Synthetic PostgreSQL 18 failed readiness' >&2; exit 1; }
 url="postgresql://usd:synthetic-ci-only@$db:5432/usd?schema=public"
-docker run --rm --network "$network" -e "DATABASE_URL=$url" --entrypoint npx "$image" prisma migrate deploy
+test "$(docker network inspect "$network" --format '{{.Internal}}')" = true
+docker run --rm --network "$network" -e CI -e GITHUB_ACTIONS -e USD_CI_DISPOSABLE_MIGRATION=1 \
+  -e "DATABASE_URL=$url" --entrypoint node "$image" scripts/ci-disposable-candidate-migrate.mjs
 docker exec "$db" psql -X -v ON_ERROR_STOP=1 -U usd -d usd -c \
   "CREATE TABLE daily_backup_fixture (id integer PRIMARY KEY, payload text NOT NULL); INSERT INTO daily_backup_fixture VALUES (42, 'synthetic backup content');"
 docker exec "$db" pg_dump -Fc --no-owner --no-acl -U usd -d usd > "$work/database.dump"

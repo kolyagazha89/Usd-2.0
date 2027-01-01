@@ -22,6 +22,7 @@ type PublicTitle = {
   seriesCode: string;
   classId: string;
   className: string;
+  classCode?: string|null;
   direction: string;
   participantId: string;
   firstName: string;
@@ -206,7 +207,7 @@ export class SeasonClassificationsService {
     const titleSource=Prisma.sql`
         SELECT sc.id, s.year, c.id AS "classId", c.name AS "className", d.name AS direction,
           p.id AS "participantId", p."firstName", p."lastName", sc."protocolUrl", e.place,
-          NULL::text AS "sourceStageId",NULL::text AS "sourceStageName",NULL::text AS nomination,sc."seasonId",NULL::jsonb AS "finalMeasure"
+          NULL::text AS "sourceStageId",NULL::text AS "sourceStageName",NULL::text AS nomination,sc."seasonId",NULL::jsonb AS "finalMeasure",c.code AS "classCode"
         FROM "SeasonClassification" sc
         JOIN "Season" s ON s.id=sc."seasonId"
         JOIN "Class" c ON c.id=sc."classId"
@@ -228,7 +229,7 @@ export class SeasonClassificationsService {
             f.place,f."sourceStageId",f."sourceStageName",NULL::text AS nomination,f."seasonId",
             CASE WHEN f.unit IN ('DB','MPS') AND f.value>=0
               AND NOT ${bassRaceClassSql(Prisma.sql`d.name`,Prisma.sql`c.name`,Prisma.sql`c.code`)}
-              THEN jsonb_build_object('value',f.value,'unit',f.unit) END
+              THEN jsonb_build_object('value',f.value,'unit',f.unit) END,c.code
           FROM final_placements f
           JOIN valid_final_classes v USING ("sourceStageId","classId")
           JOIN "Class" c ON c.id=f."classId"
@@ -239,7 +240,7 @@ export class SeasonClassificationsService {
         ${automatic&&!classId?Prisma.sql`
           UNION ALL
           SELECT concat('king-',g.id),g.year,'king-of-bassrace','King of BassRace','BassRace',
-            p.id,p."firstName",p."lastName",concat('/results?stageId=',g.id),1,g.id,g.name,'KING_OF_BASSRACE',g."seasonId",NULL::jsonb
+            p.id,p."firstName",p."lastName",concat('/results?stageId=',g.id),1,g.id,g.name,'KING_OF_BASSRACE',g."seasonId",NULL::jsonb,NULL::text
           FROM kings k JOIN season_finals g ON g.id=k."sourceStageId"
           JOIN "Participant" p ON p.id=k."participantId"
           WHERE ${visibility} ${athleteId ? Prisma.sql`AND p.id=${athleteId}` : Prisma.empty}
@@ -267,7 +268,7 @@ export class SeasonClassificationsService {
     const rows=await this.db.$queryRaw<PublicTitle[]>`
       ${finalSource}
       SELECT page.id,page.year,page."seasonId",COALESCE(sport_season."seriesCode",'RU') AS "seriesCode",
-        page."classId",page."className",page.direction,page."participantId",
+        page."classId",page."className",page."classCode",page.direction,page."participantId",
         page."firstName",page."lastName",page."protocolUrl",page.place,page."sourceStageId",page."sourceStageName",page.nomination ${gallery}
       FROM (SELECT * FROM (${titleSource}) titles
       ${pageFilter}

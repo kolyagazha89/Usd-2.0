@@ -553,7 +553,7 @@ export class ParticipantsService {
                 select: {
                   ...sportResultProofSelect, value: true, unit: true, place: true,
                   registrationClass: { select: { ...sportClassProofSelect, class: { select: {
-                    id: true, name: true, unit: true, direction: { select: { name: true } },
+                    id: true, code: true, name: true, unit: true, direction: { select: { name: true } },
                   } } } },
                 },
               },

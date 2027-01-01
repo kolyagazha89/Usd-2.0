@@ -11,17 +11,17 @@ import SeasonTitles, {ArchiveHeading, readTitlePlace} from './SeasonTitles';
 import RecordTimeline from './RecordTimeline';
 import { SportAwardList, useSportAwards } from './SportAwards';
 import { usePublicQuery,publicQueryNavigationEvent } from './use-public-query';
-import {seasonIdFromTitleSelection} from './season-title-gallery';
+import {seasonClassCaption,seasonIdFromTitleSelection} from './season-title-gallery';
 import { usePublicResource } from './use-public-resource';
 
-type Filters = {years: number[]; classes: Array<{id: string; name: string; direction: {id: string; name: string}}>};
+type Filters = {years: number[]; classes: Array<{id: string; name: string; code?:string; direction: {id: string; name: string}}>};
 
 type Total = {id: string; firstName: string; lastName: string; total: number};
 
 function ClassOptions({classes,direction}:{classes:Filters['classes'];direction:string}){
   return <>
     <option value="">Все классы</option>
-    {classes.filter(row=>!direction||row.direction.id===direction).map(row=><option key={row.id} value={row.id}>{direction?row.name:row.direction.name+' · '+row.name}</option>)}
+    {classes.filter(row=>!direction||row.direction.id===direction).map(row=><option key={row.id} value={row.id}>{direction?row.name:seasonClassCaption({direction:row.direction.name,className:row.name,classCode:row.code})}</option>)}
   </>;
 }
 

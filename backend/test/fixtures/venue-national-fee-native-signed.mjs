@@ -17,7 +17,7 @@ function artifactTariff(v,source,stageId=null){
  return {...row,digest:sha(bytes(row))};
 }
 function frameHash(label,v){const b=bytes(v),n=Buffer.alloc(4);n.writeUInt32BE(b.length);return sha(Buffer.concat([Buffer.from(`USD\0USD_VENUE_FEE_JOURNAL_V2\0schema=2\0${label}\0SHA-256\0`,'ascii'),n,b]));}
-function actualWires(m,command,central,device){
+export function actualWires(m,command,central,device){
  const binding={...pick(m,SCOPE),manifestSha256:sha(encodeVenueFeeManifestV2(m)),deviceSigningKeyFingerprint:m.deviceSigningKeyFingerprint,feeBaselineDigest:m.feeBaselineDigest,capabilityDigest:m.capabilityDigest};
  const previousHash=frameHash('genesis',binding),e={...command,sequence:1,previousHash,requestDigest:frameHash('command',pick(command,['operationId','actorGrantId','kind','scope','subject','expectedAssessment','payload','occurredAt','dependsOnOperationId']))};
  const hash=frameHash('event',e),journal={protocolId:'USD_VENUE_FEE_JOURNAL_V2',schemaVersion:2,scope:binding,eventCount:1,terminalEventHash:hash,events:[{...e,hash}]},wire=bytes(journal);

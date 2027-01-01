@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/wiki-contributions-ci.yml'
       - 'backend/prisma/**'
+      - 'backend/scripts/ci-disposable-candidate-migrate*'
       - 'backend/src/wiki-contributions/**'
       - 'backend/src/site-settings/site-settings.module.ts'
       - 'backend/src/site-settings/feature-controls.ts'
@@ -60,7 +61,7 @@ jobs:
           node-version: 24.x
       - run: bash ../scripts/ci-backend-install.sh
       - run: |
-          npx --no-install prisma migrate deploy --config prisma7.config.ts
+          USD_CI_DISPOSABLE_MIGRATION=1 node scripts/ci-disposable-candidate-migrate.mjs
           npx --no-install prisma generate --config prisma7.config.ts
           npm test -- --runInBand --runTestsByPath src/wiki-contributions/wiki-contribution-content.spec.ts
           npm run test:e2e -- --runInBand --runTestsByPath test/wiki-contributions.e2e-spec.ts

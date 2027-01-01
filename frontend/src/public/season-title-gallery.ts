@@ -1,3 +1,4 @@
+import {isPublicBassRaceClass} from '../public-result-utils.ts';
 export type SeasonTitleIdentity={year:number;seasonId?:string|null;seriesCode?:string|null};
 export type TitleIdentity=SeasonTitleIdentity&{classId:string;id:string;place:number;sourceStageId?:string|null};
 export type ResolvedSeasonTitle={key:string;year:number;seriesCode?:string;seasonId?:string};
@@ -91,17 +92,21 @@ export function groupSeasonTitles<T extends TitleIdentity>(rows:readonly T[]) {
 
 /** Direction and class are stored separately, but many official class names
  * already include the direction, e.g. “BassRace 129.9”. Keep the real name. */
-export function seasonClassCaption({direction,className}:{direction:string;className:string}){
+type SeasonTitleClassIdentity={direction:string;className:string;classCode?:string|null};
+const isBassRaceTitle=(row:SeasonTitleClassIdentity)=>isPublicBassRaceClass({name:row.className,code:row.classCode,direction:{name:row.direction}});
+export function seasonClassCaption(row:SeasonTitleClassIdentity){
+ const {className}=row,direction=isBassRaceTitle(row)?'BassRace':row.direction;
+ if(isPublicBassRaceClass({name:className}))return className;
  const normal=(text:string)=>text.trim().toLowerCase().replace(/^bass[ _-]+race/u,'bassrace');
  const label=normal(className),prefix=normal(direction);
  if(label===prefix||label.startsWith(prefix+' '))return className;
  return direction+' · '+className;
 }
 
-export type SeasonTitleCatalogClass = {id:string; direction:{id:string;name:string}};
-type TitledClass = TitleIdentity & {className:string;direction:string;nomination?:string|null};
+export type SeasonTitleCatalogClass = {id:string; name?:string; code?:string; direction:{id:string;name:string}};
+type TitledClass = TitleIdentity & SeasonTitleClassIdentity & {nomination?:string|null};
 const collator=new Intl.Collator('ru',{numeric:true});
-const directionKey=(name:string)=>name.trim().toLowerCase().replace(/^bass[ _-]+race$/u,'bassrace');
+const directionKey=(name:string)=>isPublicBassRaceClass({direction:{name}})?'bassrace':name.trim().toLowerCase();
 
 /** The public filter catalog already carries the organizer's direction/class order.
  * Archived/unlisted classes still display; an honorary title never takes a class slot. */
@@ -111,19 +116,22 @@ export function groupSeasonTitlesByDirection<T extends TitledClass>(
  const catalogByClass=new Map(catalog.map((entry,index)=>[entry.id,{...entry,index}]));
  const catalogDirections=new Map<string,{name:string;index:number}>();
  for(const [index,entry] of catalog.entries()){
-  const key=directionKey(entry.direction.name);
-  if(!catalogDirections.has(key))catalogDirections.set(key,{name:entry.direction.name,index});
+  const key=isPublicBassRaceClass(entry)?'bassrace':directionKey(entry.direction.name);
+  const name=key==='bassrace'&&directionKey(entry.direction.name)!=='bassrace'?'BassRace':entry.direction.name;
+  if(!catalogDirections.has(key))catalogDirections.set(key,{name,index});
  }
  return groupSeasonTitles(rows).map(({groups,...season})=>{
   const result=new Map<string,{label:string;order:number;groups:TitleGroup<T>[]}>();
   for(const group of groups){
    const first=group.rows[0];
-   const name=catalogByClass.get(group.classId)?.direction.name??first.direction;
-   const key=directionKey(name);
+   const entry=catalogByClass.get(group.classId);
+   const name=entry?.direction.name??first.direction;
+   const key=isBassRaceTitle(first)||first.nomination==='KING_OF_BASSRACE'||isPublicBassRaceClass(entry)?'bassrace':directionKey(name);
+   const label=key==='bassrace'&&directionKey(name)!=='bassrace'?'BassRace':name;
    const canonical=catalogDirections.get(key);
    let direction=result.get(key);
    if(!direction){
-    direction={label:canonical?.name??name,order:canonical?.index??Number.MAX_SAFE_INTEGER,groups:[]};
+    direction={label:canonical?.name??label,order:canonical?.index??Number.MAX_SAFE_INTEGER,groups:[]};
     result.set(key,direction);
    }
    direction.groups.push(group);
@@ -154,10 +162,10 @@ export function seasonDirectionMedalGroups<T extends TitledClass>(classes:readon
 export type SeasonFinalMeasure = {value:number;unit:'DB'|'MPS'};
 const finalNumber=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3});
 /** Never substitute a personal best or infer a unit from the discipline. */
-export function formatSeasonFinalMeasure(row:{sourceStageId?:string|null;className:string;direction:string;nomination?:string|null;finalMeasure?:SeasonFinalMeasure|null}){
+export function formatSeasonFinalMeasure(row:SeasonTitleClassIdentity&{sourceStageId?:string|null;nomination?:string|null;finalMeasure?:SeasonFinalMeasure|null}){
  const m=row.finalMeasure;
  if(!row.sourceStageId||row.nomination||!m||!Number.isFinite(m.value)||m.value<0||
-   /bass[\s_-]*race/i.test(row.direction+' '+row.className))return null;
+   isBassRaceTitle(row))return null;
  const unit=m.unit==='DB'?'дБ':m.unit==='MPS'?'м/с':null;
  return unit?finalNumber.format(m.value)+' '+unit:null;
 }
