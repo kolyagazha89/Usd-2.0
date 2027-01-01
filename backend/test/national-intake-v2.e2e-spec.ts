@@ -1,3 +1,4 @@
+import {readStageCancellationReconciliation} from '../src/competition-contexts/stage-cancellation-reconciliation';
 import {readCountryNationalCancellationEvidence} from '../src/competition-contexts/country-national-cancellation-evidence';
 import {readNationalFeeSportReconciliationHold} from '../src/entry-fees/national-fee-sport-reconciliation';
 import {recordNationalFeeMutation} from '../src/entry-fees/national-fee-correction-writer';
@@ -345,6 +346,18 @@ suite('national intake v2 actual HTTP/auth/PG18',()=>{
    expect(proof).toMatchObject({status:'EVIDENCE_VERIFIED',receipts:[{registrationId:op2,operationId:m.operationId,receiptDigest:m.receiptDigest,admissionReceiptDigest:before.receiptDigest}],publicationAuthorized:false,exclusionAuthorized:false,moneyMovementAuthorized:false});
    expect(await read()).toEqual(proof);
    expect(JSON.stringify(proof)).not.toContain('fixture-bank-refund');
+   // The aggregate readiness layer must bind the actual #183 proof, not a
+   // shape-only legacy cancellation, and expose neither receipt IDs nor money.
+   const exactScope={...scope,year:new Date().getUTCFullYear(),hostCountryCode:'BY'};
+   const readReconciliation=(target=exactScope)=>db.$transaction(async tx=>{await tx.$executeRaw`SET TRANSACTION READ ONLY`;return readStageCancellationReconciliation(tx,target);},{isolationLevel:'RepeatableRead'});
+   const reconciliation=await readReconciliation();
+   expect(reconciliation).toMatchObject({status:'VERIFIED_VERSIONED_NATIONAL_CANCELLATIONS',localCancelledCount:1,provenanceTargetCount:1,unexpectedProvenanceTargets:0,verifiedCancelledCount:1,nativeProofDigest:proof.proofDigest,exclusionPolicyApproved:false,publicationAuthorized:false,exclusionAuthorized:false,moneyMovementAuthorized:false});
+   expect(await readReconciliation()).toEqual(reconciliation);
+   expect(JSON.stringify(reconciliation)).not.toContain(op2);
+   expect(JSON.stringify(reconciliation)).not.toContain(m.operationId);
+   expect(JSON.stringify(reconciliation)).not.toContain('fixture-bank-refund');
+   await expect(readReconciliation({...exactScope,year:exactScope.year+1})).rejects.toMatchObject({status:409});
+   await expect(readReconciliation({...exactScope,stageId:stage})).resolves.toMatchObject({status:'NO_CANCELLED_EVIDENCE_IN_SNAPSHOT'});
    await expect(read({...scope,countryCode:'KZ'})).rejects.toMatchObject({status:409});
    await expect(db.$transaction(tx=>readCountryNationalCancellationEvidence(tx,scope),{isolationLevel:'ReadCommitted'})).rejects.toMatchObject({status:409});
    // Another still-active car of the same participant may receive a shared
@@ -371,6 +384,8 @@ suite('national intake v2 actual HTTP/auth/PG18',()=>{
    const active=await db.registration.findUniqueOrThrow({where:{id:op}});
    await db.registration.create({data:{id:randomUUID(),stageId:stage,participantId:active.participantId,carId:active.carId,configurationVersionId:active.configurationVersionId,configurationSnapshot:active.configurationSnapshot as any,participantNumber:-777,source:active.source,status:'CANCELLED'}});
    await expect(read({...scope,stageId:stage})).rejects.toMatchObject({status:409});
+   await expect(readReconciliation({...exactScope,stageId:stage})).resolves.toMatchObject({status:'HOLD_UNPROVEN_CANCELLATIONS',localCancelledCount:1,verifiedCancelledCount:0,nativeProofDigest:null});
+   expect(await readReconciliation()).toEqual(reconciliation);
  });
  cancellationEvidenceTest('diagnoses actual inspected registration and stale/cross-country financial request without sport or fee mutation',async()=>{
    const p:any=await readNationalFeeCorrectionPreview(db,correctionCred(a),{stageId:event,registrationId:op,operationId:randomUUID()});

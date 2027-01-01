@@ -1,3 +1,5 @@
+import {previewNationalOfficialCorrection,CORRECTION_PREVIEW_GATE,CORRECTION_PREVIEW_GATE_VALUE,CORRECTION_PREVIEW_RELEASE_SHA} from '../src/competition-contexts/country-official-correction-preview';
+import {assertNationalSanctionImpactNative} from './national-sanction-impact-native';
 import {readNationalOfficialChainEvidence} from '../src/competition-contexts/country-official-protocol-chain-evidence';
 import {verifyNationalOfficialChain} from '../src/competition-contexts/country-official-protocol-chain';
 import {readSecondProtocolPublication} from '../src/competition-contexts/country-second-official-protocol-receipt';
@@ -59,7 +61,8 @@ import {regionalStaffPolicyDigest} from '../src/common/regional-staff-activation
 import {PARTNER_EVENT_DRAFT_GATE,PARTNER_EVENT_DRAFT_GATE_VALUE,PARTNER_EVENT_DRAFT_RELEASE_SHA} from '../src/competition-contexts/partner-event-draft';
 import type {AuthenticatedRequest} from '../src/auth/authenticated-request';
 
-jest.setTimeout(30000);
+// Only the fully opted-in synthetic combined fixture has additional read-only proofs.
+jest.setTimeout(process.env.USD_COUNTRY_OFFICIAL_CORRECTION_TEST==='1'&&process.env.USD_NATIONAL_SANCTION_IMPACT_NATIVE_TEST==='1'?60000:30000);
 const suite=process.env.USD_COUNTRY_FIRST_OFFICIAL_PROTOCOL_TEST==='1'?describe:describe.skip;
 suite('first official national protocol internal writer / actual PG18',()=>{
  let db:PrismaService,app:INestApplication,jwt:JwtService,deletion:AdminDeletionService;
@@ -513,6 +516,40 @@ suite('first official national protocol internal writer / actual PG18',()=>{
        await expect(db.$executeRaw`INSERT INTO "CountryFirstOfficialProtocolPublication" SELECT (jsonb_populate_record(NULL::"CountryFirstOfficialProtocolPublication",to_jsonb(p)||jsonb_build_object('operationId',${fourthCommand.operationId}::uuid))).* FROM "CountryFirstOfficialProtocolPublication" p WHERE p."stageId"=${draft.id}`).rejects.toMatchObject({code:'P2010',meta:{driverAdapterError:{cause:{originalCode:'23514'}}}});
        const afterFourth=await readChain(),fourthHistory=verifyNationalOfficialChain(afterFourth);
        expect(afterFourth.publicationCount).toBe(4);expect(fourthHistory.current.get(c.id)).toMatchObject({stageId:third.id,value:thirdScore});expect(fourthHistory.current.get(newClass.id)).toMatchObject({stageId:fourth.id,value:'140.000'});
+       if(process.env.USD_COUNTRY_OFFICIAL_CORRECTION_TEST==='1'){
+        const original=afterFourth.publications[0],selected=original.results[0];
+        const hypothesis={resultId:selected.resultId,expectedPublicationDigest:original.receipt.receiptDigest,expectedHeadDigest:fourthReceipt!.receiptDigest,expectedHistoryDigest:fourthHistory.historyDigest,expectedMeasurementDigest:selected.receiptDigest,proposedValue:'199.000',proposalEvidenceDigest:'a'.repeat(64)};
+        const beforeResult=await db.result.findMany({orderBy:{id:'asc'}}),beforeRecord=await db.record.findMany({orderBy:{id:'asc'}}),beforeAudit=await db.auditLog.count();
+        const oldCorrectionGate=process.env[CORRECTION_PREVIEW_GATE],oldCorrectionRelease=process.env[CORRECTION_PREVIEW_RELEASE_SHA];
+        try{
+         delete process.env[CORRECTION_PREVIEW_GATE];
+         expect(()=>previewNationalOfficialCorrection(db,credential,draft.id,hypothesis)).toThrow();
+         process.env[CORRECTION_PREVIEW_GATE]=CORRECTION_PREVIEW_GATE_VALUE;
+         process.env[CORRECTION_PREVIEW_RELEASE_SHA]='0'.repeat(40);
+         expect(()=>previewNationalOfficialCorrection(db,credential,draft.id,hypothesis)).toThrow();
+         process.env[CORRECTION_PREVIEW_RELEASE_SHA]=release;
+         const projected=await previewNationalOfficialCorrection(db,credential,draft.id,hypothesis);
+         expect(projected).toMatchObject({status:'HYPOTHETICAL_ONLY',readOnly:true,publicationAuthorized:false,writeAuthorized:false,proposalEvidenceVerified:false,correctionPolicyApproved:false,ordinal:1,projectedCurrentRecord:{resultId:selected.resultId,value:'199.000'}});
+         expect(await previewNationalOfficialCorrection(db,credential,draft.id,hypothesis)).toEqual(projected);
+         expect((await previewNationalOfficialCorrection(db,credB,draft.id,hypothesis)).planDigest).not.toBe(projected.planDigest);
+         await expect(previewNationalOfficialCorrection(db,wrongCred,draft.id,hypothesis)).rejects.toThrow();
+         await expect(previewNationalOfficialCorrection(db,credential,third.id,hypothesis)).rejects.toThrow();
+         await expect(previewNationalOfficialCorrection(db,credential,draft.id,{...hypothesis,expectedHistoryDigest:'0'.repeat(64)})).rejects.toThrow();
+         await expect(previewNationalOfficialCorrection(db,credential,draft.id,{...hypothesis,proposedValue:thirdScore})).rejects.toThrow();
+         let lockReady!:()=>void,lockRelease!:()=>void;
+         const held=new Promise<void>(r=>{lockReady=r;}),released=new Promise<void>(r=>{lockRelease=r;});
+         const concurrent=db.$transaction(async tx=>{await tx.$executeRaw`LOCK TABLE "Result" IN ROW EXCLUSIVE MODE`;lockReady();await released;},{timeout:12000});
+         await held;try{await expect(previewNationalOfficialCorrection(db,credential,draft.id,hypothesis)).rejects.toMatchObject({status:409});}finally{lockRelease();await concurrent;}
+         expect(await db.result.findMany({orderBy:{id:'asc'}})).toEqual(beforeResult);
+         expect(await db.record.findMany({orderBy:{id:'asc'}})).toEqual(beforeRecord);
+         expect(await db.auditLog.count()).toBe(beforeAudit);
+         expect(verifyNationalOfficialChain(await readChain()).historyDigest).toBe(fourthHistory.historyDigest);
+        }finally{
+         if(oldCorrectionGate===undefined)delete process.env[CORRECTION_PREVIEW_GATE];else process.env[CORRECTION_PREVIEW_GATE]=oldCorrectionGate;
+         if(oldCorrectionRelease===undefined)delete process.env[CORRECTION_PREVIEW_RELEASE_SHA];else process.env[CORRECTION_PREVIEW_RELEASE_SHA]=oldCorrectionRelease;
+        }
+       }
+
        expect(await db.$transaction(tx=>countryStageTerminalProof(tx,fourth.id))).toMatchObject({safe:true,revision:fourthReceipt!.revision});
        await expect(deletion.preview('user',b,adminRequest)).rejects.toMatchObject({status:409,response:{code:'NATIONAL_SUBSEQUENT_OFFICIAL_ACTOR_ERASURE_HOLD'}});
        await expect(writeNextOfficialProtocol(db,credential,third.id,thirdCommand)).rejects.toThrow();
@@ -521,6 +558,7 @@ suite('first official national protocol internal writer / actual PG18',()=>{
        expect(thirdHistoric).toMatchObject({ordinal:3,headReceiptDigest:fourthReceipt!.receiptDigest,historicalOnly:true,publicationAuthorized:false});
        const firstHistoric=await reviewHistoricalNationalProtocol(db,credential,draft.id,{operationId:command.operationId,expectedPlanDigest:command.expectedPlanDigest,expectedReceiptDigest:receipt!.receiptDigest});
        expect(firstHistoric).toMatchObject({ordinal:1,headReceiptDigest:fourthReceipt!.receiptDigest,historicalOnly:true});
+       if(process.env.USD_NATIONAL_SANCTION_IMPACT_NATIVE_TEST==='1')await assertNationalSanctionImpactNative(db,person,admin,foreign,c.id);
 
       }
 
