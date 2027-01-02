@@ -38,13 +38,47 @@ describe('BassRace final class exchange on PostgreSQL', () => {
       const lowInspection = await tx.registrationClassInspection.create({ data: { registrationClassId: lowEntry.id, status: 'PASSED', notes: 'low inspection' } });
       const highInspection = await tx.registrationClassInspection.create({ data: { registrationClassId: highEntry.id, status: 'PASSED', notes: 'high inspection' } });
       const admin = await tx.user.create({ data: { email: 'bassrace-e2e-' + suffix + '@example.invalid', role: 'ADMIN', passwordHash: 'not-used-by-test' } });
-      return { season, stage, direction, low, high, participant, car, config, reg, n35, n36, lowEntry, highEntry, lowInspection, highInspection, admin };
+      // Independent national stage with a real sticker of the same printed
+      // number. A single valid FK is insufficient to identify its owner.
+      const foreignSeason = await tx.season.create({data:{year:4182,name:'BassRace foreign lineage test',seriesCode:'KZ'}});
+      const foreignStage = await tx.stage.create({data:{seasonId:foreignSeason.id,stageNumber:1,name:'Foreign stage',date:new Date('2026-12-01'),status:'COMPLETED',hostCountryCode:'KZ'}});
+      const foreignReg = await tx.registration.create({data:{stageId:foreignStage.id,participantId:participant.id,carId:car.id,participantNumber:35,source:'IMPORT',configurationVersionId:version.id,configurationSnapshot:{}}});
+      const foreignNumber = await tx.registrationNumber.create({data:{stageId:foreignStage.id,registrationId:foreignReg.id,number:35,isPrimary:true}});
+      return { season, stage, direction, low, high, participant, car, config, reg, n35, n36, lowEntry, highEntry, lowInspection, highInspection, admin, foreignSeason, foreignStage, foreignReg, foreignNumber };
     });
     try {
       const { stage, reg, low, high, lowEntry, highEntry, lowInspection, highInspection, n35, n36, admin } = fixture;
       const service = new BassRaceTextImportService(db);
       const request = { user: { role: 'ADMIN', sub: admin.id }, ip: '127.0.0.1' } as AuthenticatedRequest;
       const text = 'BassRace\n120.0 To 129.9\n7 129,66 036 Driver Test\n130.0 To 139.9\n8 130,83 035 Driver Test';
+      const {foreignReg,foreignNumber}=fixture;
+      const cleanPreview=await service.preview(stage.id,text);
+      expect(cleanPreview.canCommit).toBe(true);
+      // The schema historically permitted independently valid but split
+      // number links. Refuse them instead of exchanging a foreign sticker.
+      await db.registrationClass.update({where:{id:lowEntry.id},data:{numberId:foreignNumber.id}});
+      const splitSticker=await service.preview(stage.id,text);
+      expect(splitSticker.canCommit).toBe(false);
+      expect(splitSticker.rows.every(row=>row.status==='BLOCKED')).toBe(true);
+      await expect(service.commit(stage.id,text,cleanPreview.previewHash,request)).rejects.toMatchObject({status:409});
+      await expect(service.commit(stage.id,text,splitSticker.previewHash,request)).rejects.toMatchObject({status:409});
+      expect((await db.registrationClass.findUniqueOrThrow({where:{id:lowEntry.id}})).numberId).toBe(foreignNumber.id);
+      expect(await db.result.count({where:{registrationClassId:{in:[lowEntry.id,highEntry.id]}}})).toBe(0);
+      expect(await db.auditLog.count({where:{entityId:stage.id,action:'BASSRACE_TEXT_RESULTS_IMPORTED'}})).toBe(0);
+      await db.registrationClass.update({where:{id:lowEntry.id},data:{numberId:n35.id}});
+      // A foreign direct result tied to a Russian class must not be reported
+      // as an already-imported exact result, even if its measurement matches.
+      const sameText='BassRace\n120.0 To 129.9\n7 129,66 035 Driver Test\n130.0 To 139.9\n8 130,83 036 Driver Test';
+      const foreignResult=await db.result.create({data:{registrationId:foreignReg.id,registrationClassId:lowEntry.id,value:129.66,place:7,unit:'DB',isHistorical:false}});
+      const before=await db.result.findUniqueOrThrow({where:{id:foreignResult.id}});
+      const splitResult=await service.preview(stage.id,sameText);
+      expect(splitResult.canCommit).toBe(false);
+      expect(splitResult.rows[0].status).toBe('BLOCKED');
+      await expect(service.commit(stage.id,sameText,splitResult.previewHash,request)).rejects.toMatchObject({status:409});
+      expect(await db.result.findUniqueOrThrow({where:{id:foreignResult.id}})).toEqual(before);
+      expect(await db.result.count({where:{registrationId:reg.id}})).toBe(0);
+      expect(await db.auditLog.count({where:{entityId:stage.id,action:'BASSRACE_TEXT_RESULTS_IMPORTED'}})).toBe(0);
+      await db.result.delete({where:{id:foreignResult.id}});
       const preview = await service.preview(stage.id, text);
       expect(preview).toMatchObject({ canCommit: true, classChangeCount: 2 });
       expect(await service.commit(stage.id, text, preview.previewHash, request)).toMatchObject({ importedCount: 2, classChangeCount: 2 });
@@ -63,6 +97,9 @@ describe('BassRace final class exchange on PostgreSQL', () => {
       await db.$transaction(async tx => {
         await tx.auditLog.deleteMany({ where: { entityId: fixture.stage.id, action: 'BASSRACE_TEXT_RESULTS_IMPORTED' } });
         await tx.registration.delete({ where: { id: fixture.reg.id } });
+        await tx.registration.delete({ where: { id: fixture.foreignReg.id } });
+        await tx.stage.delete({ where: { id: fixture.foreignStage.id } });
+        await tx.season.delete({ where: { id: fixture.foreignSeason.id } });
         await tx.stage.delete({ where: { id: fixture.stage.id } });
         await tx.class.deleteMany({ where: { id: { in: [fixture.low.id, fixture.high.id] } } });
         await tx.direction.delete({ where: { id: fixture.direction.id } });

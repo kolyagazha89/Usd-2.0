@@ -1,5 +1,5 @@
 import {isBassRaceClass} from '../common/bassrace-class';
-import {freshInspectionEvidence,inspectionConflict,inspectionTransactionConflict,setInspectionLockTimeout} from '../common/inspection-concurrency';
+import {freshInspectionEvidence,inspectionConflict,inspectionTransactionConflict,setInspectionLockTimeout,lockInspectionClassTarget} from '../common/inspection-concurrency';
 import {assertFreshRawStageMutationAllowed,lockRawMutationStages} from '../entry-fees/entry-fee-mutation-guard';
 import { russianStageWhere } from '../common/sporting-scope';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
@@ -72,16 +72,16 @@ export class BassRaceTextImportService {
       tx.registration.findMany({
         where: { stageId, status: 'ACTIVE' },
         select: {
-          id: true, participantId: true,
+          id: true, stageId: true, participantId: true,
           participant: { select: { firstName: true, lastName: true, middleName: true } },
           stageInspection: { select: { status: true } },
           inspection: { select: { status: true } },
           classes: {
             select: {
-              id: true, classId: true, numberId: true,
-              number: { select: { number: true } },
+              id: true, classId: true, registrationId: true, numberId: true,
+              number: { select: { id: true, registrationId: true, stageId: true, number: true } },
               inspection: { select: { status: true } },
-              results: { select: { id: true, place: true, value: true, isHistorical: true } },
+              results: { select: { id: true, registrationId: true, registrationClassId: true, place: true, value: true, isHistorical: true } },
             },
           },
         },
@@ -109,7 +109,7 @@ export class BassRaceTextImportService {
       // its primary sticker with other disciplines. Never move those rows.
       const matches = stageClass
         ? registrations.flatMap(registration => registration.classes
-          .filter(cls => bassClasses.has(cls.classId) && cls.number.number === entry.number)
+          .filter(cls => bassClasses.has(cls.classId) && cls.number?.number === entry.number)
           .map(cls => ({ registration, cls })))
         : [];
       const matching = matches.length === 1 ? matches[0] : null;
@@ -126,6 +126,18 @@ export class BassRaceTextImportService {
       else if (!stageClass) issue = 'Класс BassRace ' + entry.classMark + ' отсутствует на этапе';
       else if (!stageClass.isActive) issue = 'Класс BassRace ' + entry.classMark + ' отключён';
       else if (matches.length !== 1) issue = matches.length ? 'Неоднозначный стартовый номер BassRace' : 'Номер не найден среди регистраций BassRace';
+      // Individual foreign keys do not prove the sporting lineage. The
+      // sticker, class and every existing result must belong to this exact
+      // registration and stage (the stage above is already scoped to RU).
+      else if (matching!.registration.stageId !== stage.id
+        || matching!.cls.registrationId !== matching!.registration.id
+        || !matching!.cls.numberId || matching!.cls.number?.id !== matching!.cls.numberId
+        || matching!.cls.number.registrationId !== matching!.registration.id
+        || matching!.cls.number.stageId !== stage.id
+        || matching!.cls.results.some(result => result.registrationId !== matching!.registration.id
+          || result.registrationClassId !== matching!.cls.id)) {
+        issue = 'Нарушена связь спортивного номера, регистрации или результата. Требуется проверка в админке';
+      }
       else if (blockedParticipants.has(matching!.registration.participantId)) issue = 'Участник дисквалифицирован';
       else if ((matching!.registration.stageInspection ?? matching!.registration.inspection)?.status !== 'PASSED') issue = 'Нет успешной общей инспекции';
       else if (matching!.cls.inspection && matching!.cls.inspection.status !== 'PASSED') issue = 'Инспекция класса BassRace не пройдена';
@@ -257,8 +269,30 @@ export class BassRaceTextImportService {
       // Same BassRace -> stage -> sorted registration ordering as inspection.
       // A Serializable snapshot acquired before a mutex wait can be stale.
       // Rebuild the exact preview independently under these held mutexes, before writes.
-      const targetIds=[...new Set(preview.rows.filter(r=>r.status==='READY').map(r=>r.registrationId!))].sort();
-      for(const registrationId of targetIds)await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${registrationId}))`;
+      const matchedRows=preview.rows.filter(r=>r.status==='READY'||r.status==='ALREADY_IMPORTED');
+      const targetIds=[...new Set(matchedRows.map(r=>r.registrationId!))].sort();
+      for(const registrationId of targetIds){
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${registrationId}))`;
+        // Protect actual registration/stage/season attribution against raw
+        // topology changes, not just writers honoring the advisory locks.
+        const locked=await tx.$queryRaw<{id:string}[]>`SELECT r.id FROM "Registration" r JOIN "Stage" st ON st.id=r."stageId" JOIN "Season" se ON se.id=st."seasonId" WHERE r.id=${registrationId} AND st.id=${stageId} AND (se."seriesCode"='RU' OR se."seriesCode" IS NULL) FOR SHARE OF r,st,se`;
+        if(locked.length!==1||locked[0].id!==registrationId)throw inspectionConflict();
+      }
+      // Cycles can exchange sticker FKs only between classes already proved
+      // to belong to the same registration. Lock every matched class and its
+      // current number before obtaining independent fresh evidence.
+      for(const row of [...matchedRows].sort((a,b)=>a.registrationClassId!.localeCompare(b.registrationClassId!))){
+        // FOR UPDATE even on results-only imports: new Result inserts and
+        // raw reparenting to this class need its FK KEY SHARE lock. Existing
+        // Result rows are separately locked because changing their direct
+        // registrationId does not need to touch the original class FK.
+        await lockInspectionClassTarget(tx,row.registrationClassId!,row.registrationId!,stageId,true);
+        const existing=await tx.$queryRaw<{id:string;registrationId:string;registrationClassId:string;place:number|null;value:unknown;isHistorical:boolean}[]>`SELECT id,"registrationId","registrationClassId",place,value,"isHistorical" FROM "Result" WHERE "registrationClassId"=${row.registrationClassId!} FOR SHARE`;
+        if(row.status==='READY'?existing.length!==0:existing.length!==1
+          ||existing[0].registrationId!==row.registrationId
+          ||existing[0].registrationClassId!==row.registrationClassId
+          ||existing[0].isHistorical||Number(existing[0].value)!==row.value||existing[0].place!==row.place)throw inspectionConflict();
+      }
       if(targetIds.length){
         const fresh=await freshInspectionEvidence(this.prisma,current=>this.snapshot(current,stageId,text));
         if(!fresh.canCommit||fresh.previewHash!==preview.previewHash)throw inspectionConflict();

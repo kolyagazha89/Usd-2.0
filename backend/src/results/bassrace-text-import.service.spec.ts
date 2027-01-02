@@ -4,13 +4,14 @@ import { BassRaceTextImportService } from './bassrace-text-import.service';
 describe('BassRace ADMIN paste import', () => {
   const source = 'BassRace\n120.0 To 129.9\n1 129,90 055 Kostrykov Alexandr\n5 129,93 050 Haritonov Danil';
   const stage = { id: 'stage-1', seasonId: 'season-1', status: 'COMPLETED', isDeleted: false };
-  const rows = [
-    { id: 'reg-1', participantId: 'person-1', participant: { firstName: 'Alexandr', lastName: 'Kostrykov', middleName: null },
+  const sticker = (registrationId:string, number:number, stageId=stage.id) => ({id:'number-'+number,registrationId,stageId,number});
+  const rows:any[] = [
+    { id: 'reg-1', stageId:stage.id, participantId: 'person-1', participant: { firstName: 'Alexandr', lastName: 'Kostrykov', middleName: null },
       stageInspection: { status: 'PASSED' }, inspection: null,
-      classes: [{ id: 'class-reg-1', classId: 'bass-129', number: { number: 55 }, inspection: { status: 'PASSED' }, results: [] }] },
-    { id: 'reg-2', participantId: 'person-2', participant: { firstName: 'Danil', lastName: 'Haritonov', middleName: null },
+      classes: [{ id: 'class-reg-1', registrationId:'reg-1', classId: 'bass-129', numberId:'number-55', number: sticker('reg-1',55), inspection: { status: 'PASSED' }, results: [] }] },
+    { id: 'reg-2', stageId:stage.id, participantId: 'person-2', participant: { firstName: 'Danil', lastName: 'Haritonov', middleName: null },
       stageInspection: { status: 'PASSED' }, inspection: null,
-      classes: [{ id: 'class-reg-2', classId: 'bass-129', number: { number: 50 }, inspection: { status: 'PASSED' }, results: [] }] },
+      classes: [{ id: 'class-reg-2', registrationId:'reg-2', classId: 'bass-129', numberId:'number-50', number: sticker('reg-2',50), inspection: { status: 'PASSED' }, results: [] }] },
   ];
   const admin: any = { user: { role: 'ADMIN', sub: 'admin-1' }, ip: '127.0.0.1' };
   const originalEnv={mode:process.env.USD_VENUE_LAN_MODE,stage:process.env.VENUE_STAGE_ID};
@@ -31,6 +32,13 @@ describe('BassRace ADMIN paste import', () => {
       entryFeeParticipationCycle:{findFirst:jest.fn(async()=>null)},
       auditLog: { create: jest.fn(async () => ({ id: 'audit-1' })) },
       $executeRaw: jest.fn(async () => undefined),
+      $queryRaw: jest.fn(async (sql:any,id:string) => {
+        if(String(sql).includes('FROM "Result"')){
+          const registrations=await db.registration.findMany();
+          return registrations.flatMap((reg:any)=>reg.classes).find((cls:any)=>cls.id===id)?.results??[];
+        }
+        return [{id}];
+      }),
     };
     db.$transaction = jest.fn(async (callback: any) => callback(db));
     service = new BassRaceTextImportService(db);
@@ -73,6 +81,33 @@ describe('BassRace ADMIN paste import', () => {
     expect(db.result.create).not.toHaveBeenCalled();expect(db.auditLog.create).not.toHaveBeenCalled();
     expect(db.$executeRaw.mock.calls.filter((call:any[])=>call[1]!==undefined).slice(0,2).map((call:any[])=>call[1])).toEqual(['bassrace-import:'+stage.id,stage.id]);
   });
+  it('rejects a foreign sticker reassignment in fresh evidence after confirmation',async()=>{
+    const preview=await service.preview(stage.id,source);
+    const freshRows=structuredClone(rows);freshRows[0].classes[0].number.registrationId='reg-kz';
+    const fresh={...db,registration:{...db.registration,findMany:jest.fn().mockResolvedValue(freshRows)}};
+    db.$transaction.mockImplementation(async (run:any,options:any)=>run(options.isolationLevel==='ReadCommitted'?fresh:db));
+    await expect(service.commit(stage.id,source,preview.previewHash,admin)).rejects.toMatchObject({status:409});
+    expect(db.result.create).not.toHaveBeenCalled();expect(db.auditLog.create).not.toHaveBeenCalled();
+    expect(db.$queryRaw.mock.calls.some((call:any[])=>call[1]==='class-reg-1')).toBe(true);
+  });
+
+  it('fails closed if the exact locked registration or class lineage is no longer available',async()=>{
+    const preview=await service.preview(stage.id,source);
+    db.$queryRaw.mockImplementation(async(_sql:any,id:string)=>id==='class-reg-1'?[]:[{id}]);
+    await expect(service.commit(stage.id,source,preview.previewHash,admin)).rejects.toMatchObject({status:409});
+    expect(db.result.create).not.toHaveBeenCalled();expect(db.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects concurrent direct result reparenting even for an already imported row',async()=>{
+    const initial=structuredClone(rows);initial[0].classes[0].results=[{id:'old',registrationId:'reg-1',registrationClassId:'class-reg-1',place:1,value:129.9,isHistorical:false}];
+    db.registration.findMany.mockResolvedValue(initial);
+    const preview=await service.preview(stage.id,source);
+    expect(preview.alreadyCount).toBe(1);
+    db.$queryRaw.mockImplementation(async(sql:any,id:string)=>String(sql).includes('FROM "Result"')?(id==='class-reg-1'?[{...initial[0].classes[0].results[0],registrationId:'reg-kz'}]:[]):[{id}]);
+    await expect(service.commit(stage.id,source,preview.previewHash,admin)).rejects.toMatchObject({status:409});
+    expect(db.result.create).not.toHaveBeenCalled();expect(db.auditLog.create).not.toHaveBeenCalled();
+  });
+
   it('retains exact results-only import on a fee-backed completed stage',async()=>{
     db.entryFeeParticipationCycle.findFirst.mockResolvedValue({id:'paid-cycle'});
     const preview=await service.preview(stage.id,source);
@@ -97,7 +132,7 @@ describe('BassRace ADMIN paste import', () => {
 
   it('blocks imports if another result has already been entered for that class and number', async () => {
     const withResult = structuredClone(rows);
-    withResult[0].classes[0].results.push({ id: 'old', place: 2, value: 129.1, isHistorical: false } as never);
+    withResult[0].classes[0].results.push({ id: 'old', registrationId:'reg-1', registrationClassId:'class-reg-1', place: 2, value: 129.1, isHistorical: false } as never);
     db.registration.findMany.mockResolvedValue(withResult);
     const preview = await service.preview(stage.id, source);
     expect(preview.canCommit).toBe(false);
@@ -106,13 +141,42 @@ describe('BassRace ADMIN paste import', () => {
 
   it('reuses exact existing results without creating duplicates', async () => {
     const withResult = structuredClone(rows);
-    withResult[0].classes[0].results.push({ id: 'old', place: 1, value: 129.9, isHistorical: false } as never);
+    withResult[0].classes[0].results.push({ id: 'old', registrationId:'reg-1', registrationClassId:'class-reg-1', place: 1, value: 129.9, isHistorical: false } as never);
     db.registration.findMany.mockResolvedValue(withResult);
     const preview = await service.preview(stage.id, source);
     expect(preview).toMatchObject({ readyCount: 1, alreadyCount: 1, canCommit: true });
     const result = await service.commit(stage.id, source, preview.previewHash, admin);
     expect(result).toMatchObject({ importedCount: 1, unchangedCount: 1 });
     expect(db.result.create).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['foreign sticker owner', { registrationId: 'reg-kz' }],
+    ['wrong sticker stage', { stageId: 'stage-kz' }],
+    ['wrong sticker relation', { id: 'foreign-number' }],
+  ])('blocks split %s in preview and commit without any writes', async (_label, foreign) => {
+    const split:any[] = structuredClone(rows);
+    split[0].classes[0].numberId = 'number-55';
+    split[0].classes[0].number = { id: 'number-55', registrationId: 'reg-1', stageId: stage.id, number: 55, ...foreign };
+    db.registration.findMany.mockResolvedValue(split);
+    const preview = await service.preview(stage.id, source);
+    expect(preview.canCommit).toBe(false);
+    expect(preview.rows[0].status).toBe('BLOCKED');
+    await expect(service.commit(stage.id, source, preview.previewHash, admin)).rejects.toMatchObject({status:409});
+    expect(db.result.create).not.toHaveBeenCalled();
+    expect(db.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('never classifies a foreign direct result as ALREADY_IMPORTED', async () => {
+    const split:any[] = structuredClone(rows);
+    split[0].classes[0].results = [{id:'foreign', registrationId:'reg-kz', registrationClassId:'class-reg-1', place:1, value:129.9, isHistorical:false}];
+    db.registration.findMany.mockResolvedValue(split);
+    const preview = await service.preview(stage.id, source);
+    expect(preview.canCommit).toBe(false);
+    expect(preview.rows[0].status).toBe('BLOCKED');
+    await expect(service.commit(stage.id, source, preview.previewHash, admin)).rejects.toMatchObject({status:409});
+    expect(db.result.create).not.toHaveBeenCalled();
+    expect(db.auditLog.create).not.toHaveBeenCalled();
   });
 
   it('rejects import before stage completion', async () => {
@@ -127,7 +191,7 @@ describe('BassRace ADMIN paste import', () => {
     beforeEach(()=>{
       process.env.USD_VENUE_LAN_MODE='true';process.env.VENUE_STAGE_ID=active;
       db.stage.findUnique.mockResolvedValue({...stage,id:active,seasonId:season,status:'PUBLISHED'});
-      const reg=structuredClone(rows);reg[0].participantId=person;db.registration.findMany.mockResolvedValue(reg);
+      const reg=structuredClone(rows);reg[0].participantId=person;for(const r of reg){r.stageId=active;for(const cls of r.classes)cls.number.stageId=active;}db.registration.findMany.mockResolvedValue(reg);
       db.siteSettings={findUnique:jest.fn(async()=>({registration:{venueDisqualificationSnapshot:{stageId:active,generatedAt:new Date().toISOString(),records:[]}}}))};
     });
     it('imports only the pinned active stage with a valid signed ban snapshot and preserves printed places',async()=>{
@@ -188,14 +252,14 @@ describe('BassRace ADMIN paste import', () => {
         if (data.numberId) {
           const number = stickerNumbers.get(data.numberId);
           if (!number) throw new Error('unknown sticker');
-          cls.number = { number };
+          cls.number = sticker(reg.id,number);
         }
         Object.assign(cls, data);
         return cls;
       }) };
       db.result.create.mockImplementation(async ({ data }: any) => {
         const cls = registrations.flatMap(r => r.classes).find(c => c.id === data.registrationClassId);
-        cls.results.push({ id: 'new-result', place: data.place, value: data.value, isHistorical: false });
+        cls.results.push({ id: 'new-result', registrationId:data.registrationId, registrationClassId:data.registrationClassId, place: data.place, value: data.value, isHistorical: false });
         return { id: 'new-result' };
       });
     });
@@ -214,7 +278,7 @@ describe('BassRace ADMIN paste import', () => {
       expect(registrations[0].classes[0].classId).toBe('bass-129');
       const result = await service.commit(stage.id, finalText, preview.previewHash, admin);
       expect(result).toMatchObject({ importedCount: 1, classChangeCount: 1 });
-      expect(registrations[0].classes[0]).toMatchObject({ id: 'class-reg-1', classId: 'bass-139', number: { number: 55 }, inspection: { status: 'PASSED' }, results: [{ place: 1, value: 139.9 }] });
+      expect(registrations[0].classes[0]).toMatchObject({ id: 'class-reg-1', classId: 'bass-139', numberId:'number-55', number: sticker('reg-1',55), inspection: { status: 'PASSED' }, results: [{ place: 1, value: 139.9 }] });
       expect(registrations[1].classes[0].classId).toBe('bass-129');
       expect(db.auditLog.create.mock.calls[0][0].data.metadata.classChanges).toEqual([{ registrationClassId: 'class-reg-1', number: 55, fromClassId: 'bass-129', toClassId: 'bass-139' }]);
       const again = await service.preview(stage.id, finalText);
@@ -225,7 +289,7 @@ describe('BassRace ADMIN paste import', () => {
     });
 
     it('swaps two occupied BassRace classes without violating the database unique key', async () => {
-      registrations[0].classes.push({ id: 'other', classId: 'bass-139', numberId: 'number-56', number: { number: 56 }, inspection: { status: 'PASSED' }, results: [] });
+      registrations[0].classes.push({ id: 'other', registrationId:'reg-1', classId: 'bass-139', numberId: 'number-56', number: sticker('reg-1',56), inspection: { status: 'PASSED' }, results: [] });
       const protocol = finalText + '\n120.0 To 129.9\n7 129,66 056 Example Driver';
       const preview = await service.preview(stage.id, protocol);
       expect(preview).toMatchObject({ canCommit: true, classChangeCount: 2 });
@@ -241,11 +305,21 @@ describe('BassRace ADMIN paste import', () => {
       expect(db.result.create).toHaveBeenCalledTimes(2);
     });
 
+    it('blocks exchange before rotating a sticker belonging to a foreign registration', async()=>{
+      registrations[0].classes.push({id:'other', registrationId:'reg-1', classId:'bass-139', numberId:'number-56',
+        number:sticker('reg-kz',56,'stage-kz'), inspection:{status:'PASSED'}, results:[]});
+      const protocol=finalText+'\n120.0 To 129.9\n7 129,66 056 Example Driver';
+      const preview=await service.preview(stage.id,protocol);
+      expect(preview.canCommit).toBe(false);expect(preview.rows.every(row=>row.status==='BLOCKED')).toBe(true);
+      await expect(service.commit(stage.id,protocol,preview.previewHash,admin)).rejects.toMatchObject({status:409});
+      expect(db.registrationClass.update).not.toHaveBeenCalled();expect(db.result.create).not.toHaveBeenCalled();
+    });
+
     it('resolves a chain into a free class in reverse order', async () => {
       db.stageClass.findMany.mockResolvedValue([originalClass, otherClass,
         { classId: 'bass-149', isActive: true, class: { id: 'bass-149', name: 'BassRace 149.9', code: 'BASSRACE_149', direction: { name: 'BassRace' } } },
       ]);
-      registrations[0].classes.push({ id: 'other', classId: 'bass-139', numberId: 'number-56', number: { number: 56 }, inspection: null, results: [] });
+      registrations[0].classes.push({ id: 'other', registrationId:'reg-1', classId: 'bass-139', numberId: 'number-56', number: sticker('reg-1',56), inspection: null, results: [] });
       const protocol = finalText + '\n140.0 To 149.9\n2 149,80 056 Example Driver';
       const preview = await service.preview(stage.id, protocol);
       expect(preview).toMatchObject({ canCommit: true, classChangeCount: 2 });
@@ -258,8 +332,8 @@ describe('BassRace ADMIN paste import', () => {
         { classId: 'bass-149', isActive: true, class: { id: 'bass-149', name: 'BassRace 149.9', code: 'BASSRACE_149', direction: { name: 'BassRace' } } },
       ]);
       registrations[0].classes.push(
-        { id: 'other', classId: 'bass-139', numberId: 'number-56', number: { number: 56 }, inspection: null, results: [] },
-        { id: 'third', classId: 'bass-149', numberId: 'number-57', number: { number: 57 }, inspection: null, results: [] },
+        { id: 'other', registrationId:'reg-1', classId: 'bass-139', numberId: 'number-56', number: sticker('reg-1',56), inspection: null, results: [] },
+        { id: 'third', registrationId:'reg-1', classId: 'bass-149', numberId: 'number-57', number: sticker('reg-1',57), inspection: null, results: [] },
       );
       const protocol = finalText + '\n140.0 To 149.9\n2 149,80 056 Example Driver\n120.0 To 129.9\n3 129,70 057 Example Driver';
       const preview = await service.preview(stage.id, protocol);
@@ -271,7 +345,7 @@ describe('BassRace ADMIN paste import', () => {
     });
 
     it('blocks the whole exchange if one of its rows already has a result', async () => {
-      registrations[0].classes.push({ id: 'other', classId: 'bass-139', numberId: 'number-56', number: { number: 56 }, inspection: null, results: [{ id: 'old', place: 2, value: 139.8, isHistorical: false }] });
+      registrations[0].classes.push({ id: 'other', registrationId:'reg-1', classId: 'bass-139', numberId: 'number-56', number: sticker('reg-1',56), inspection: null, results: [{ id: 'old', registrationId:'reg-1', registrationClassId:'other', place: 2, value: 139.8, isHistorical: false }] });
       const protocol = finalText + '\n120.0 To 129.9\n7 129,66 056 Example Driver';
       const preview = await service.preview(stage.id, protocol);
       expect(preview.canCommit).toBe(false);
@@ -282,7 +356,7 @@ describe('BassRace ADMIN paste import', () => {
     });
 
     it('blocks when the target class already belongs to another number on the same registration', async () => {
-      registrations[0].classes.push({ id: 'other', classId: 'bass-139', number: { number: 56 }, inspection: null, results: [] });
+      registrations[0].classes.push({ id: 'other', registrationId:'reg-1', classId: 'bass-139', numberId:'number-56', number: sticker('reg-1',56), inspection: null, results: [] });
       const preview = await service.preview(stage.id, finalText);
       expect(preview.canCommit).toBe(false);
       expect(preview.rows[0].issue).toContain('другим номером');
@@ -293,7 +367,7 @@ describe('BassRace ADMIN paste import', () => {
       registrations[0].classes[0].classId = 'spl';
       expect((await service.preview(stage.id, finalText)).canCommit).toBe(false);
       registrations[0].classes[0].classId = 'bass-129';
-      registrations[0].classes[0].results.push({ id: 'old', value: 129.9, place: 1, isHistorical: false });
+      registrations[0].classes[0].results.push({ id: 'old', registrationId:'reg-1', registrationClassId:'class-reg-1', value: 129.9, place: 1, isHistorical: false });
       expect((await service.preview(stage.id, finalText)).canCommit).toBe(false);
       expect(db.registrationClass.update).not.toHaveBeenCalled();
     });
@@ -306,18 +380,18 @@ describe('BassRace ADMIN paste import', () => {
     });
 
     it('leaves other disciplines on the shared primary sticker untouched', async () => {
-      registrations[0].classes.push({ id: 'spl-entry', classId: 'spl', number: { number: 55 }, inspection: { status: 'PASSED' }, results: [] });
+      registrations[0].classes.push({ id: 'spl-entry', registrationId:'reg-1', classId: 'spl', numberId:'number-55', number: sticker('reg-1',55), inspection: { status: 'PASSED' }, results: [] });
       const preview = await service.preview(stage.id, finalText);
       expect(preview.canCommit).toBe(true);
       await service.commit(stage.id, finalText, preview.previewHash, admin);
-      expect(registrations[0].classes[1]).toMatchObject({ id: 'spl-entry', classId: 'spl', number: { number: 55 }, results: [] });
+      expect(registrations[0].classes[1]).toMatchObject({ id: 'spl-entry', registrationId:'reg-1', classId: 'spl', numberId:'number-55', number: sticker('reg-1',55), results: [] });
     });
 
     it('blocks two stickers of the same registration from converging on one final class', async () => {
       db.stageClass.findMany.mockResolvedValue([originalClass, otherClass,
         { classId: 'bass-149', isActive: true, class: { id: 'bass-149', name: 'BassRace 149.9', code: 'BASSRACE_149', direction: { name: 'BassRace' } } },
       ]);
-      registrations[0].classes.push({ id: 'other', classId: 'bass-149', number: { number: 56 }, inspection: null, results: [] });
+      registrations[0].classes.push({ id: 'other', registrationId:'reg-1', classId: 'bass-149', numberId:'number-56', number: sticker('reg-1',56), inspection: null, results: [] });
       const preview = await service.preview(stage.id, finalText + '\n2 139,80 056 Kostrykov Alexandr');
       expect(preview.canCommit).toBe(false);
       expect(preview.rows.every(row => row.status === 'BLOCKED')).toBe(true);

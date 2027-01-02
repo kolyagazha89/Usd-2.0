@@ -1,0 +1,73 @@
+name: Russian standard and BassRace import lineage
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/russian-import-result-lineage-20270102
+permissions:
+  contents: read
+jobs:
+  native-import-lineage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      CI: 'true'
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: venue-ci-only-password
+          POSTGRES_DB: usd_return_ci
+          TZ: UTC
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres -d usd_return_ci" --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - name: Install exact candidate backend dependencies
+        run: bash ../scripts/ci-backend-install.sh
+      - name: Replay pinned exact189 on fresh synthetic PostgreSQL
+        env:
+          DATABASE_URL: postgresql://postgres:venue-ci-only-password@127.0.0.1:5432/usd_return_ci
+          USD_CI_DISPOSABLE_MIGRATION: '1'
+        run: |
+          node --test scripts/ci-disposable-candidate-migrate.test.mjs
+          node scripts/ci-disposable-candidate-migrate.mjs
+          npx --no-install prisma generate --config prisma7.config.ts
+      - name: Actual legacy import controller refuses incoherent national history
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: venue-ci-only-password
+          DATABASE_URL: postgresql://postgres:venue-ci-only-password@127.0.0.1:5432/usd_russian_stage_import_scope_test
+          USD_RUSSIAN_STAGE_IMPORT_SCOPE_TEST: '1'
+        run: |
+          createdb -T usd_return_ci usd_russian_stage_import_scope_test
+          trap 'dropdb --if-exists usd_russian_stage_import_scope_test' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_russian_stage_import_scope_test -c "ALTER DATABASE usd_russian_stage_import_scope_test SET timezone='UTC'"
+          node --import tsx test/russian-stage-import-scope-native.mjs
+      - name: Actual BassRace text preview and commit, including real valid cycle
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: venue-ci-only-password
+          DATABASE_URL: postgresql://postgres:venue-ci-only-password@127.0.0.1:5432/usd_bassrace_class_exchange_test
+          USD_BASSRACE_IMPORT_ALIAS_TEST: '1'
+        run: |
+          createdb -T usd_return_ci usd_bassrace_class_exchange_test
+          trap 'dropdb --if-exists usd_bassrace_class_exchange_test' EXIT
+          psql -v ON_ERROR_STOP=1 -d usd_bassrace_class_exchange_test -c "ALTER DATABASE usd_bassrace_class_exchange_test SET timezone='UTC'"
+          npm run test:e2e -- --runInBand --runTestsByPath test/bassrace-class-exchange.e2e-spec.ts
+      - name: Affected import and result contracts, strict product types
+        run: |
+          npm test -- --runInBand src/imports src/results/bassrace-text-import.service.spec.ts src/results/bassrace-text-parser.spec.ts
+          npx --no-install tsc --noEmit -p tsconfig.build.json
