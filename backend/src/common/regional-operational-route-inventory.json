@@ -23,7 +23,7 @@
     "registrations/registration-class-numbering.ts": "e871874844b5d4422168aafe703afd727733c12fdc934106c046c76d2bc5a25d",
     "registrations/equipment-admission.ts": "e5fe6845dcbb5d74d64e4fcafef637eb6171c981b9bc998a3ebade9786094b96",
     "results/results-ranking.service.ts": "b5f81d6c3c1f350487b81aadffc5fdf546d098fe49d399e2c43bb6c554ab6120",
-    "results/bassrace-text-import.service.ts": "ee35b30a6879771d7b59928285cfc98fb515509dab0e7eeaaa072d6af98f65b1",
+    "results/bassrace-text-import.service.ts": "9d3f8e498b949f4df5485538bedb41dbe8fee50d3be49e9398fb1b669617fbf0",
     "results/result-deletion.service.ts": "bc624cb059d55c47bd9966d270f09c5093c569936adb20692a84aad02d09a897",
     "records/records.service.ts": "094f5d173e644b423d170f8b11140266940b10cfa5e70f249acdd2e2e0001ae1",
     "records/record-writer-scope.ts": "021c59703e2465eaaf074f091d29b6a138fa6ac5db95fd6418766ec9325043bd",
@@ -649,7 +649,7 @@
       "decision": "EXCLUDED",
       "target": "STAGE import",
       "operation": null,
-      "scopeAndLocks": "RU controller scope, confirmation, dedicated BassRace import service, permanent ADMIN RolesGuard exception. Current RU repair: BassRace→stage→sorted registration locks; exact independently fresh preview before any class/result writes; stale snapshot → 409.",
+      "scopeAndLocks": "RU controller scope, confirmation, dedicated BassRace import service, permanent ADMIN RolesGuard exception. Current RU repair: BassRace→stage→sorted registration mutexes and actual registration/stage/season, class/number, existing-result row locks; exact lineage and independently fresh preview before any class/result writes; stale or incoherent graph → 409.",
       "blocker": "Bulk import is explicitly ADMIN; initial result permission cannot imply import/commit."
     },
     {
@@ -812,7 +812,7 @@
       "decision": "EXCLUDED",
       "target": "STAGE import preview",
       "operation": null,
-      "scopeAndLocks": "RU controller scope, read parser and specialized import preview; dedicated permanent ADMIN exception.",
+      "scopeAndLocks": "RU controller scope, read parser and specialized import preview with exact registration/class/number/result lineage proof; dedicated permanent ADMIN exception.",
       "blocker": "Preview is part of privileged import, no regional initial-result authority."
     },
     {
