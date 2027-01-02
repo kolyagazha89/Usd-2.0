@@ -1,3 +1,4 @@
+import {assertRussianImportStageGraph} from './russian-stage-import-scope';
 import {assertRawStageMutationAllowed,lockRawMutationStages} from '../entry-fees/entry-fee-mutation-guard';
 import {assertLegacyScheduleWritable,legacyScheduleWhere,legacyScheduleWrite} from '../stages/stage-legacy-schedule-guard';
 import {lockCatalogAdmission} from '../classes/catalog-admission-lock';
@@ -5112,6 +5113,9 @@ export class ImportsService {
         for(const row of recordPairs)
           await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('usd-record:RU'),hashtext(${row.classId}))::text`;
         const lockedRecordClasses=new Set(recordPairs.map(row=>row.classId));
+        // Both KEEP and REPLACE can touch existing cross-linked rows; the
+        // stage ID alone does not establish their sporting provenance.
+        if(commitRows.length)await assertRussianImportStageGraph(tx,importJob.stageId);
         const derivedRecordClasses=new Set<string>(),derivedRankClasses=new Set<string>();
 
 
